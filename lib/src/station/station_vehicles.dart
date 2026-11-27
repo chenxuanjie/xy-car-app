@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ccy/data/store.dart';
 import 'vehicle_discovery.dart';
+import 'vehicle_notifications.dart';
 
 typedef SavedVehicle = ({DateTime lastConnected, bool autoConnect});
 
@@ -74,6 +75,7 @@ final class StationVehicles extends ChangeNotifier {
     required this.link,
     required this.saved,
     required bool autoConnectOnStartup,
+    this.onlineMonitor,
   }) : _waitingForStartupConnection = autoConnectOnStartup {
     link.addListener(_observeLink);
   }
@@ -82,12 +84,14 @@ final class StationVehicles extends ChangeNotifier {
   final VehicleDirectory directory;
   final Store link;
   final SavedVehicles saved;
+  final VehicleOnlineMonitor? onlineMonitor;
   List<DiscoveredVehicle>? discovered;
   bool loading = false;
   bool failed = false;
   bool historySaveFailed = false;
   bool _waitingForStartupConnection;
   bool _searchOpen = false;
+  bool _monitorOnline = false;
   bool _disposed = false;
   Timer? _poller;
   String? _connectedId;
@@ -95,10 +99,18 @@ final class StationVehicles extends ChangeNotifier {
 
   bool get _needsDiscovery =>
       _searchOpen ||
+      _monitorOnline ||
       (_waitingForStartupConnection &&
           saved.vehicles.values.any((vehicle) => vehicle.autoConnect));
 
   void start() => _updatePolling(refreshNow: true);
+
+  void monitorOnline(bool enabled) {
+    if (enabled == _monitorOnline || onlineMonitor == null) return;
+    _monitorOnline = enabled;
+    onlineMonitor!.reset();
+    _updatePolling(refreshNow: enabled);
+  }
 
   void setSearchOpen(bool open) {
     _searchOpen = open;
@@ -132,6 +144,7 @@ final class StationVehicles extends ChangeNotifier {
     if (_disposed) return;
     discovered = vehicles;
     loading = failed = false;
+    if (_monitorOnline) onlineMonitor!.observe(vehicles);
     _tryStartupConnection(vehicles);
     notifyListeners();
   }

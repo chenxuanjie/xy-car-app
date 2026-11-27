@@ -18,6 +18,7 @@ import 'network/service_config.dart';
 import 'station/station_data.dart';
 import 'station/station_vehicles.dart';
 import 'station/vehicle_discovery.dart';
+import 'station/vehicle_notifications.dart';
 import 'station/wifi_profiles.dart';
 import 'updates/default_ui/app_update.dart';
 import 'updates/station_updates.dart';
@@ -121,6 +122,16 @@ final class StationModules {
             'on': (context) => localized(context, '开启', 'On'),
           },
         ),
+        if (VehicleNotifications.supported)
+          SettingsOption(
+            id: vehicleOnlineNotificationPreference,
+            title: (context) => localized(context, '小车上线', 'Vehicle online'),
+            defaultValue: 'on',
+            choices: {
+              'on': (context) => localized(context, '开启', 'On'),
+              'off': (context) => localized(context, '关闭', 'Off'),
+            },
+          ),
         if (kIsWeb)
           SettingsOption(
             id: wideWebThemePreference,

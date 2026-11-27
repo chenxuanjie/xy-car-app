@@ -22,9 +22,82 @@ import 'package:xy_car_app/src/ccy/data/web_socket_transport.dart';
 import 'package:xy_car_app/src/ccy/ui/module_card.dart';
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
+import 'package:xy_car_app/src/station/vehicle_notifications.dart';
 import 'package:xy_car_app/src/updates/default_ui/app_update.dart';
 
 void main() {
+  testWidgets(
+    'vehicle notifications use a startup baseline, deduplicate and honor settings',
+    (tester) async {
+      const channel = MethodChannel('xy_car/vehicle_notifications');
+      final notified = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isAllowed') return true;
+        expect(call.method, 'showOnline');
+        expect(call.arguments['title'], '小车上线');
+        notified.add(call.arguments['vehicleId'] as String);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      var vehicles = [_listedVehicle(id: 'already-online')];
+      final modules = await start(
+        tester,
+        const Size(390, 844),
+        listedVehicles: () => vehicles,
+      );
+      final preferences = modules.settings.preferences;
+      expect(preferences.values[vehicleOnlineNotificationPreference], 'on');
+      expect(notified, isEmpty);
+
+      vehicles = [...vehicles, _listedVehicle(id: 'new-car')];
+      await tester.pump(StationVehicles.refreshInterval);
+      await tester.pump();
+      expect(notified, ['new-car']);
+      await tester.pump(StationVehicles.refreshInterval);
+      expect(notified, ['new-car']);
+
+      vehicles = [
+        _listedVehicle(id: 'already-online'),
+        _listedVehicle(id: 'new-car', online: false),
+      ];
+      await tester.pump(StationVehicles.refreshInterval);
+      vehicles = [
+        _listedVehicle(id: 'already-online'),
+        _listedVehicle(id: 'new-car'),
+      ];
+      await tester.pump(StationVehicles.refreshInterval);
+      await tester.pump();
+      expect(notified, ['new-car', 'new-car']);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      vehicles = [...vehicles, _listedVehicle(id: 'background-car')];
+      await tester.pump(StationVehicles.refreshInterval);
+      expect(notified, ['new-car', 'new-car']);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(notified, ['new-car', 'new-car']);
+
+      await tap(tester, find.byTooltip('系统设置'));
+      expect(find.text('系统通知'), findsOneWidget);
+      final option = find.widgetWithText(SwitchListTile, '小车上线');
+      expect(tester.widget<SwitchListTile>(option).value, isTrue);
+      await tester.ensureVisible(option);
+      await tap(tester, option);
+      expect(preferences.values[vehicleOnlineNotificationPreference], 'off');
+      vehicles = [...vehicles, _listedVehicle(id: 'muted-car')];
+      await tester.pump(StationVehicles.refreshInterval);
+      expect(notified, ['new-car', 'new-car']);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    skip: kIsWeb,
+  );
+
   for (final size in [const Size(390, 844), const Size(1280, 720)]) {
     testWidgets('video latency is opt-in and persists at $size', (
       tester,
@@ -156,6 +229,7 @@ void main() {
     await start(
       tester,
       const Size(1024, 760),
+      initialSettings: const {vehicleOnlineNotificationPreference: 'off'},
       listedVehicles: () {
         queries++;
         if (failed) throw StateError('Directory unavailable');
@@ -685,6 +759,7 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
 
       await tap(tester, find.byTooltip('系统设置'));
+      await tester.ensureVisible(find.text('软件更新'));
       await tap(tester, find.text('软件更新'));
       expect(find.text('关于'), findsOneWidget);
       await tap(tester, find.text('检查更新'));

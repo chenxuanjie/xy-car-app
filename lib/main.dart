@@ -18,6 +18,8 @@ import 'src/ccy/data/web_socket_transport.dart';
 import 'src/station/station_data.dart';
 import 'src/station/station_vehicles.dart';
 import 'src/station/vehicle_discovery.dart';
+import 'src/station/vehicle_notification_settings.dart';
+import 'src/station/vehicle_notifications.dart';
 import 'src/station/wifi_page.dart';
 import 'src/updates/station_updates.dart';
 import 'src/video/video_panel.dart';
@@ -203,7 +205,14 @@ class _StationState extends State<_Station> {
     link: _vehicleLink,
     saved: _modules.savedVehicles,
     autoConnectOnStartup: !isBoardWeb,
+    onlineMonitor: VehicleNotifications.supported
+        ? VehicleOnlineMonitor(
+            (id) => VehicleNotifications.showOnline(id, english: _english),
+          )
+        : null,
   );
+  AppLifecycleListener? _notificationLifecycle;
+  StreamSubscription<Map<String, String>>? _notificationPreference;
   final _waypoints = <Offset>[];
   final _logs = <String>[];
   String _missionName = '';
@@ -232,8 +241,34 @@ class _StationState extends State<_Station> {
       } else {
         _vehicles.start();
       }
+      if (VehicleNotifications.supported) {
+        final preferences = _modules.settings.preferences;
+        _notificationPreference = preferences.changes.listen(
+          (_) => _syncVehicleNotifications(),
+        );
+        _notificationLifecycle = AppLifecycleListener(
+          onStateChange: (_) => _syncVehicleNotifications(),
+        );
+        _syncVehicleNotifications();
+      }
       unawaited(widget.checkStartupUpdate());
     });
+  }
+
+  void _syncVehicleNotifications() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    final foreground =
+        state == null ||
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    _vehicles.monitorOnline(
+      foreground &&
+          _modules
+                  .settings
+                  .preferences
+                  .values[vehicleOnlineNotificationPreference] ==
+              'on',
+    );
   }
 
   void _observeAccount() {
@@ -248,6 +283,8 @@ class _StationState extends State<_Station> {
   @override
   void dispose() {
     _modules.identity.removeListener(_observeAccount);
+    _notificationLifecycle?.dispose();
+    unawaited(_notificationPreference?.cancel());
     _vehicles.dispose();
     _vehicleLink.dispose();
     super.dispose();
@@ -388,6 +425,20 @@ class _StationState extends State<_Station> {
                   ),
                 ],
               ),
+              if (VehicleNotifications.supported)
+                SettingsGroup(
+                  title: (context) =>
+                      localized(context, '系统通知', 'Notifications'),
+                  icon: Icons.notifications_outlined,
+                  entries: [
+                    SettingsEntry(
+                      id: vehicleOnlineNotificationPreference,
+                      builder: (context) => VehicleNotificationSettings(
+                        preferences: _modules.settings.preferences,
+                      ),
+                    ),
+                  ],
+                ),
               if (!isBoardWeb)
                 SettingsGroup(
                   title: (context) =>

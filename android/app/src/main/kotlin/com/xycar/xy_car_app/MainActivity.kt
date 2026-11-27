@@ -11,9 +11,13 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var installPermissionChannel: MethodChannel? = null
+    private var vehicleNotifications: VehicleNotificationsChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        vehicleNotifications = VehicleNotificationsChannel(
+            this, flutterEngine.dartExecutor.binaryMessenger,
+        )
         installPermissionChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "xy_car/install_permission",
@@ -43,8 +47,19 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        vehicleNotifications?.close()
+        vehicleNotifications = null
         installPermissionChannel?.setMethodCallHandler(null)
         installPermissionChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        vehicleNotifications?.completePermissionRequest(requestCode)
     }
 }
