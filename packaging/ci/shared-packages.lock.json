@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "archiveSha256": "c0f419257c7c8279ef84a303fc001b398e7d6a0320179eaef00b3991b92a9f6d",
+  "archiveSha256": "f4443dffa7b60c5358878129a058afa87f4ff1306bc2ec6ede46bae4de06a0c5",
   "workspaceCommit": "43ce2125ce946745cd43b9e16ba6e4b435fc5cd3",
   "packages": [
     {
@@ -36,12 +36,6 @@
     {
       "path": "app-foundation/packages/app_settings",
       "name": "app_settings",
-      "version": "0.1.0",
-      "commit": "43ce2125ce946745cd43b9e16ba6e4b435fc5cd3"
-    },
-    {
-      "path": "app-foundation/packages/app_update",
-      "name": "app_update",
       "version": "0.1.0",
       "commit": "43ce2125ce946745cd43b9e16ba6e4b435fc5cd3"
     }
@@ -108,19 +102,6 @@
     "app-foundation/packages/app_settings/lib/src/settings_preferences.dart": "905540505655853f99d3eec1dca21f2fc19b02f90a8f90fa2fbeda66db80535d",
     "app-foundation/packages/app_settings/lib/src/settings_transfer_page.dart": "75f7c7e96143650fac2b64d38f2404f782929694b9471af9cb714b0cd5e43ef6",
     "app-foundation/packages/app_settings/pubspec.yaml": "c2c2ce158cb5aa5c2f5ed156b7571fd8d14febda13402d740d39347f661e74fd",
-    "app-foundation/packages/app_update/lib/app_update.dart": "9766fb1d000bbd319ff961725358019938390af90735153c2831f4498e2cbc2a",
-    "app-foundation/packages/app_update/lib/logic.dart": "ac485af107935885a06bf575684541176864280e5cc83a3d4d1a87dd2df3eef6",
-    "app-foundation/packages/app_update/lib/src/logic/installed_app_version.dart": "dd9ec81a2e70f7484068a36dd8d34fe277776b56928d746191d01682775fb420",
-    "app-foundation/packages/app_update/lib/src/logic/update_artifact.dart": "3b8d1769b03a63855b509465dce2db0d0b3106df73c3c76d36ca851a351d0cc7",
-    "app-foundation/packages/app_update/lib/src/logic/update_candidate.dart": "8e6661c51ab9b1c07a9ef0cd330698d18503a66e2adc75356b12821747e32402",
-    "app-foundation/packages/app_update/lib/src/logic/update_manifest.dart": "0b3c5304eccb1c897da2320bf5aef678d07c7f75e1c341ca3af8277cc3fe5aef",
-    "app-foundation/packages/app_update/lib/src/logic/update_repository.dart": "2e6f6a1eb49f22b5496e4e9c40e9bc7530004f1be4b0d84b32326bbbf9485d65",
-    "app-foundation/packages/app_update/lib/src/update_localizations.dart": "6a6b592737ee1bd3306d9ef5f4eba2bae45d23b2f4c61e0d1121126afc0d30b8",
-    "app-foundation/packages/app_update/lib/src/update_module.dart": "0ae39296caea990d899ab6f77206a977bb4772fa9b3f07f341aaeb3b4409288c",
-    "app-foundation/packages/app_update/lib/src/update_page.dart": "7ac8fa8751357ee532fafc8588d9324815c857411de4d5aa3c10b495419ac3b2",
-    "app-foundation/packages/app_update/lib/src/update_transfer_feedback.dart": "3e390b4c5e14575dad21f56a0d81db069742ed793709287ee01ebe8650406d44",
-    "app-foundation/packages/app_update/lib/src/update_view_model.dart": "0d68a59669fbf13ae769819716c61803664676748aef27efc8dec8108ee47ebe",
-    "app-foundation/packages/app_update/pubspec.yaml": "8fbbeeba3ab1c0694a348defa4e6b338c8ab4928099f5c6707b28d924add58fb",
     "app-foundation/pubspec.yaml": "b40728546a85ce3c50df82569a79516c80fe82db95304895fa6bcd4e2ee3b74e"
   }
 }

@@ -1,15 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:app_update/app_update.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:remote_update/remote_update.dart' as remote;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/main.dart';
 import 'package:xy_car_app/src/app_modules.dart';
@@ -19,6 +22,7 @@ import 'package:xy_car_app/src/ccy/data/web_socket_transport.dart';
 import 'package:xy_car_app/src/ccy/ui/module_card.dart';
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
+import 'package:xy_car_app/src/updates/default_ui/app_update.dart';
 
 void main() {
   for (final size in [const Size(390, 844), const Size(1280, 720)]) {
@@ -634,21 +638,94 @@ void main() {
   });
 
   testWidgets(
-    'the default update page checks a local sample',
+    'startup uses the local update dialog and hands off the verified APK',
     (tester) async {
-      await start(tester, const Size(1280, 720));
-      await tap(tester, find.byTooltip('系统设置'));
-      final entry = find.text('软件更新');
-      await tap(tester, entry);
-      await tap(tester, find.text('检查更新'));
-      expect(find.textContaining('1.0.1-preview'), findsOneWidget);
-      await tap(tester, find.text('前往更新'));
-      expect(tester.takeException(), isNull);
+      final release = _ApkReleaseFixture();
+      final installer = await _mockApkInstaller(tester, release);
+      await start(
+        tester,
+        const Size(390, 844),
+        updateClient: release.client(),
+        apkInstaller: installer,
+      );
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('发现新版本 1.2.0 (8)'), findsOneWidget);
+      expect(find.text('稍后'), findsOneWidget);
+      expect(find.text('跳过该版本'), findsOneWidget);
+      await _runApkAction(tester, '下载并安装', installer.finished.future);
+      expect(installer.handoffs, 1);
+      expect(find.byType(AlertDialog), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    skip: kIsWeb,
+  );
+
+  testWidgets(
+    'skipping startup persists and manual updates reject a corrupt APK',
+    (tester) async {
+      final release = _ApkReleaseFixture()..corrupt = true;
+      final installer = await _mockApkInstaller(tester, release);
+      final modules = await start(
+        tester,
+        const Size(390, 844),
+        updateClient: release.client(),
+        apkInstaller: installer,
+      );
+      await tap(tester, find.text('跳过该版本'));
+      final storage = await SharedPreferences.getInstance();
+      expect(
+        storage.getString(
+          'app_update.skipped.["xy_car_app","stable","android","arm64"]',
+        ),
+        '["1.2.0",8]',
+      );
+      final home = tester.element(find.byTooltip('系统设置'));
+      unawaited(modules.checkStartupUpdate(home));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await tap(tester, find.byTooltip('系统设置'));
+      await tap(tester, find.text('软件更新'));
+      expect(find.text('关于'), findsOneWidget);
+      await tap(tester, find.text('检查更新'));
+      expect(find.text('发现新版本 1.2.0'), findsOneWidget);
+      await _runApkAction(
+        tester,
+        '下载并安装',
+        modules.updateSource!.transfers
+            .firstWhere(
+              (transfer) =>
+                  transfer?.failure ==
+                  remote.RemoteUpdateFailureCode.checksumMismatch,
+            )
+            .then((_) {}),
+      );
+      expect(find.text('安装包校验失败，请重新下载。'), findsOneWidget);
+      expect(installer.handoffs, 0);
+
+      release.corrupt = false;
+      installer.permissionGranted = false;
+      await _runApkAction(
+        tester,
+        '重试更新',
+        modules.updateSource!.transfers
+            .firstWhere(
+              (transfer) =>
+                  transfer?.failure ==
+                  remote.RemoteUpdateFailureCode.installPermissionRequired,
+            )
+            .then((_) {}),
+      );
+      expect(find.text('请在 Android 设置中允许 XY-CAR 安装未知应用，然后重试。'), findsOneWidget);
+      expect(installer.handoffs, 0);
+
+      installer.permissionGranted = true;
+      await _runApkAction(tester, '重试安装', installer.finished.future);
+      expect(find.text('已启动安装程序'), findsOneWidget);
+      expect(installer.handoffs, 1);
+      expect(release.downloads, 2);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
     skip: kIsWeb,
   );
 
@@ -661,6 +738,7 @@ void main() {
     expect(find.text('查看版本'), findsOneWidget);
 
     await tap(tester, find.text('软件更新'));
+    expect(find.text('关于'), findsOneWidget);
     expect(find.text('当前版本'), findsOneWidget);
     expect(find.text('1.0.1 (2)'), findsOneWidget);
     final check = find.widgetWithText(ListTile, '检查更新');
@@ -776,6 +854,8 @@ Future<StationModules> start(
   Map<String, String> initialSettings = const {},
   Map<String, bool> initialVehicles = const {},
   List<Map<String, Object?>> Function()? listedVehicles,
+  http.Client? updateClient,
+  remote.UpdateInstaller? apkInstaller,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -797,6 +877,8 @@ Future<StationModules> start(
   FlutterSecureStorage.setMockInitialValues({});
   final modules = (await tester.runAsync(() async {
     final modules = await StationModules.start(
+      updateClient: updateClient,
+      apkInstaller: apkInstaller,
       vehicleDiscoveryClient: MockClient((request) async {
         expect(request.url.path, '/api/v1/vehicles');
         return http.Response(
@@ -819,6 +901,115 @@ Future<StationModules> start(
   );
   await tester.pumpAndSettle();
   return modules;
+}
+
+final class _ApkReleaseFixture {
+  final bytes = utf8.encode('XY-CAR APK verification fixture');
+  late final digest = sha256.convert(bytes).toString();
+  bool corrupt = false;
+  int downloads = 0;
+
+  http.Client client() => MockClient((request) async {
+    const basePath = '/v1/apps/xy_car_app/releases';
+    if (request.url.path == '$basePath/manifest') {
+      expect(request.url.queryParameters['platform'], 'android');
+      expect(request.url.queryParameters['channel'], 'stable');
+      return http.Response(
+        jsonEncode({
+          'schemaVersion': 1,
+          'appId': 'xy_car_app',
+          'channel': 'stable',
+          'versionName': '1.2.0',
+          'buildNumber': 8,
+          'releaseNotes': {
+            'zh': ['更新测试。'],
+          },
+          'artifacts': [
+            {
+              'platform': 'android',
+              'architecture': 'any',
+              'path': '$digest.apk',
+              'size': bytes.length,
+              'sha256': digest,
+              'mimeType': 'application/vnd.android.package-archive',
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    expect(request.url.path, '$basePath/artifacts/$digest.apk');
+    downloads++;
+    final payload = List<int>.of(bytes);
+    if (corrupt) payload[0] ^= 1;
+    return http.Response.bytes(payload, 200);
+  });
+}
+
+final class _ApkInstallerProbe implements remote.UpdateInstaller {
+  _ApkInstallerProbe(this.release);
+
+  final _ApkReleaseFixture release;
+  final finished = Completer<void>.sync();
+  int handoffs = 0;
+  bool permissionGranted = true;
+
+  @override
+  Future<remote.UpdateInstallResult> install(
+    remote.DownloadedUpdateArtifact artifact,
+  ) async {
+    expect(await File(artifact.filePath).readAsBytes(), release.bytes);
+    expect(artifact.sha256, release.digest);
+    if (!permissionGranted) {
+      return const remote.UpdateInstallResult(
+        status: remote.UpdateInstallStatus.permissionRequired,
+        message: 'test installation permission',
+      );
+    }
+    handoffs++;
+    finished.complete();
+    return const remote.UpdateInstallResult(
+      status: remote.UpdateInstallStatus.launched,
+      message: 'test handoff',
+    );
+  }
+}
+
+Future<_ApkInstallerProbe> _mockApkInstaller(
+  WidgetTester tester,
+  _ApkReleaseFixture release,
+) async {
+  final directory = (await tester.runAsync(
+    () => Directory.systemTemp.createTemp('xy-car-update-test-'),
+  ))!;
+  const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(pathProvider, (call) async {
+    expect(call.method, 'getApplicationSupportDirectory');
+    return directory.path;
+  });
+  addTearDown(() async {
+    messenger.setMockMethodCallHandler(pathProvider, null);
+    await directory.delete(recursive: true);
+  });
+  return _ApkInstallerProbe(release);
+}
+
+Future<void> _runApkAction(
+  WidgetTester tester,
+  String label,
+  Future<void> result,
+) async {
+  final button = tester.widget<FilledButton>(
+    find.widgetWithText(FilledButton, label),
+  );
+  await tester.runAsync(() async {
+    button.onPressed!();
+    await result.timeout(const Duration(seconds: 5));
+    await Future<void>.delayed(Duration.zero);
+  });
+  await tester.pumpAndSettle();
 }
 
 Map<String, Object?> _listedVehicle({

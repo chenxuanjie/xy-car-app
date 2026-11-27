@@ -4,11 +4,11 @@ import 'package:app_client/app_client.dart' show AppJsonClient;
 import 'package:app_core/app_core.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:app_settings/app_settings.dart';
-import 'package:app_update/app_update.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:remote_update/remote_update.dart' show UpdateInstaller;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account/account_session.dart';
@@ -19,6 +19,7 @@ import 'station/station_data.dart';
 import 'station/station_vehicles.dart';
 import 'station/vehicle_discovery.dart';
 import 'station/wifi_profiles.dart';
+import 'updates/default_ui/app_update.dart';
 import 'updates/station_updates.dart';
 import 'video/video_profile.dart';
 
@@ -55,7 +56,7 @@ final class StationModules {
     this.updates,
     this.lifecycle,
     this._preferences,
-    this._updateSource,
+    this.updateSource,
     this.vehicleDirectory,
   );
 
@@ -70,13 +71,15 @@ final class StationModules {
   final VehicleDirectory vehicleDirectory;
   late final savedVehicles = SavedVehicles(_preferences);
   late final wifiProfiles = WifiProfiles(_preferences);
-  final StationUpdates? _updateSource;
+  final StationUpdates? updateSource;
   Future<void>? _closing;
 
   static Future<StationModules> start({
     SharedPreferences? preferences,
     PackageInfo? package,
     http.Client? vehicleDiscoveryClient,
+    http.Client? updateClient,
+    UpdateInstaller? apkInstaller,
   }) async {
     final storage = preferences ?? await SharedPreferences.getInstance();
     final installed = package ?? await PackageInfo.fromPlatform();
@@ -167,7 +170,12 @@ final class StationModules {
       () => identity.isVerified ? gateway.session : null,
     );
     final build = int.tryParse(installed.buildNumber) ?? 1;
-    final source = StationUpdates.forPlatform(installed.version, build);
+    final source = StationUpdates.forPlatform(
+      installed.version,
+      build,
+      client: updateClient,
+      apkInstaller: apkInstaller,
+    );
     void navigateToUpdate(BuildContext context) =>
         Navigator.of(context).pushNamed(updateRoute);
 
@@ -184,7 +192,7 @@ final class StationModules {
           )
         : UpdateModule(
             repository: source.repository,
-            openUpdate: source.usesFixture ? source.verifySample : null,
+            installUpdate: source.canInstallApk ? source.installApk : null,
             navigateToUpdate: navigateToUpdate,
           );
 
@@ -208,7 +216,7 @@ final class StationModules {
     } catch (_) {
       identity.dispose();
       await gateway.dispose();
-      source?.close();
+      await source?.close();
       rethrow;
     }
   }
@@ -232,12 +240,17 @@ final class StationModules {
     await identity.restore();
   }
 
-  Future<UpdateCandidate?> checkStartupUpdate() async {
-    final source = _updateSource;
-    // A test sample is accessible from Settings. Only a configured release
-    // source can prompt for a real release at startup.
-    if (source == null || source.usesFixture) return null;
-    return source.repository.check();
+  Future<void> checkStartupUpdate(BuildContext context) async {
+    final source = updateSource;
+    if (source == null || !source.canInstallApk) return;
+    final locale = Localizations.localeOf(context);
+    await updates.checkOnStartup(
+      context,
+      skipStore: StationUpdateSkipStore(_preferences),
+      transferUpdates: source.transfers.map(
+        (state) => source.feedback(state, locale),
+      ),
+    );
   }
 
   Future<void> close() => _closing ??= _close();
@@ -249,8 +262,11 @@ final class StationModules {
     try {
       await lifecycle.dispose();
     } finally {
-      _updateSource?.close();
-      await gateway.dispose();
+      try {
+        await updateSource?.close();
+      } finally {
+        await gateway.dispose();
+      }
     }
   }
 }

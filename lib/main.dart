@@ -5,7 +5,6 @@ import 'package:app_core/app_core.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:app_module_api/app_module_api.dart';
 import 'package:app_settings/app_settings.dart';
-import 'package:app_update/app_update.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -20,6 +19,7 @@ import 'src/station/station_data.dart';
 import 'src/station/station_vehicles.dart';
 import 'src/station/vehicle_discovery.dart';
 import 'src/station/wifi_page.dart';
+import 'src/updates/station_updates.dart';
 import 'src/video/video_panel.dart';
 import 'src/video/video_profile.dart';
 import 'src/video/video_settings.dart';
@@ -85,38 +85,42 @@ class _XYCarAppState extends State<XYCarApp> {
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
         theme: createAppTheme(seedColor: _cyan, brightness: Brightness.dark),
-        home: Theme(
-          data: ThemeData(
-            brightness: Brightness.dark,
-            colorScheme: const ColorScheme.dark(
-              primary: _cyan,
-              surface: _surface,
-              onSurface: _text,
-            ),
-            scaffoldBackgroundColor: _background,
-            dividerColor: _line,
-            fontFamily: 'monospace',
-            fontFamilyFallback: const [
-              'Noto Sans SC',
-              'Microsoft YaHei',
-              'sans-serif',
-            ],
-          ),
-          child: _Station(
-            modules: modules,
-            newVehicleTransport: widget.newVehicleTransport,
-            ccyThemeSelected:
-                snapshot.requireData[wideWebThemePreference] == 'ccy',
-            videoProfile: VideoProfile(
-              resolution: VideoResolution.fromPreference(
-                snapshot.requireData[videoResolutionPreference]!,
+        home: Builder(
+          builder: (routeContext) => Theme(
+            data: ThemeData(
+              brightness: Brightness.dark,
+              colorScheme: const ColorScheme.dark(
+                primary: _cyan,
+                surface: _surface,
+                onSurface: _text,
               ),
-              frameRate: VideoFrameRate.fromPreference(
-                snapshot.requireData[videoFrameRatePreference]!,
-              ),
+              scaffoldBackgroundColor: _background,
+              dividerColor: _line,
+              fontFamily: 'monospace',
+              fontFamilyFallback: const [
+                'Noto Sans SC',
+                'Microsoft YaHei',
+                'sans-serif',
+              ],
             ),
-            showVideoLatency:
-                snapshot.requireData[videoLatencyPreference] == 'on',
+            child: _Station(
+              modules: modules,
+              checkStartupUpdate: () =>
+                  modules.checkStartupUpdate(routeContext),
+              newVehicleTransport: widget.newVehicleTransport,
+              ccyThemeSelected:
+                  snapshot.requireData[wideWebThemePreference] == 'ccy',
+              videoProfile: VideoProfile(
+                resolution: VideoResolution.fromPreference(
+                  snapshot.requireData[videoResolutionPreference]!,
+                ),
+                frameRate: VideoFrameRate.fromPreference(
+                  snapshot.requireData[videoFrameRatePreference]!,
+                ),
+              ),
+              showVideoLatency:
+                  snapshot.requireData[videoLatencyPreference] == 'on',
+            ),
           ),
         ),
         routes: {
@@ -130,34 +134,44 @@ class _XYCarAppState extends State<XYCarApp> {
                 ? modules.configureAccount
                 : null,
           ),
-          updateRoute: (context) => _updateScreen(context, modules.updates),
+          updateRoute: (_) => _UpdateScreen(modules: modules),
         },
       ),
     );
   }
 }
 
-Widget _updateScreen(BuildContext context, UpdateModule updates) => Scaffold(
-  appBar: AppBar(title: Text(UpdateLocalizations.of(context).title)),
-  body: Align(
-    alignment: Alignment.topCenter,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 660),
-      child: updates.buildPage(
+class _UpdateScreen extends StatelessWidget {
+  const _UpdateScreen({required this.modules});
+
+  final StationModules modules;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = modules.updateSource;
+    return StreamBuilder<StationUpdateTransfer?>(
+      stream: source?.transfers,
+      initialData: source?.transfer,
+      builder: (context, snapshot) => modules.updates.buildAboutPage(
         context,
         appName: 'XY-CAR',
         appIcon: const _StationIcon(_StationGlyph.activity, size: 52),
         subtitle: localized(context, '地面站控制终端', 'Ground station'),
+        transfer: source?.feedback(
+          snapshot.data,
+          Localizations.localeOf(context),
+        ),
       ),
-    ),
-  ),
-);
+    );
+  }
+}
 
 enum _Section { map, camera, data, logs }
 
 class _Station extends StatefulWidget {
   const _Station({
     required this.modules,
+    required this.checkStartupUpdate,
     required this.newVehicleTransport,
     required this.ccyThemeSelected,
     required this.videoProfile,
@@ -165,6 +179,7 @@ class _Station extends StatefulWidget {
   });
 
   final StationModules modules;
+  final Future<void> Function() checkStartupUpdate;
   final Transport Function() newVehicleTransport;
   final bool ccyThemeSelected;
   final VideoProfile videoProfile;
@@ -212,28 +227,8 @@ class _StationState extends State<_Station> {
       } else {
         _vehicles.start();
       }
-      unawaited(_checkStartupUpdate());
+      unawaited(widget.checkStartupUpdate());
     });
-  }
-
-  Future<void> _checkStartupUpdate() async {
-    final UpdateCandidate? candidate;
-    try {
-      candidate = await _modules.checkStartupUpdate();
-    } catch (_) {
-      return;
-    }
-    if (!mounted || candidate == null) return;
-    final version = candidate.manifest.versionName;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(tr('发现新版本 $version', 'New version $version')),
-        action: SnackBarAction(
-          label: tr('查看更新', 'View update'),
-          onPressed: () => Navigator.of(context).pushNamed(updateRoute),
-        ),
-      ),
-    );
   }
 
   void _observeAccount() {
