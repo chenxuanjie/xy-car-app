@@ -34,6 +34,8 @@ dependencies:
   shared_preferences: ^2.5.3
   web_socket_channel: ^3.0.3
   win32_registry: ^2.1.0
+  web: 1.1.1
+  dart_webrtc: 1.8.2
 
 dev_dependencies:
   flutter_test:
@@ -43,6 +45,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/video/
     - assets/icons/station/
     - assets/ccy/img/
     - assets/ccy/svg/

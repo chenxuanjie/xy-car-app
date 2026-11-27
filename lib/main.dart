@@ -21,6 +21,7 @@ import 'src/station/vehicle_discovery.dart';
 import 'src/station/wifi_page.dart';
 import 'src/video/video_panel.dart';
 import 'src/video/video_profile.dart';
+import 'src/video/video_settings.dart';
 
 part 'src/station/panels.dart';
 part 'src/station/workspace.dart';
@@ -113,6 +114,8 @@ class _XYCarAppState extends State<XYCarApp> {
                 snapshot.requireData[videoFrameRatePreference]!,
               ),
             ),
+            showVideoLatency:
+                snapshot.requireData[videoLatencyPreference] == 'on',
           ),
         ),
         routes: {
@@ -157,12 +160,14 @@ class _Station extends StatefulWidget {
     required this.newVehicleTransport,
     required this.ccyThemeSelected,
     required this.videoProfile,
+    required this.showVideoLatency,
   });
 
   final StationModules modules;
   final Transport Function() newVehicleTransport;
   final bool ccyThemeSelected;
   final VideoProfile videoProfile;
+  final bool showVideoLatency;
 
   @override
   State<_Station> createState() => _StationState();
@@ -353,12 +358,24 @@ class _StationState extends State<_Station> {
                       onTap: () => _wifiSettings(context),
                     ),
                   ),
-                  _modules.settings.preferenceEntry(videoResolutionPreference),
-                  _modules.settings.preferenceEntry(videoFrameRatePreference),
                   _modules.settings.preferenceEntry(languagePreference),
                   if (kIsWeb &&
                       MediaQuery.sizeOf(context).width >= ccyMinimumWidth)
                     _modules.settings.preferenceEntry(wideWebThemePreference),
+                ],
+              ),
+              SettingsGroup(
+                title: (context) => localized(context, '视频', 'Video'),
+                icon: Icons.videocam_outlined,
+                entries: [
+                  _modules.settings.preferenceEntry(videoResolutionPreference),
+                  _modules.settings.preferenceEntry(videoFrameRatePreference),
+                  SettingsEntry(
+                    id: videoLatencyPreference,
+                    builder: (context) => VideoLatencySetting(
+                      preferences: _modules.settings.preferences,
+                    ),
+                  ),
                 ],
               ),
               if (!isBoardWeb)
@@ -563,8 +580,11 @@ class _StationState extends State<_Station> {
     );
   }
 
-  Widget _video() =>
-      VehicleVideo(store: _vehicleLink, profile: widget.videoProfile);
+  Widget _video() => VehicleVideo(
+    store: _vehicleLink,
+    profile: widget.videoProfile,
+    showLatency: widget.showVideoLatency,
+  );
 
   Widget _desktop() {
     return Column(

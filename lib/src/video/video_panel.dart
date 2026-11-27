@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -8,12 +9,20 @@ import '../ccy/data/store.dart';
 import '../network/service_http_client.dart';
 import '../station/vehicle_discovery.dart';
 import 'video_profile.dart';
+import 'video_latency.dart';
+import 'video_latency_monitor.dart';
 
 class VehicleVideo extends StatefulWidget {
-  const VehicleVideo({super.key, required this.store, required this.profile});
+  const VehicleVideo({
+    super.key,
+    required this.store,
+    required this.profile,
+    required this.showLatency,
+  });
 
   final Store store;
   final VideoProfile profile;
+  final bool showLatency;
 
   @override
   State<VehicleVideo> createState() => _VehicleVideoState();
@@ -60,10 +69,17 @@ class _VehicleVideoState extends State<VehicleVideo> {
               path: path,
             );
       return _WhepVideo(
-        key: ValueKey((target, widget.profile.path, _attempt)),
+        key: ValueKey((
+          target,
+          widget.profile.path,
+          _attempt,
+          widget.showLatency,
+        )),
         lanEndpoint: endpoint,
         relay: remote ? widget.store : null,
         profile: widget.profile.path,
+        showLatency: widget.showLatency,
+        readClock: widget.store.requestVideoClock,
         onRetry: () => setState(() => _attempt++),
       );
     },
@@ -104,12 +120,16 @@ class _WhepVideo extends StatefulWidget {
     required this.relay,
     required this.profile,
     required this.onRetry,
+    required this.showLatency,
+    required this.readClock,
   });
 
   final Uri? lanEndpoint;
   final Store? relay;
   final String profile;
   final VoidCallback onRetry;
+  final bool showLatency;
+  final Future<Map<String, dynamic>> Function() readClock;
 
   @override
   State<_WhepVideo> createState() => _WhepVideoState();
@@ -133,11 +153,18 @@ class _WhepVideoState extends State<_WhepVideo> {
   String? _lease;
   String? _relayError;
   bool _initialized = false;
-  bool _hasPicture = false;
+  Size? _videoSize;
   bool _failed = false;
   bool _disposed = false;
+  VideoLatencyMonitor? _latencyMonitor;
+  VideoLatencyReading _latency = (
+    status: VideoLatencyStatus.synchronizing,
+    milliseconds: null,
+    uncertaintyMs: null,
+  );
 
   bool get _active => !_disposed && !_failed;
+  bool get _hasPicture => _videoSize != null;
 
   @override
   void initState() {
@@ -178,10 +205,20 @@ class _WhepVideoState extends State<_WhepVideo> {
           _fail(StateError('WHEP media connection failed'));
         }
       };
-      await peer.addTransceiver(
+      final transceiver = await peer.addTransceiver(
         kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
         init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
       );
+      if (widget.showLatency && _active) {
+        _latencyMonitor = VideoLatencyMonitor(
+          readClock: widget.readClock,
+          onReading: (reading) {
+            if (_active) setState(() => _latency = reading);
+          },
+        );
+        await _latencyMonitor!.attach(transceiver.receiver);
+        if (!_active) return;
+      }
       final gathered = Completer<void>();
       const complete = RTCIceGatheringState.RTCIceGatheringStateComplete;
       peer.onIceGatheringState = (state) {
@@ -271,15 +308,23 @@ class _WhepVideoState extends State<_WhepVideo> {
   }
 
   void _onVideoSize() {
-    if (!_active || _hasPicture || _renderer.videoWidth < 1) return;
+    if (!_active || _renderer.videoWidth < 1 || _renderer.videoHeight < 1) {
+      return;
+    }
+    final videoSize = Size(
+      _renderer.videoWidth.toDouble(),
+      _renderer.videoHeight.toDouble(),
+    );
+    if (_videoSize == videoSize) return;
     _firstFrameTimer?.cancel();
-    setState(() => _hasPicture = true);
+    setState(() => _videoSize = videoSize);
   }
 
   void _fail(Object error) {
     if (!_active) return;
     debugPrint('Video playback: $error');
     _firstFrameTimer?.cancel();
+    _latencyMonitor?.dispose();
     if (error is GatewayRequestException) _relayError = error.code;
     setState(() => _failed = true);
     _stopRelay();
@@ -311,6 +356,7 @@ class _WhepVideoState extends State<_WhepVideo> {
   @override
   void dispose() {
     _disposed = true;
+    _latencyMonitor?.dispose();
     _firstFrameTimer?.cancel();
     _stopRelay();
     _scheduleClose();
@@ -340,7 +386,69 @@ class _WhepVideoState extends State<_WhepVideo> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_initialized) RTCVideoView(_renderer),
+          if (_initialized && _renderer.srcObject != null)
+            _latencyMonitor?.videoView(_renderer) ?? RTCVideoView(_renderer),
+          if (widget.showLatency && _videoSize != null)
+            _VideoOsd(
+              videoSize: _videoSize!,
+              child: Tooltip(
+                message: _latency.uncertaintyMs == null
+                    ? localized(
+                        context,
+                        '摄像头采集到页面显示',
+                        'Camera capture to display',
+                      )
+                    : localized(
+                        context,
+                        '摄像头采集到页面显示；时钟误差约 ±${_latency.uncertaintyMs!.ceil()} ms',
+                        'Capture to display; clock uncertainty ±${_latency.uncertaintyMs!.ceil()} ms',
+                      ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      switch (_latency.status) {
+                        VideoLatencyStatus.ready => localized(
+                          context,
+                          '画面延迟 ${_latency.milliseconds!.round()} ms',
+                          'Video latency ${_latency.milliseconds!.round()} ms',
+                        ),
+                        VideoLatencyStatus.synchronizing => localized(
+                          context,
+                          '延迟：校准中',
+                          'Latency: synchronizing',
+                        ),
+                        VideoLatencyStatus.stalled => localized(
+                          context,
+                          '延迟：画面停滞',
+                          'Latency: stalled',
+                        ),
+                        VideoLatencyStatus.unsupported => localized(
+                          context,
+                          '延迟：当前平台不支持',
+                          'Latency: unsupported',
+                        ),
+                        VideoLatencyStatus.noTimestamp => localized(
+                          context,
+                          '延迟：不可用',
+                          'Latency: unavailable',
+                        ),
+                      },
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (!_hasPicture)
             Center(
               child: Text(localized(context, '正在连接视频…', 'Connecting video…')),
@@ -349,4 +457,39 @@ class _WhepVideoState extends State<_WhepVideo> {
       ),
     );
   }
+}
+
+class _VideoOsd extends StatelessWidget {
+  const _VideoOsd({required this.videoSize, required this.child});
+
+  static const _inset = 10.0;
+  static const _toolbarClearance = 64.0;
+
+  final Size videoSize;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final viewport = Offset.zero & constraints.biggest;
+      final fitted = applyBoxFit(BoxFit.contain, videoSize, viewport.size);
+      final frame = Alignment.center.inscribe(fitted.destination, viewport);
+      // The station toolbar overlays the viewport. Anchor to the picture and clear
+      // the toolbar only when the picture extends underneath it.
+      final topInset = math.max(_inset, _toolbarClearance - frame.top);
+      return Stack(
+        children: [
+          Positioned.fromRect(
+            rect: frame,
+            child: ClipRect(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(_inset, topInset, _inset, 0),
+                child: Align(alignment: Alignment.topLeft, child: child),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }

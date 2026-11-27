@@ -299,6 +299,9 @@ class Store extends ChangeNotifier {
 
   String newVideoLease() => 'video-${++_videoLeaseSequence}';
 
+  Future<Map<String, dynamic>> requestVideoClock() =>
+      _request('clock.request', const {});
+
   Future<Map<String, dynamic>> requestVideo(String lease, {String? profile}) =>
       _request(profile == null ? 'video.stop' : 'video.start', {
         'payload': {'lease': lease, 'profile': ?profile},
@@ -475,7 +478,9 @@ class Store extends ChangeNotifier {
       return;
     }
     if (!isDemo && link != Link.connected) return;
-    if ((e.type == 'wifi.result' || e.type == 'video.status') &&
+    if ((e.type == 'wifi.result' ||
+            e.type == 'video.status' ||
+            e.type == 'clock.result') &&
         e.version == _protocolVersion) {
       final request = _requests.remove(e.id);
       if (e.ok == true) {

@@ -20,6 +20,36 @@ import 'package:xy_car_app/src/ccy/ui/module_card.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 
 void main() {
+  for (final size in [const Size(390, 844), const Size(1280, 720)]) {
+    testWidgets('video latency is opt-in and persists at $size', (
+      tester,
+    ) async {
+      final modules = await start(tester, size);
+      expect(
+        modules.settings.preferences.values[videoLatencyPreference],
+        'off',
+      );
+      await tap(tester, find.byTooltip('系统设置'));
+      expect(find.text('视频'), findsOneWidget);
+      final control = find.byKey(const ValueKey('video.latency.toggle'));
+      await tester.ensureVisible(control);
+      expect(tester.widget<SwitchListTile>(control).value, isFalse);
+      await tap(tester, control);
+      expect(modules.settings.preferences.values[videoLatencyPreference], 'on');
+      final storage = await SharedPreferences.getInstance();
+      final saved =
+          jsonDecode(storage.getString('xy_car_app.settings')!) as Map;
+      expect(saved[videoLatencyPreference], 'on');
+      await modules.settings.preferences.load();
+      expect(modules.settings.preferences.values[videoLatencyPreference], 'on');
+      await tap(tester, control);
+      expect(
+        modules.settings.preferences.values[videoLatencyPreference],
+        'off',
+      );
+    });
+  }
+
   testWidgets('video settings save resolution and frame rate independently', (
     tester,
   ) async {

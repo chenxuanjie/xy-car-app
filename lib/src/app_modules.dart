@@ -25,6 +25,7 @@ const languagePreference = 'station.language';
 const wideWebThemePreference = 'station.wideWebTheme';
 const videoResolutionPreference = 'station.videoResolution';
 const videoFrameRatePreference = 'station.videoFrameRate';
+const videoLatencyPreference = 'station.showVideoLatency';
 const accountRoute = '/settings/account';
 const updateRoute = '/settings/update';
 bool get isBoardWeb =>
@@ -103,6 +104,16 @@ final class StationModules {
           choices: {
             for (final frameRate in VideoFrameRate.values)
               frameRate.value: (_) => frameRate.label,
+          },
+        ),
+        SettingsOption(
+          id: videoLatencyPreference,
+          title: (context) =>
+              localized(context, '显示视频延迟', 'Show video latency'),
+          defaultValue: 'off',
+          choices: {
+            'off': (context) => localized(context, '关闭', 'Off'),
+            'on': (context) => localized(context, '开启', 'On'),
           },
         ),
         if (kIsWeb)
