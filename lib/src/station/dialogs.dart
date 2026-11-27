@@ -166,58 +166,44 @@ VehicleSelection get _boardVehicle => (
 );
 
 class _DeviceSettings extends StatefulWidget {
-  const _DeviceSettings({
-    required this.tr,
-    required this.directory,
-    required this.link,
-  });
+  const _DeviceSettings({required this.tr, required this.vehicles});
 
   final _Translate tr;
-  final VehicleDirectory directory;
-  final Store link;
+  final StationVehicles vehicles;
 
   @override
   State<_DeviceSettings> createState() => _DeviceSettingsState();
 }
 
 class _DeviceSettingsState extends State<_DeviceSettings> {
-  static const _refreshInterval = Duration(seconds: 5);
-  Timer? _poller;
-  List<DiscoveredVehicle>? _vehicles;
-  bool _loading = false;
-  bool _failed = false;
+  StationVehicles get _vehicles => widget.vehicles;
+  final _saving = <String>{};
 
   @override
   void initState() {
     super.initState();
-    if (isBoardWeb) return;
-    unawaited(_refresh());
-    _poller = Timer.periodic(_refreshInterval, (_) => unawaited(_refresh()));
+    if (!isBoardWeb) _vehicles.setSearchOpen(true);
   }
 
   @override
   void dispose() {
-    _poller?.cancel();
+    if (!isBoardWeb) _vehicles.setSearchOpen(false);
     super.dispose();
   }
 
-  Future<void> _refresh() async {
-    if (_loading) return;
-    setState(() => _loading = true);
+  Future<void> _saveAutoConnect(String id, bool enabled) async {
+    setState(() => _saving.add(id));
     try {
-      final vehicles = await widget.directory.load();
-      if (!mounted) return;
-      setState(() {
-        _vehicles = vehicles;
-        _loading = false;
-        _failed = false;
-      });
+      await _vehicles.setAutoConnect(id, enabled);
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _failed = true;
-      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(widget.tr('无法保存自动连接设置', 'Could not save auto-connect')),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving.remove(id));
     }
   }
 
@@ -233,64 +219,95 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
     ],
   ));
 
-  Widget _vehicleTile(DiscoveredVehicle vehicle, String? connectedId) {
+  Widget _vehicleTile(
+    String id,
+    DiscoveredVehicle? vehicle,
+    SavedVehicle? saved,
+  ) {
     final tr = widget.tr;
     final localizations = MaterialLocalizations.of(context);
-    final day = localizations.formatShortDate(vehicle.lastSeen);
+    final lastSeen = vehicle?.lastSeen ?? saved!.lastConnected;
+    final day = localizations.formatShortDate(lastSeen);
     final time = localizations.formatTimeOfDay(
-      TimeOfDay.fromDateTime(vehicle.lastSeen),
+      TimeOfDay.fromDateTime(lastSeen),
     );
-    final available = vehicle.online || vehicle.lanIp != null;
-    final status = _failed
-        ? (vehicle.online
+    final connected = _vehicles.link.connectedVehicleId == id;
+    final available =
+        vehicle != null && (vehicle.online || vehicle.lanIp != null);
+    final online = vehicle?.online == true;
+    final status = vehicle == null
+        ? (_vehicles.failed
+              ? tr('在线状态未知', 'Status unknown')
+              : tr('离线', 'Offline'))
+        : _vehicles.failed
+        ? (online
               ? tr('上次在线', 'Last reported online')
               : tr('上次离线', 'Last reported offline'))
-        : (vehicle.online
-              ? tr('云端在线', 'Cloud online')
-              : tr('云端离线', 'Cloud offline'));
-    return ListTile(
-      key: ValueKey(vehicle.id),
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-        connectedId == vehicle.id ? Icons.link : Icons.directions_car_outlined,
-      ),
-      title: Text(vehicle.id, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [
-          status,
-          if (vehicle.networkMode case final mode?)
-            mode.toUpperCase().replaceAll('_', ' + '),
-          ?vehicle.lanIp,
-          '${tr('最后活跃', 'Last seen')} $day $time',
-        ].join(' · '),
-      ),
-      selected: connectedId == vehicle.id,
-      enabled: available,
-      onTap: available ? () => _select(widget.directory.select(vehicle)) : null,
-      trailing: vehicle.online
-          ? IconButton(
-              tooltip: tr('仅通过外网连接', 'Connect through cloud only'),
-              onPressed: () =>
-                  _select(widget.directory.select(vehicle, remoteOnly: true)),
-              icon: const Icon(Icons.cloud_outlined),
-            )
-          : null,
+        : (online ? tr('云端在线', 'Cloud online') : tr('云端离线', 'Cloud offline'));
+    return Column(
+      key: ValueKey(id),
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(connected ? Icons.link : Icons.directions_car_outlined),
+          title: Text(id, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            [
+              status,
+              if (vehicle?.networkMode case final mode?)
+                mode.toUpperCase().replaceAll('_', ' + '),
+              ?vehicle?.lanIp,
+              '${vehicle == null ? tr('最后连接', 'Last connected') : tr('最后活跃', 'Last seen')} $day $time',
+            ].join(' · '),
+          ),
+          selected: connected,
+          enabled: available,
+          onTap: available
+              ? () => _select(_vehicles.directory.select(vehicle))
+              : null,
+          trailing: vehicle != null && online
+              ? IconButton(
+                  tooltip: tr('仅通过外网连接', 'Connect through cloud only'),
+                  onPressed: () => _select(
+                    _vehicles.directory.select(vehicle, remoteOnly: true),
+                  ),
+                  icon: const Icon(Icons.cloud_outlined),
+                )
+              : null,
+        ),
+        if (saved != null)
+          SwitchListTile(
+            key: ValueKey('auto-connect-$id'),
+            contentPadding: const EdgeInsets.only(left: 40),
+            dense: true,
+            title: Text(tr('自动连接', 'Auto-connect')),
+            value: saved.autoConnect,
+            onChanged: _saving.contains(id)
+                ? null
+                : (enabled) => _saveAutoConnect(id, enabled),
+          ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final tr = widget.tr;
-    final vehicles = _vehicles;
     return AlertDialog(
       title: Text(tr('车辆连接', 'Vehicle link')),
       scrollable: true,
       content: SizedBox(
         width: 430,
         child: ListenableBuilder(
-          listenable: widget.link,
+          listenable: Listenable.merge([_vehicles, _vehicles.link]),
           builder: (context, _) {
-            final connectedId = widget.link.connectedVehicleId;
+            final connectedId = _vehicles.link.connectedVehicleId;
+            final saved = _vehicles.saved.vehicles;
+            final discovered = {
+              for (final vehicle
+                  in _vehicles.discovered ?? <DiscoveredVehicle>[])
+                vehicle.id: vehicle,
+            };
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,7 +316,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
                   Text('${tr('当前车辆', 'Connected vehicle')} · $connectedId'),
                 if (isBoardWeb)
                   OutlinedButton(
-                    onPressed: widget.link.link == Link.disconnected
+                    onPressed: _vehicles.link.link == Link.disconnected
                         ? () => _select(_boardVehicle)
                         : null,
                     child: Text(tr('连接本车', 'Connect to this vehicle')),
@@ -308,12 +325,12 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: _VehicleSearchStatus(
-                      loading: _loading,
-                      failed: _failed,
+                      loading: _vehicles.loading,
+                      failed: _vehicles.failed,
                       tr: tr,
                     ),
                   ),
-                  if (_failed)
+                  if (_vehicles.failed)
                     Row(
                       children: [
                         Expanded(
@@ -322,16 +339,23 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
                           ),
                         ),
                         TextButton(
-                          onPressed: _loading ? null : _refresh,
+                          onPressed: _vehicles.loading
+                              ? null
+                              : _vehicles.refresh,
                           child: Text(tr('重试', 'Retry')),
                         ),
                       ],
                     )
-                  else if (vehicles?.isEmpty == true)
+                  else if (_vehicles.discovered != null &&
+                      discovered.isEmpty &&
+                      saved.isEmpty)
                     Text(tr('暂无车辆报到', 'No vehicles have checked in')),
-                  if (vehicles != null)
-                    for (final vehicle in vehicles)
-                      _vehicleTile(vehicle, connectedId),
+                  if (_vehicles.historySaveFailed)
+                    Text(
+                      tr('无法保存已连接的设备', 'Could not remember connected vehicle'),
+                    ),
+                  for (final id in {...discovered.keys, ...saved.keys})
+                    _vehicleTile(id, discovered[id], saved[id]),
                   const Divider(),
                   TextButton.icon(
                     onPressed: _connectHotspot,
@@ -346,11 +370,11 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
       ),
       actions: [
         ListenableBuilder(
-          listenable: widget.link,
-          builder: (context, _) => switch (widget.link.link) {
+          listenable: _vehicles.link,
+          builder: (context, _) => switch (_vehicles.link.link) {
             Link.disconnected => const SizedBox.shrink(),
             final link => OutlinedButton(
-              onPressed: widget.link.disconnect,
+              onPressed: _vehicles.disconnect,
               child: Text(
                 link == Link.connected
                     ? tr('断开连接', 'Disconnect')

@@ -17,6 +17,7 @@ import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/data/transport.dart';
 import 'package:xy_car_app/src/ccy/data/web_socket_transport.dart';
 import 'package:xy_car_app/src/ccy/ui/module_card.dart';
+import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 
 void main() {
@@ -309,6 +310,83 @@ void main() {
     expect(transport.closeCount, 1);
     expect(find.textContaining(RegExp(r'^局域网 · \d+ ms$')), findsNothing);
   });
+
+  testWidgets('remembers a connected vehicle when discovery forgets it', (
+    tester,
+  ) async {
+    var listed = [_listedVehicle()];
+    await start(
+      tester,
+      const Size(1024, 760),
+      newVehicleTransport: () => _ProbeTransport(autoReply: true),
+      listedVehicles: () => listed,
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await disconnectVehicle(tester);
+    listed = [];
+    await openVehicleDialog(tester);
+    expect(find.text('car'), findsOneWidget);
+    expect(find.textContaining('离线 · 最后连接'), findsOneWidget);
+    final toggle = find.byKey(const ValueKey('auto-connect-car'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tap(tester, toggle);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    final saved = SavedVehicles(await SharedPreferences.getInstance());
+    expect(saved.vehicles['car']?.autoConnect, isTrue);
+  });
+
+  testWidgets('startup waits for an opted-in vehicle and honors disconnect', (
+    tester,
+  ) async {
+    var listed = [
+      _listedVehicle(id: 'manual'),
+      _listedVehicle(online: false, lanIp: null),
+    ];
+    final transport = _ProbeTransport(autoReply: true);
+    await start(
+      tester,
+      const Size(1024, 760),
+      newVehicleTransport: () => transport,
+      initialVehicles: const {'manual': false, 'car': true},
+      listedVehicles: () => listed,
+    );
+    expect(transport.openCount, 0);
+    listed = [_listedVehicle(lanIp: '192.168.1.41')];
+    await tester.pump(StationVehicles.refreshInterval);
+    await tester.pumpAndSettle();
+    expect(transport.endpoint, Uri.parse('ws://192.168.1.41:9090/ws'));
+    expect(transport.openCount, 1);
+    await disconnectVehicle(tester);
+    await tester.pump(StationVehicles.refreshInterval * 2);
+    expect(transport.openCount, 1);
+  });
+
+  for (final size in [const Size(1024, 760), const Size(390, 844)]) {
+    testWidgets('camera keeps its video lease across view switches at $size', (
+      tester,
+    ) async {
+      final transport = _ProbeTransport(autoReply: true);
+      await start(
+        tester,
+        size,
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      expect(transport.videoStarts, 0);
+      final mobile = size.width < 960;
+      final camera = find.text(mobile ? '视频' : 'Main Camera');
+      await tap(tester, camera);
+      expect(transport.videoStarts, 1);
+      expect(find.text('正在连接视频…'), findsOneWidget);
+      await tap(tester, find.text(mobile ? '数据' : 'Map View'));
+      expect(transport.videoStops, 0);
+      await tap(tester, camera);
+      expect(transport.videoStarts, 1);
+    });
+  }
 
   testWidgets('mobile falls back to the cloud on a failed LAN connection', (
     tester,
@@ -696,6 +774,7 @@ Future<StationModules> start(
   Size size, {
   Transport Function() newVehicleTransport = WebSocketTransport.new,
   Map<String, String> initialSettings = const {},
+  Map<String, bool> initialVehicles = const {},
   List<Map<String, Object?>> Function()? listedVehicles,
 }) async {
   await tester.binding.setSurfaceSize(size);
@@ -706,6 +785,14 @@ Future<StationModules> start(
   SharedPreferences.setMockInitialValues({
     if (initialSettings.isNotEmpty)
       'xy_car_app.settings': jsonEncode(initialSettings),
+    if (initialVehicles.isNotEmpty)
+      SavedVehicles.storageKey: jsonEncode({
+        for (final vehicle in initialVehicles.entries)
+          vehicle.key: {
+            'last_connected_ms': 1732180000000,
+            'auto_connect': vehicle.value,
+          },
+      }),
   });
   FlutterSecureStorage.setMockInitialValues({});
   final modules = (await tester.runAsync(() async {
@@ -769,6 +856,8 @@ class _ProbeTransport implements Transport {
   Uri? endpoint;
   int openCount = 0;
   int closeCount = 0;
+  int videoStarts = 0;
+  int videoStops = 0;
   int wifiRequests = 0;
   Object? wifiApplyPayload;
   late String _probeId;
@@ -788,6 +877,14 @@ class _ProbeTransport implements Transport {
   void send(String data) {
     final probe = jsonDecode(data) as Map<String, dynamic>;
     expectSync(probe['v'], 1);
+    if (probe['type'] == 'video.start') {
+      videoStarts++;
+      return;
+    }
+    if (probe['type'] == 'video.stop') {
+      videoStops++;
+      return;
+    }
     if (probe['type'] == 'wifi.request') {
       final command = probe['cmd'] as String;
       _wifiRequestIds[command] = probe['id'] as String;

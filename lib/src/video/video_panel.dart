@@ -18,11 +18,13 @@ class VehicleVideo extends StatefulWidget {
     required this.store,
     required this.profile,
     required this.showLatency,
+    this.shown = true,
   });
 
   final Store store;
   final VideoProfile profile;
   final bool showLatency;
+  final bool shown;
 
   @override
   State<VehicleVideo> createState() => _VehicleVideoState();
@@ -30,60 +32,96 @@ class VehicleVideo extends StatefulWidget {
 
 class _VehicleVideoState extends State<VehicleVideo> {
   int _attempt = 0;
-  bool _visible = true;
+  bool _foreground = true;
+  VehicleRouteTarget? _playbackTarget;
   late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    if (widget.shown) _playbackTarget = widget.store.activeTarget;
+    widget.store.addListener(_observeTarget);
     _lifecycle = AppLifecycleListener(
-      onHide: () => setState(() => _visible = false),
-      onShow: () => setState(() => _visible = true),
+      onHide: () => setState(() {
+        _foreground = false;
+        _playbackTarget = null;
+      }),
+      onShow: () => setState(() {
+        _foreground = true;
+        if (widget.shown) _playbackTarget = widget.store.activeTarget;
+      }),
+    );
+  }
+
+  @override
+  void didUpdateWidget(VehicleVideo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.removeListener(_observeTarget);
+      widget.store.addListener(_observeTarget);
+      _playbackTarget = null;
+    }
+    if (_foreground && widget.shown) {
+      _playbackTarget = widget.store.activeTarget;
+    }
+  }
+
+  void _observeTarget() {
+    final target = widget.store.activeTarget;
+    if (target == _playbackTarget) return;
+    if (_playbackTarget == null && (!_foreground || !widget.shown)) return;
+    setState(
+      () => _playbackTarget = _foreground && widget.shown ? target : null,
     );
   }
 
   @override
   void dispose() {
+    widget.store.removeListener(_observeTarget);
     _lifecycle.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.store,
-    builder: (context, _) {
-      final target = widget.store.activeTarget;
-      if (target == null || !_visible) {
-        return _VideoMessage(localized(context, '无信号输入', 'NO SIGNAL'));
-      }
-      final remote = target.route == VehicleRoute.remote;
-      final path = '/${widget.profile.path}/whep';
-      final Uri? endpoint = remote
-          ? null
-          : isBoardWeb && target.endpoint.host == Uri.base.host
-          ? Uri.base.resolve('/media$path')
-          : Uri(
-              scheme: 'http',
-              host: target.endpoint.host,
-              port: 8889,
-              path: path,
-            );
-      return _WhepVideo(
-        key: ValueKey((
-          target,
-          widget.profile.path,
-          _attempt,
-          widget.showLatency,
-        )),
-        lanEndpoint: endpoint,
-        relay: remote ? widget.store : null,
-        profile: widget.profile.path,
-        showLatency: widget.showLatency,
-        readClock: widget.store.requestVideoClock,
-        onRetry: () => setState(() => _attempt++),
-      );
-    },
+  Widget build(BuildContext context) => ExcludeSemantics(
+    excluding: !widget.shown,
+    child: IgnorePointer(ignoring: !widget.shown, child: _video(context)),
   );
+
+  Widget _video(BuildContext context) {
+    final target = _playbackTarget;
+    if (target == null) {
+      return widget.shown
+          ? _VideoMessage(localized(context, '无信号输入', 'NO SIGNAL'))
+          : const SizedBox.shrink();
+    }
+    final remote = target.route == VehicleRoute.remote;
+    final path = '/${widget.profile.path}/whep';
+    final Uri? endpoint = remote
+        ? null
+        : isBoardWeb && target.endpoint.host == Uri.base.host
+        ? Uri.base.resolve('/media$path')
+        : Uri(
+            scheme: 'http',
+            host: target.endpoint.host,
+            port: 8889,
+            path: path,
+          );
+    return _WhepVideo(
+      key: ValueKey((
+        target,
+        widget.profile.path,
+        _attempt,
+        widget.showLatency,
+      )),
+      lanEndpoint: endpoint,
+      relay: remote ? widget.store : null,
+      profile: widget.profile.path,
+      showLatency: widget.showLatency,
+      readClock: widget.store.requestVideoClock,
+      onRetry: () => setState(() => _attempt++),
+    );
+  }
 }
 
 class _VideoMessage extends StatelessWidget {

@@ -17,6 +17,7 @@ import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
 import 'src/station/station_data.dart';
+import 'src/station/station_vehicles.dart';
 import 'src/station/vehicle_discovery.dart';
 import 'src/station/wifi_page.dart';
 import 'src/video/video_panel.dart';
@@ -177,6 +178,12 @@ class _StationState extends State<_Station> {
   StationModules get _modules => widget.modules;
   StationDataClient get _stationData => _modules.data;
   late final _vehicleLink = Store(newTransport: widget.newVehicleTransport);
+  late final _vehicles = StationVehicles(
+    directory: _modules.vehicleDirectory,
+    link: _vehicleLink,
+    saved: _modules.savedVehicles,
+    autoConnectOnStartup: !isBoardWeb,
+  );
   final _waypoints = <Offset>[];
   final _logs = <String>[];
   String _missionName = '';
@@ -201,7 +208,9 @@ class _StationState extends State<_Station> {
       if (!mounted) return;
       unawaited(_modules.identity.initialize());
       if (isBoardWeb) {
-        unawaited(_vehicleLink.connectVehicle(_boardVehicle));
+        _vehicles.connect(_boardVehicle);
+      } else {
+        _vehicles.start();
       }
       unawaited(_checkStartupUpdate());
     });
@@ -239,6 +248,7 @@ class _StationState extends State<_Station> {
   @override
   void dispose() {
     _modules.identity.removeListener(_observeAccount);
+    _vehicles.dispose();
     _vehicleLink.dispose();
     super.dispose();
   }
@@ -462,12 +472,11 @@ class _StationState extends State<_Station> {
       context: context,
       builder: (context) => _DeviceSettings(
         tr: (zh, en) => localized(context, zh, en),
-        directory: _modules.vehicleDirectory,
-        link: _vehicleLink,
+        vehicles: _vehicles,
       ),
     );
     if (mounted && selection != null) {
-      unawaited(_vehicleLink.connectVehicle(selection));
+      _vehicles.connect(selection);
     }
   }
 
@@ -565,7 +574,14 @@ class _StationState extends State<_Station> {
         mobile: mobile,
         compact: box.maxWidth < 400,
         camera: _section == _Section.camera,
-        video: _video(),
+        video: _video(shown: _section == _Section.camera),
+        foreground: mobile
+            ? switch (_section) {
+                _Section.data => _Chart(tr: tr),
+                _Section.logs => _logPanel(),
+                _ => null,
+              }
+            : null,
         adding: _adding,
         waypoints: _waypoints,
         onSelectView: (camera) => setState(() {
@@ -580,10 +596,11 @@ class _StationState extends State<_Station> {
     );
   }
 
-  Widget _video() => VehicleVideo(
+  Widget _video({bool shown = true}) => VehicleVideo(
     store: _vehicleLink,
     profile: widget.videoProfile,
     showLatency: widget.showVideoLatency,
+    shown: shown,
   );
 
   Widget _desktop() {
@@ -696,13 +713,7 @@ class _StationState extends State<_Station> {
             ],
           ),
         ),
-        Expanded(
-          child: switch (_section) {
-            _Section.data => _Chart(tr: tr),
-            _Section.logs => _logPanel(),
-            _ => _workspace(mobile: true),
-          },
-        ),
+        Expanded(child: _workspace(mobile: true)),
         Container(
           height: 64,
           decoration: const BoxDecoration(

@@ -119,6 +119,7 @@ class Store extends ChangeNotifier {
     if (isDemo) (route: VehicleRoute.lan, endpoint: Uri.parse(_demoEndpoint)),
   ];
   int _routeIndex = 0;
+  bool _retryOnLoss = true;
   String? _vehicleId;
   Stopwatch? _activeProbe;
   int _probeSequence = 0;
@@ -171,10 +172,14 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> connectVehicle(VehicleSelection selection) async {
+  Future<void> connectVehicle(
+    VehicleSelection selection, {
+    bool retryUnverified = true,
+  }) async {
     if (_disposed || selection.routes.isEmpty) return;
     _routes = selection.routes;
     _vehicleId = selection.vehicleId;
+    _retryOnLoss = retryUnverified;
     await _startConnection();
   }
 
@@ -233,6 +238,7 @@ class Store extends ChangeNotifier {
 
   void _markConnected(Transport transport) {
     _connectionDeadline?.cancel();
+    _retryOnLoss = true;
     link = Link.connected;
     log('SYS', 'connected ${_routes[_routeIndex].endpoint}');
     _startTicker();
@@ -272,7 +278,7 @@ class Store extends ChangeNotifier {
       p.error ??= 'LINK_LOST';
     }
     notifyListeners();
-    _scheduleRetry();
+    if (_retryOnLoss) _scheduleRetry();
   }
 
   void _closeTransport() {

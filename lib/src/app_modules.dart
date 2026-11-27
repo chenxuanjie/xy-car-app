@@ -16,6 +16,7 @@ import 'account/identity_gateway.dart';
 import 'network/local_station_service.dart';
 import 'network/service_config.dart';
 import 'station/station_data.dart';
+import 'station/station_vehicles.dart';
 import 'station/vehicle_discovery.dart';
 import 'station/wifi_profiles.dart';
 import 'updates/station_updates.dart';
@@ -67,6 +68,7 @@ final class StationModules {
   final ModuleLifecycle lifecycle;
   final SharedPreferences _preferences;
   final VehicleDirectory vehicleDirectory;
+  late final savedVehicles = SavedVehicles(_preferences);
   late final wifiProfiles = WifiProfiles(_preferences);
   final StationUpdates? _updateSource;
   Future<void>? _closing;
