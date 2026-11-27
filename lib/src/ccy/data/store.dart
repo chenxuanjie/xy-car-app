@@ -308,10 +308,27 @@ class Store extends ChangeNotifier {
   Future<Map<String, dynamic>> requestVideoClock() =>
       _request('clock.request', const {});
 
-  Future<Map<String, dynamic>> requestVideo(String lease, {String? profile}) =>
-      _request(profile == null ? 'video.stop' : 'video.start', {
-        'payload': {'lease': lease, 'profile': ?profile},
-      });
+  Future<Map<String, dynamic>> requestVideo(
+    String lease, {
+    String? profile,
+    String? playbackId,
+    bool visible = true,
+    bool local = false,
+  }) => _request(
+    profile == null
+        ? 'video.stop'
+        : local
+        ? 'video.visibility'
+        : 'video.start',
+    {
+      'payload': {
+        'lease': lease,
+        'profile': ?profile,
+        if (profile != null) 'visible': visible,
+        'playback_id': ?playbackId,
+      },
+    },
+  );
 
   Future<Map<String, dynamic>> _request(
     String type,

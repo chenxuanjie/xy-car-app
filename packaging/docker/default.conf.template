@@ -44,7 +44,18 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
-    location ^~ /media/ {
+    location ~ ^/media/readers/(?<profile>cam_(?:480p|720p|1080p)_(?:15|25|30))$ {
+        if ($request_method != GET) { return 405; }
+        resolver 127.0.0.11 valid=30s ipv6=off;
+        proxy_pass http://video-relay:9998/readers/$profile;
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 1s;
+        add_header Cache-Control "no-store" always;
+    }
+
+    location /media/ {
         absolute_redirect off;
         resolver 127.0.0.11 valid=30s ipv6=off;
         set $video_whep_upstream ${VIDEO_WHEP_UPSTREAM};

@@ -16,12 +16,14 @@ class VehicleVideo extends StatefulWidget {
   const VehicleVideo({
     super.key,
     required this.store,
+    required this.routes,
     required this.profile,
     required this.showLatency,
     this.shown = true,
   });
 
   final Store store;
+  final RouteObserver<PageRoute<dynamic>> routes;
   final VideoProfile profile;
   final bool showLatency;
   final bool shown;
@@ -30,11 +32,14 @@ class VehicleVideo extends StatefulWidget {
   State<VehicleVideo> createState() => _VehicleVideoState();
 }
 
-class _VehicleVideoState extends State<VehicleVideo> {
+class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
   int _attempt = 0;
   bool _foreground = true;
   VehicleRouteTarget? _playbackTarget;
   late final AppLifecycleListener _lifecycle;
+  PageRoute<dynamic>? _route;
+  bool _routeVisible = true;
+  bool get _visible => widget.shown && _routeVisible;
 
   @override
   void initState() {
@@ -48,10 +53,31 @@ class _VehicleVideoState extends State<VehicleVideo> {
       }),
       onShow: () => setState(() {
         _foreground = true;
-        if (widget.shown) _playbackTarget = widget.store.activeTarget;
+        if (_visible) _playbackTarget = widget.store.activeTarget;
       }),
     );
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is! PageRoute<dynamic> || identical(route, _route)) return;
+    widget.routes.unsubscribe(this);
+    _route = route;
+    widget.routes.subscribe(this, route);
+  }
+
+  @override
+  void didPushNext() => setState(() => _routeVisible = false);
+
+  @override
+  void didPopNext() => setState(() {
+    _routeVisible = true;
+    if (_foreground && widget.shown) {
+      _playbackTarget = widget.store.activeTarget;
+    }
+  });
 
   @override
   void didUpdateWidget(VehicleVideo oldWidget) {
@@ -61,7 +87,7 @@ class _VehicleVideoState extends State<VehicleVideo> {
       widget.store.addListener(_observeTarget);
       _playbackTarget = null;
     }
-    if (_foreground && widget.shown) {
+    if (_foreground && _visible) {
       _playbackTarget = widget.store.activeTarget;
     }
   }
@@ -69,14 +95,13 @@ class _VehicleVideoState extends State<VehicleVideo> {
   void _observeTarget() {
     final target = widget.store.activeTarget;
     if (target == _playbackTarget) return;
-    if (_playbackTarget == null && (!_foreground || !widget.shown)) return;
-    setState(
-      () => _playbackTarget = _foreground && widget.shown ? target : null,
-    );
+    if (_playbackTarget == null && (!_foreground || !_visible)) return;
+    setState(() => _playbackTarget = _foreground && _visible ? target : null);
   }
 
   @override
   void dispose() {
+    widget.routes.unsubscribe(this);
     widget.store.removeListener(_observeTarget);
     _lifecycle.dispose();
     super.dispose();
@@ -115,7 +140,8 @@ class _VehicleVideoState extends State<VehicleVideo> {
         widget.showLatency,
       )),
       lanEndpoint: endpoint,
-      relay: remote ? widget.store : null,
+      store: widget.store,
+      visible: _visible,
       profile: widget.profile.path,
       showLatency: widget.showLatency,
       readClock: widget.store.requestVideoClock,
@@ -155,7 +181,8 @@ class _WhepVideo extends StatefulWidget {
   const _WhepVideo({
     required super.key,
     required this.lanEndpoint,
-    required this.relay,
+    required this.store,
+    required this.visible,
     required this.profile,
     required this.onRetry,
     required this.showLatency,
@@ -163,7 +190,8 @@ class _WhepVideo extends StatefulWidget {
   });
 
   final Uri? lanEndpoint;
-  final Store? relay;
+  final Store store;
+  final bool visible;
   final String profile;
   final VoidCallback onRetry;
   final bool showLatency;
@@ -179,6 +207,7 @@ class _WhepVideoState extends State<_WhepVideo> {
   static const _firstFrameTimeout = Duration(seconds: 15);
   static const _remoteFrameTimeout = Duration(seconds: 25);
   static const _leaseRenewal = Duration(seconds: 5);
+  static const _standbyDelay = Duration(seconds: 2);
   static const _deleteTimeout = Duration(seconds: 2);
   final _renderer = RTCVideoRenderer();
   final _http = createServiceHttpClient();
@@ -188,7 +217,10 @@ class _WhepVideoState extends State<_WhepVideo> {
   Future<void>? _closing;
   Timer? _firstFrameTimer;
   Timer? _renewalTimer;
+  Timer? _standbyTimer;
   String? _lease;
+  String? _playbackId;
+  bool _visible = true;
   String? _relayError;
   bool _initialized = false;
   Size? _videoSize;
@@ -202,19 +234,40 @@ class _WhepVideoState extends State<_WhepVideo> {
   );
 
   bool get _active => !_disposed && !_failed;
+  bool get _remote => widget.lanEndpoint == null;
   bool get _hasPicture => _videoSize != null;
 
   @override
   void initState() {
     super.initState();
     _renderer.addListener(_onVideoSize);
-    final frameTimeout = widget.relay == null
-        ? _firstFrameTimeout
-        : _remoteFrameTimeout;
+    final frameTimeout = _remote ? _remoteFrameTimeout : _firstFrameTimeout;
     _firstFrameTimer = Timer(frameTimeout, () {
       _fail(TimeoutException('No WHEP video frame', frameTimeout));
     });
     _opening = _connect();
+    _syncVisibility();
+  }
+
+  @override
+  void didUpdateWidget(_WhepVideo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible != widget.visible) _syncVisibility();
+  }
+
+  void _syncVisibility() {
+    _standbyTimer?.cancel();
+    if (widget.visible) {
+      _setVisible(true);
+    } else {
+      _standbyTimer = Timer(_standbyDelay, () => _setVisible(false));
+    }
+  }
+
+  void _setVisible(bool visible) {
+    if (!_active || _visible == visible) return;
+    _visible = visible;
+    _reportVisibility().ignore();
   }
 
   Future<void> _connect() async {
@@ -289,13 +342,14 @@ class _WhepVideoState extends State<_WhepVideo> {
           }
           _resource = resource;
           if (_active) {
+            _trackPlayback(response.headers['id']);
             await peer.setRemoteDescription(
               RTCSessionDescription(response.body, 'answer'),
             );
           }
           return;
         }
-        if (widget.relay == null ||
+        if (!_remote ||
             (response.statusCode != 404 && response.statusCode != 503) ||
             attempt == readinessDelays.length) {
           throw StateError('WHEP failed with HTTP ${response.statusCode}');
@@ -311,10 +365,12 @@ class _WhepVideoState extends State<_WhepVideo> {
 
   Future<Uri> _endpoint() async {
     if (widget.lanEndpoint case final endpoint?) return endpoint;
-    final relay = widget.relay!;
-    final lease = relay.newVideoLease();
+    final lease = widget.store.newVideoLease();
     _lease = lease;
-    final status = await relay.requestVideo(lease, profile: widget.profile);
+    final status = await widget.store.requestVideo(
+      lease,
+      profile: widget.profile,
+    );
     final url = status['whep_url'];
     final endpoint = url is String ? Uri.tryParse(url) : null;
     if (endpoint == null ||
@@ -326,23 +382,53 @@ class _WhepVideoState extends State<_WhepVideo> {
     return endpoint;
   }
 
+  void _trackPlayback(String? playbackId) {
+    if (playbackId == null || playbackId.isEmpty) return;
+    _playbackId = playbackId;
+    _lease ??= widget.store.newVideoLease();
+    if (!_remote) _scheduleRenewal();
+    _reportVisibility().ignore();
+  }
+
+  Future<void> _reportVisibility() async {
+    final lease = _lease;
+    final playbackId = _playbackId;
+    if (!_active || lease == null || playbackId == null) return;
+    await widget.store.requestVideo(
+      lease,
+      profile: widget.profile,
+      playbackId: playbackId,
+      visible: _visible,
+      local: !_remote,
+    );
+  }
+
   void _scheduleRenewal() {
     _renewalTimer = Timer(_leaseRenewal, () async {
       if (!_active) return;
       try {
-        await widget.relay!.requestVideo(_lease!, profile: widget.profile);
+        if (_remote && _playbackId == null) {
+          await widget.store.requestVideo(_lease!, profile: widget.profile);
+        } else {
+          await _reportVisibility();
+        }
         if (_active) _scheduleRenewal();
       } catch (error) {
-        _fail(error);
+        if (_remote) {
+          _fail(error);
+        } else if (_active) {
+          _scheduleRenewal();
+        }
       }
     });
   }
 
   void _stopRelay() {
     _renewalTimer?.cancel();
+    _standbyTimer?.cancel();
     final lease = _lease;
     _lease = null;
-    if (lease != null) widget.relay!.requestVideo(lease).ignore();
+    if (lease != null) widget.store.requestVideo(lease).ignore();
   }
 
   void _onVideoSize() {

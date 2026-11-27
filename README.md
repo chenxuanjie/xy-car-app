@@ -52,6 +52,8 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 在 DSM 的 `https://cznas.pp.ua:8090` 到 `http://127.0.0.1:8089` 反代规则中启用 WebSocket 自定义标头。Web 容器将同源的 `GET /api/v1/vehicles`、`/api/v1/agent/ws` 和 `/api/v1/client/ws?vehicle_id=...` 去掉 `/api` 前缀后转到 `APP_SERVICE_UPSTREAM`，与账号及任务接口使用同一个后端。后端使用单实例、单 worker，在线表随重启清空，车辆重新报到后恢复。两辆车报到后，从浏览器分别连接并核对车辆 ID 和 RTT。断开网络后，从最后一次心跳起 15 秒内服务端标记离线，页面在下一次成功轮询时更新。
 
+使用公网图传待机时，将 [图传 Compose](packaging/docker/docker-compose.video.yml) 和 [观看会话代理配置](packaging/docker/video-reader-status.conf) 放在同一目录应用。Web 网关通过 `/media/readers/<画质路径>` 查询该流的观看会话，车端将列表与可见性上报比对后决定帧率。
+
 公网视频使用同一 Compose 项目里的 `video-relay` 服务：
 
 ```sh

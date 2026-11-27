@@ -62,6 +62,7 @@ class XYCarApp extends StatefulWidget {
 }
 
 class _XYCarAppState extends State<XYCarApp> {
+  final _videoRoutes = RouteObserver<PageRoute<dynamic>>();
   @override
   void dispose() {
     unawaited(widget.modules.close());
@@ -85,6 +86,7 @@ class _XYCarAppState extends State<XYCarApp> {
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
         theme: createAppTheme(seedColor: _cyan, brightness: Brightness.dark),
+        navigatorObservers: [_videoRoutes],
         home: Builder(
           builder: (routeContext) => Theme(
             data: ThemeData(
@@ -105,6 +107,7 @@ class _XYCarAppState extends State<XYCarApp> {
             ),
             child: _Station(
               modules: modules,
+              videoRoutes: _videoRoutes,
               checkStartupUpdate: () =>
                   modules.checkStartupUpdate(routeContext),
               newVehicleTransport: widget.newVehicleTransport,
@@ -171,6 +174,7 @@ enum _Section { map, camera, data, logs }
 class _Station extends StatefulWidget {
   const _Station({
     required this.modules,
+    required this.videoRoutes,
     required this.checkStartupUpdate,
     required this.newVehicleTransport,
     required this.ccyThemeSelected,
@@ -179,6 +183,7 @@ class _Station extends StatefulWidget {
   });
 
   final StationModules modules;
+  final RouteObserver<PageRoute<dynamic>> videoRoutes;
   final Future<void> Function() checkStartupUpdate;
   final Transport Function() newVehicleTransport;
   final bool ccyThemeSelected;
@@ -593,6 +598,7 @@ class _StationState extends State<_Station> {
 
   Widget _video({bool shown = true}) => VehicleVideo(
     store: _vehicleLink,
+    routes: widget.videoRoutes,
     profile: widget.videoProfile,
     showLatency: widget.showVideoLatency,
     shown: shown,
