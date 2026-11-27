@@ -516,16 +516,16 @@ class _WhepVideoState extends State<_WhepVideo> {
             _VideoOsd(
               videoSize: _videoSize!,
               child: Tooltip(
-                message: _latency.uncertaintyMs == null
+                message: _latency.status != VideoLatencyStatus.ready
                     ? localized(
                         context,
-                        '摄像头采集到页面显示',
-                        'Camera capture to display',
+                        '暂无有效的画面延迟读数',
+                        'No current video latency reading',
                       )
                     : localized(
                         context,
-                        '摄像头采集到页面显示；时钟误差约 ±${_latency.uncertaintyMs!.ceil()} ms',
-                        'Capture to display; clock uncertainty ±${_latency.uncertaintyMs!.ceil()} ms',
+                        '摄像头采集到画面呈现的延迟估算（校时误差约 ±${_latency.uncertaintyMs!.ceil()} ms）',
+                        'Estimated camera-to-display latency (clock uncertainty ±${_latency.uncertaintyMs!.ceil()} ms)',
                       ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -538,33 +538,9 @@ class _WhepVideoState extends State<_WhepVideo> {
                       vertical: 4,
                     ),
                     child: Text(
-                      switch (_latency.status) {
-                        VideoLatencyStatus.ready => localized(
-                          context,
-                          '画面延迟 ${_latency.milliseconds!.round()} ms',
-                          'Video latency ${_latency.milliseconds!.round()} ms',
-                        ),
-                        VideoLatencyStatus.synchronizing => localized(
-                          context,
-                          '延迟：校准中',
-                          'Latency: synchronizing',
-                        ),
-                        VideoLatencyStatus.stalled => localized(
-                          context,
-                          '延迟：画面停滞',
-                          'Latency: stalled',
-                        ),
-                        VideoLatencyStatus.unsupported => localized(
-                          context,
-                          '延迟：当前平台不支持',
-                          'Latency: unsupported',
-                        ),
-                        VideoLatencyStatus.noTimestamp => localized(
-                          context,
-                          '延迟：不可用',
-                          'Latency: unavailable',
-                        ),
-                      },
+                      _latency.status == VideoLatencyStatus.ready
+                          ? '${_latency.milliseconds!.round()} ms'
+                          : '—',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white, fontSize: 12),

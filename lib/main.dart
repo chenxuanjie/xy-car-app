@@ -124,6 +124,7 @@ class _XYCarAppState extends State<XYCarApp> {
                 ),
               ),
               showVideoLatency:
+                  kIsWeb &&
                   snapshot.requireData[videoLatencyPreference] == 'on',
             ),
           ),
@@ -417,12 +418,13 @@ class _StationState extends State<_Station> {
                 entries: [
                   _modules.settings.preferenceEntry(videoResolutionPreference),
                   _modules.settings.preferenceEntry(videoFrameRatePreference),
-                  SettingsEntry(
-                    id: videoLatencyPreference,
-                    builder: (context) => VideoLatencySetting(
-                      preferences: _modules.settings.preferences,
+                  if (kIsWeb)
+                    SettingsEntry(
+                      id: videoLatencyPreference,
+                      builder: (context) => VideoLatencySetting(
+                        preferences: _modules.settings.preferences,
+                      ),
                     ),
-                  ),
                 ],
               ),
               if (VehicleNotifications.supported)

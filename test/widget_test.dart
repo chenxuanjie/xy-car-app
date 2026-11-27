@@ -99,7 +99,7 @@ void main() {
   );
 
   for (final size in [const Size(390, 844), const Size(1280, 720)]) {
-    testWidgets('video latency is opt-in and persists at $size', (
+    testWidgets('video latency is Web-only and opt-in at $size', (
       tester,
     ) async {
       final modules = await start(tester, size);
@@ -110,6 +110,10 @@ void main() {
       await tap(tester, find.byTooltip('系统设置'));
       expect(find.text('视频'), findsOneWidget);
       final control = find.byKey(const ValueKey('video.latency.toggle'));
+      if (!kIsWeb) {
+        expect(control, findsNothing);
+        return;
+      }
       await tester.ensureVisible(control);
       expect(tester.widget<SwitchListTile>(control).value, isFalse);
       await tap(tester, control);
