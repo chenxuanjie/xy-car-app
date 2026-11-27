@@ -470,6 +470,87 @@ void main() {
     });
   }
 
+  testWidgets('video parks a lease during short background trips', (
+    tester,
+  ) async {
+    final transport = _ProbeTransport(autoReply: true);
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle(lanIp: null)],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await tap(tester, find.text('视频'));
+    final lease = transport.videoLeaseRequests.single['lease'];
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(transport.videoStarts, 1);
+    expect(transport.videoStops, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 7));
+    expect(transport.videoLeaseRequests, hasLength(2));
+    expect(transport.videoLeaseRequests.last['lease'], lease);
+    expect(transport.videoLeaseRequests.last['background'], isTrue);
+    expect(transport.videoStops, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(transport.videoLeaseRequests.last['lease'], lease);
+    expect(transport.videoLeaseRequests.last['background'], isNull);
+    expect(transport.videoStops, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(seconds: 14));
+    expect(transport.videoStops, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(transport.videoLeaseRequests.last['lease'], lease);
+    expect(transport.videoStops, 0);
+  });
+
+  testWidgets('video releases a long background lease only once', (
+    tester,
+  ) async {
+    final transport = _ProbeTransport(autoReply: true);
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle(lanIp: null)],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await tap(tester, find.text('视频'));
+    final lease = transport.videoLeaseRequests.single['lease'];
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 19));
+    expect(transport.videoStops, 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(transport.videoStops, 1);
+    await tester.pump(const Duration(seconds: 3));
+    expect(transport.videoStops, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(transport.videoLeaseRequests.last['lease'], isNot(lease));
+    expect(transport.videoStops, 1);
+    expect(find.text('正在连接视频…'), findsOneWidget);
+  });
+
   testWidgets('mobile falls back to the cloud on a failed LAN connection', (
     tester,
   ) async {
@@ -1128,6 +1209,7 @@ class _ProbeTransport implements Transport {
   int closeCount = 0;
   int videoStarts = 0;
   int videoStops = 0;
+  final videoLeaseRequests = <Map<String, dynamic>>[];
   int wifiRequests = 0;
   Object? wifiApplyPayload;
   late String _probeId;
@@ -1149,6 +1231,7 @@ class _ProbeTransport implements Transport {
     expectSync(probe['v'], 1);
     if (probe['type'] == 'video.start') {
       videoStarts++;
+      videoLeaseRequests.add(probe['payload'] as Map<String, dynamic>);
       return;
     }
     if (probe['type'] == 'video.stop') {

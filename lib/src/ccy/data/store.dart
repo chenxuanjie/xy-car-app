@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -66,6 +67,7 @@ class Store extends ChangeNotifier {
       link == Link.connected && !isDemo ? _routes[_routeIndex] : null;
   VehicleRoute? get activeRoute => activeTarget?.route;
   String? get connectedVehicleId => link == Link.connected ? _vehicleId : null;
+  int get vehicleSelectionRevision => _vehicleSelectionRevision;
   String? linkError;
   bool dataStale = true;
 
@@ -124,7 +126,8 @@ class Store extends ChangeNotifier {
   Stopwatch? _activeProbe;
   int _probeSequence = 0;
   int _requestSequence = 0;
-  int _videoLeaseSequence = 0;
+  final _videoLeaseRandom = Random.secure();
+  int _vehicleSelectionRevision = 0;
   final _requests = <String, Completer<Map<String, dynamic>>>{};
   int? _rttMs;
   int _cmdSeq = 0;
@@ -177,6 +180,7 @@ class Store extends ChangeNotifier {
     bool retryUnverified = true,
   }) async {
     if (_disposed || selection.routes.isEmpty) return;
+    _vehicleSelectionRevision++;
     _routes = selection.routes;
     _vehicleId = selection.vehicleId;
     _retryOnLoss = retryUnverified;
@@ -253,6 +257,7 @@ class Store extends ChangeNotifier {
 
   /// 用户主动断开：不回退重连
   void disconnect() {
+    _vehicleSelectionRevision++;
     _retry?.cancel();
     _closeTransport();
     link = Link.disconnected;
@@ -303,7 +308,8 @@ class Store extends ChangeNotifier {
     Map<String, Object?> payload = const {},
   ]) => _request('wifi.request', {'cmd': command, 'payload': payload});
 
-  String newVideoLease() => 'video-${++_videoLeaseSequence}';
+  String newVideoLease() =>
+      'video-${base64Url.encode(List.generate(12, (_) => _videoLeaseRandom.nextInt(256)))}';
 
   Future<Map<String, dynamic>> requestVideoClock() =>
       _request('clock.request', const {});
@@ -314,6 +320,7 @@ class Store extends ChangeNotifier {
     String? playbackId,
     bool visible = true,
     bool local = false,
+    bool background = false,
   }) => _request(
     profile == null
         ? 'video.stop'
@@ -325,6 +332,7 @@ class Store extends ChangeNotifier {
         'lease': lease,
         'profile': ?profile,
         if (profile != null) 'visible': visible,
+        if (background) 'background': true,
         'playback_id': ?playbackId,
       },
     },
