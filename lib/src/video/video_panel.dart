@@ -237,12 +237,22 @@ class _WhepSession {
   Object? error;
   bool initialized = false;
   bool closed = false;
+  bool keyframeRequested = false;
 }
 
 class _WhepVideoState extends State<_WhepVideo> {
   static const _backgroundGrace = Duration(seconds: 20);
   static const _iceTimeout = Duration(seconds: 3);
   static const _requestTimeout = Duration(seconds: 10);
+  static const _fastReadinessRetries = 15;
+  static const _fastReadinessDelay = Duration(milliseconds: 200);
+  static const _readinessBackoff = [
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(milliseconds: 1500),
+    Duration(seconds: 2),
+    Duration(seconds: 3),
+  ];
   static const _firstFrameTimeout = Duration(seconds: 15);
   static const _remoteFrameTimeout = Duration(seconds: 25);
   static const _leaseRenewal = Duration(seconds: 5);
@@ -534,7 +544,10 @@ class _WhepVideoState extends State<_WhepVideo> {
         }
       };
       peer.onConnectionState = (state) {
-        if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+          _requestFirstKeyframe(session);
+        } else if (state ==
+            RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           if (_foreground && identical(_resumeCheckSession, session)) {
             _reconnect();
           } else {
@@ -575,7 +588,6 @@ class _WhepVideoState extends State<_WhepVideo> {
       if (offer == null || offer.isEmpty) {
         throw StateError('WHEP offer is empty');
       }
-      const readinessDelays = [500, 1000, 1500, 2000, 3000, 3000];
       for (var attempt = 0; _isCurrent(session); attempt++) {
         final response = await session.httpClient
             .post(
@@ -601,16 +613,32 @@ class _WhepVideoState extends State<_WhepVideo> {
         }
         if (!_remote ||
             (response.statusCode != 404 && response.statusCode != 503) ||
-            attempt == readinessDelays.length) {
+            attempt == _fastReadinessRetries + _readinessBackoff.length) {
           throw StateError('WHEP failed with HTTP ${response.statusCode}');
         }
         await Future<void>.delayed(
-          Duration(milliseconds: readinessDelays[attempt]),
+          attempt < _fastReadinessRetries
+              ? _fastReadinessDelay
+              : _readinessBackoff[attempt - _fastReadinessRetries],
         );
       }
     } catch (error) {
       _fail(session, error);
     }
+  }
+
+  void _requestFirstKeyframe(_WhepSession session) {
+    if (!_isCurrent(session) ||
+        !_linkReady ||
+        !_foreground ||
+        !widget.visible ||
+        session.picture != null ||
+        session.keyframeRequested) {
+      return;
+    }
+    session.keyframeRequested = true;
+    // The periodic IDR still arrives if this one-shot request fails.
+    widget.store.requestVideoKeyframe(widget.profile).ignore();
   }
 
   Future<Uri> _endpoint(_WhepSession session) async {

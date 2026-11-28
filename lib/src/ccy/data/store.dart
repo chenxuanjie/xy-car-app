@@ -314,6 +314,11 @@ class Store extends ChangeNotifier {
   Future<Map<String, dynamic>> requestVideoClock() =>
       _request('clock.request', const {});
 
+  Future<Map<String, dynamic>> requestVideoKeyframe(String profile) =>
+      _request('video.keyframe', {
+        'payload': {'profile': profile},
+      });
+
   Future<Map<String, dynamic>> requestVideo(
     String lease, {
     String? profile,
