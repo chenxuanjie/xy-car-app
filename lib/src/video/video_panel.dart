@@ -9,6 +9,7 @@ import '../app_modules.dart' show isBoardWeb, localized;
 import '../ccy/data/store.dart';
 import '../network/service_http_client.dart';
 import '../station/vehicle_discovery.dart';
+import 'video_framing.dart';
 import 'video_profile.dart';
 import 'video_latency.dart';
 import 'video_latency_monitor.dart';
@@ -20,6 +21,8 @@ class VehicleVideo extends StatefulWidget {
     required this.routes,
     required this.profile,
     required this.showLatency,
+    required this.zoom,
+    required this.fit,
     this.shown = true,
   });
 
@@ -27,6 +30,8 @@ class VehicleVideo extends StatefulWidget {
   final RouteObserver<PageRoute<dynamic>> routes;
   final VideoProfile profile;
   final bool showLatency;
+  final VideoZoom zoom;
+  final VideoFit fit;
   final bool shown;
 
   @override
@@ -127,7 +132,10 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     excluding: !widget.shown,
-    child: IgnorePointer(ignoring: !widget.shown, child: _video(context)),
+    child: ExcludeFocus(
+      excluding: !_visible,
+      child: IgnorePointer(ignoring: !widget.shown, child: _video(context)),
+    ),
   );
 
   Widget _video(BuildContext context) {
@@ -164,6 +172,8 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
       visible: _visible,
       profile: widget.profile.path,
       showLatency: widget.showLatency,
+      zoom: widget.zoom,
+      fit: widget.fit,
       readClock: widget.store.requestVideoClock,
       onRetry: () => setState(() => _attempt++),
     );
@@ -208,6 +218,8 @@ class _WhepVideo extends StatefulWidget {
     required this.profile,
     required this.onRetry,
     required this.showLatency,
+    required this.zoom,
+    required this.fit,
     required this.readClock,
   });
 
@@ -219,6 +231,8 @@ class _WhepVideo extends StatefulWidget {
   final String profile;
   final VoidCallback onRetry;
   final bool showLatency;
+  final VideoZoom zoom;
+  final VideoFit fit;
   final Future<Map<String, dynamic>> Function() readClock;
 
   @override
@@ -830,14 +844,21 @@ class _WhepVideoState extends State<_WhepVideo> {
     final latency = previous == null ? session?.latency : null;
     return ColoredBox(
       color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (session != null) _videoView(session),
-          if (previous != null) _videoView(previous),
-          if (widget.showLatency && picture != null && !_reconnectHint)
+      child: VideoViewport(
+        zoom: widget.zoom,
+        fit: widget.fit,
+        videoSize: picture,
+        picture: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (session != null) _videoView(session),
+            if (previous != null) _videoView(previous),
+          ],
+        ),
+        overlays: (visibleFrame) => [
+          if (widget.showLatency && visibleFrame != null && !_reconnectHint)
             _VideoOsd(
-              videoSize: picture,
+              frame: visibleFrame,
               child: Tooltip(
                 message: latency?.status != VideoLatencyStatus.ready
                     ? localized(
@@ -872,9 +893,9 @@ class _WhepVideoState extends State<_WhepVideo> {
                 ),
               ),
             ),
-          if (_reconnectHint && picture != null)
+          if (_reconnectHint && visibleFrame != null)
             _VideoOsd(
-              videoSize: picture,
+              frame: visibleFrame,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.7),
@@ -912,36 +933,26 @@ class _WhepVideoState extends State<_WhepVideo> {
 }
 
 class _VideoOsd extends StatelessWidget {
-  const _VideoOsd({required this.videoSize, required this.child});
+  const _VideoOsd({required this.frame, required this.child});
 
   static const _inset = 10.0;
   static const _toolbarClearance = 64.0;
 
-  final Size videoSize;
+  final Rect frame;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final viewport = Offset.zero & constraints.biggest;
-      final fitted = applyBoxFit(BoxFit.contain, videoSize, viewport.size);
-      final frame = Alignment.center.inscribe(fitted.destination, viewport);
-      // The station toolbar overlays the viewport. Anchor to the picture and clear
-      // the toolbar only when the picture extends underneath it.
-      final topInset = math.max(_inset, _toolbarClearance - frame.top);
-      return Stack(
-        children: [
-          Positioned.fromRect(
-            rect: frame,
-            child: ClipRect(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(_inset, topInset, _inset, 0),
-                child: Align(alignment: Alignment.topLeft, child: child),
-              ),
-            ),
-          ),
-        ],
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    // Clear the toolbar where it overlays the video viewport.
+    final topInset = math.max(_inset, _toolbarClearance - frame.top);
+    return Positioned.fromRect(
+      rect: frame,
+      child: ClipRect(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(_inset, topInset, _inset, 0),
+          child: Align(alignment: Alignment.topLeft, child: child),
+        ),
+      ),
+    );
+  }
 }

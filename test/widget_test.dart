@@ -16,15 +16,20 @@ import 'package:remote_update/remote_update.dart' as remote;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/main.dart';
 import 'package:xy_car_app/src/app_modules.dart';
+import 'package:xy_car_app/src/ccy/ccy_preview.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/data/transport.dart';
 import 'package:xy_car_app/src/ccy/data/web_socket_transport.dart';
+import 'package:xy_car_app/src/ccy/ui/gen_bar.dart';
 import 'package:xy_car_app/src/ccy/ui/module_card.dart';
 import 'package:xy_car_app/src/ccy/ui/top_bar.dart';
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:xy_car_app/src/station/vehicle_notifications.dart';
 import 'package:xy_car_app/src/updates/default_ui/app_update.dart';
+import 'package:xy_car_app/src/video/video_framing.dart';
+import 'package:xy_car_app/src/video/video_panel.dart';
+import 'package:xy_car_app/src/video/video_profile.dart';
 
 void main() {
   testWidgets(
@@ -530,12 +535,12 @@ void main() {
     expect(transport.openCount, 1);
   });
 
-  for (final size in [const Size(1024, 760), const Size(390, 844)]) {
-    testWidgets('camera keeps its video lease across view switches at $size', (
+  for (final size in [const Size(1024, 760), const Size(320, 640)]) {
+    testWidgets('camera keeps its lease across fit and view changes at $size', (
       tester,
     ) async {
       final transport = _ProbeTransport(autoReply: true);
-      await start(
+      final modules = await start(
         tester,
         size,
         newVehicleTransport: () => transport,
@@ -549,12 +554,113 @@ void main() {
       await tap(tester, camera);
       expect(transport.videoStarts, 1);
       expect(find.text('正在连接视频…'), findsOneWidget);
+      final fit = find.byKey(const ValueKey('video.fit'));
+      expect(
+        modules.settings.preferences.values[videoFitPreference],
+        'contain',
+      );
+      await tap(tester, fit);
+      expect(modules.settings.preferences.values[videoFitPreference], 'cover');
+      final preferences = await SharedPreferences.getInstance();
+      expect(
+        jsonDecode(
+          preferences.getString('xy_car_app.settings')!,
+        )[videoFitPreference],
+        'cover',
+      );
+      expect(transport.videoStarts, 1);
+      expect(transport.videoStops, 0);
       await tap(tester, find.text(mobile ? '数据' : 'Map View'));
+      expect(fit, findsNothing);
       expect(transport.videoStops, 0);
       await tap(tester, camera);
+      expect(tester.widget<IconButton>(fit).isSelected, isTrue);
       expect(transport.videoStarts, 1);
     });
   }
+
+  testWidgets('CCY keeps one video lease across monitor and play switches', (
+    tester,
+  ) async {
+    const size = Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final transport = _ProbeTransport(autoReply: true);
+    final store = Store(newTransport: () => transport);
+    final zoom = VideoZoom();
+    addTearDown(zoom.dispose);
+    final routes = RouteObserver<PageRoute<dynamic>>();
+    await store.connectVehicle((
+      vehicleId: 'car',
+      routes: [
+        (
+          route: VehicleRoute.remote,
+          endpoint: Uri.parse('wss://example.test/api/v1/client/ws'),
+        ),
+      ],
+    ));
+    const videoKey = ValueKey('video');
+    const actionsKey = ValueKey('video actions');
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [routes],
+        home: CcyPreview(
+          store: store,
+          video: VehicleVideo(
+            key: videoKey,
+            store: store,
+            routes: routes,
+            profile: const VideoProfile(
+              resolution: VideoResolution.p720,
+              frameRate: VideoFrameRate.fps25,
+            ),
+            showLatency: false,
+            zoom: zoom,
+            fit: VideoFit.contain,
+          ),
+          videoActions: const SizedBox.square(key: actionsKey, dimension: 24),
+          onStationSettings: () {},
+          onThemeSettings: () {},
+          onVehicleSettings: () {},
+        ),
+      ),
+    );
+    final actions = find.byKey(actionsKey);
+    final bottomToolbar = find.ancestor(
+      of: actions,
+      matching: find.byType(GenBar),
+    );
+    final player = find.byKey(videoKey);
+    final mountedPlayer = tester.element(player);
+    final playBounds = tester.getRect(player);
+    expect(transport.videoStarts, 1);
+    expect(bottomToolbar, findsOneWidget);
+    for (var round = 0; round < 2; round++) {
+      await tester.tap(find.text('监控'));
+      await tester.pump();
+      expect(tester.element(player), same(mountedPlayer));
+      expect(tester.getRect(player).width, lessThan(playBounds.width));
+      expect(bottomToolbar, findsOneWidget);
+      expect(
+        tester.getTopLeft(actions).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(player).dy),
+      );
+
+      await tester.tap(find.text('游戏'));
+      await tester.pump();
+      expect(tester.element(player), same(mountedPlayer));
+      expect(tester.getRect(player), playBounds);
+      expect(transport.videoStarts, 1);
+      expect(transport.videoStops, 0);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
+    await tester.pump();
+  });
 
   testWidgets('video parks a lease during short background trips', (
     tester,
