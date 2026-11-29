@@ -752,11 +752,24 @@ class _StationState extends State<_Station> {
               const Expanded(child: _Brand(compact: true)),
               TextButton.icon(
                 onPressed: () => unawaited(_deviceSettings(context)),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 icon: const _StationIcon(_StationGlyph.server, size: 14),
-                label: _VehicleLinkStatus(
-                  tr: tr,
-                  store: _vehicleLink,
-                  idleLabel: tr('车辆连接', 'Vehicle link'),
+                label: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _VehicleLinkStatus(
+                      tr: tr,
+                      store: _vehicleLink,
+                      idleLabel: tr('车辆连接', 'Vehicle link'),
+                    ),
+                    _DeviceTemperatureText(
+                      store: _vehicleLink,
+                      label: tr('设备温度', 'Device temp.'),
+                    ),
+                  ],
                 ),
               ),
               IconButton(

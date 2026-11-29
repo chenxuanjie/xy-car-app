@@ -57,6 +57,7 @@ class Store extends ChangeNotifier {
   static const _probeTimeout = Duration(seconds: 3);
   static const _lanSelectionTimeout = Duration(milliseconds: 1500);
   static const _connectionTimeout = Duration(seconds: 5);
+  static const _deviceTemperatureTimeout = Duration(seconds: 15);
   static const _protocolVersion = 1;
 
   final Transport Function() _newTransport;
@@ -100,6 +101,7 @@ class Store extends ChangeNotifier {
       : DateTime.now().difference(lastModulesAt!).inMilliseconds;
 
   int? get rttMs => isDemo ? linkState.rttMs : _rttMs;
+  double? get deviceTemperature => _deviceTemperature;
   bool get canSendVehicleCommands => isDemo && link == Link.connected;
   double get loss => linkState.loss;
 
@@ -117,6 +119,7 @@ class Store extends ChangeNotifier {
   Timer? _probeTimer;
   Timer? _probeDeadline;
   Timer? _connectionDeadline;
+  Timer? _deviceTemperatureDeadline;
   late List<VehicleRouteTarget> _routes = [
     if (isDemo) (route: VehicleRoute.lan, endpoint: Uri.parse(_demoEndpoint)),
   ];
@@ -130,6 +133,7 @@ class Store extends ChangeNotifier {
   int _vehicleSelectionRevision = 0;
   final _requests = <String, Completer<Map<String, dynamic>>>{};
   int? _rttMs;
+  double? _deviceTemperature;
   int _cmdSeq = 0;
   bool _disposed = false;
   final Map<String, int> _lastSeq = {};
@@ -295,8 +299,10 @@ class Store extends ChangeNotifier {
     _probeTimer?.cancel();
     _probeDeadline?.cancel();
     _connectionDeadline?.cancel();
+    _deviceTemperatureDeadline?.cancel();
     _activeProbe = null;
     _rttMs = null;
+    _deviceTemperature = null;
     for (final request in _requests.values) {
       request.completeError(const GatewayRequestException('not_connected'));
     }
@@ -514,6 +520,14 @@ class Store extends ChangeNotifier {
       return;
     }
     if (!isDemo && link != Link.connected) return;
+    if (e.type == 'device.status') {
+      if (e.version == _protocolVersion &&
+          connectedVehicleId != null &&
+          e.vehicleId == connectedVehicleId) {
+        _updateDeviceTemperature(e.payload['temperature_c']);
+      }
+      return;
+    }
     if ((e.type == 'wifi.result' ||
             e.type == 'video.status' ||
             e.type == 'clock.result') &&
@@ -587,6 +601,21 @@ class Store extends ChangeNotifier {
         break;
     }
     notifyListeners();
+  }
+
+  void _updateDeviceTemperature(Object? value) {
+    _deviceTemperatureDeadline?.cancel();
+    final previous = _deviceTemperature;
+    _deviceTemperature = value is num && value.isFinite
+        ? value.toDouble()
+        : null;
+    if (_deviceTemperature != null) {
+      _deviceTemperatureDeadline = Timer(_deviceTemperatureTimeout, () {
+        _deviceTemperature = null;
+        notifyListeners();
+      });
+    }
+    if (_deviceTemperature != previous) notifyListeners();
   }
 
   void _applyModules(Map<String, dynamic> p) {

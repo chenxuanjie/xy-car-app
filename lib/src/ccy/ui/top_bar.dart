@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app_modules.dart' show formatDeviceTemperature, localized;
 import '../../station/vehicle_discovery.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
@@ -160,6 +161,15 @@ class _TopBarState extends State<TopBar> {
                       builder: (_, _) => _linkChip(linked),
                     ),
                   ),
+                const SizedBox(width: 8),
+                _chip(
+                  tint: T.text2,
+                  child: Text(
+                    '${localized(context, '设备温度', 'Device temperature')} '
+                    '${formatDeviceTemperature(s.deviceTemperature)}',
+                    style: mono(9.5, T.text2),
+                  ),
+                ),
                 const SizedBox(width: 8),
                 _clock(
                   '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}',

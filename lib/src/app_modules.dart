@@ -47,6 +47,9 @@ Uri get boardWebSocket => Uri(
 String localized(BuildContext context, String zh, String en) =>
     Localizations.localeOf(context).languageCode == 'en' ? en : zh;
 
+String formatDeviceTemperature(double? celsius) =>
+    celsius == null ? '—' : '${celsius.toStringAsFixed(1)} °C';
+
 final class StationModules {
   StationModules._(
     this.settings,

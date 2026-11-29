@@ -20,6 +20,7 @@ import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/data/transport.dart';
 import 'package:xy_car_app/src/ccy/data/web_socket_transport.dart';
 import 'package:xy_car_app/src/ccy/ui/module_card.dart';
+import 'package:xy_car_app/src/ccy/ui/top_bar.dart';
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:xy_car_app/src/station/vehicle_notifications.dart';
@@ -391,6 +392,91 @@ void main() {
     await disconnectVehicle(tester);
     expect(transport.closeCount, 1);
     expect(find.textContaining(RegExp(r'^局域网 · \d+ ms$')), findsNothing);
+  });
+
+  for (final size in [const Size(320, 720), const Size(1024, 760)]) {
+    testWidgets(
+      'shows live device temperature in the classic layout at $size',
+      (tester) async {
+        final transport = _ProbeTransport(autoReply: true);
+        await start(
+          tester,
+          size,
+          newVehicleTransport: () => transport,
+          listedVehicles: () => [_listedVehicle()],
+        );
+        await openVehicleDialog(tester);
+        await tap(tester, find.text('car'));
+        expect(find.textContaining('设备温度'), findsOneWidget);
+
+        transport.reportTemperature(47.5);
+        await tester.pump();
+        expect(find.textContaining('47.5 °C'), findsOneWidget);
+
+        transport.reportTemperature(83.1, vehicleId: 'other');
+        await tester.pump();
+        expect(find.textContaining('83.1 °C'), findsNothing);
+
+        await tester.pump(const Duration(seconds: 15));
+        expect(find.textContaining('47.5 °C'), findsNothing);
+        transport.reportTemperature(48.2);
+        await tester.pump();
+        expect(find.textContaining('48.2 °C'), findsOneWidget);
+        if (size.width < 960) {
+          await tap(tester, find.textContaining('局域网 ·'));
+          await tap(tester, find.text('断开连接'));
+          await tap(tester, find.text('关闭'));
+        } else {
+          await disconnectVehicle(tester);
+        }
+        expect(find.textContaining('48.2 °C'), findsNothing);
+      },
+    );
+  }
+
+  testWidgets('CCY shows device temperature in the status bar', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final transport = _ProbeTransport(autoReply: true);
+    final store = Store(newTransport: () => transport);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: store,
+            builder: (_, _) => TopBar(
+              store: store,
+              onThemeSettings: () {},
+              onVehicleSettings: () {},
+              onExitDemo: () {},
+              openInfo: true,
+              openMods: true,
+              openGen: true,
+              onToggle: (_) {},
+              mode: 'play',
+              onMode: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await store.connectVehicle((
+      vehicleId: 'car',
+      routes: [
+        (
+          route: VehicleRoute.lan,
+          endpoint: Uri.parse('ws://192.168.1.20:9090/ws'),
+        ),
+      ],
+    ));
+    transport.reportTemperature(47.5);
+    await tester.pump();
+    expect(find.text('Device temperature 47.5 °C'), findsOneWidget);
+    transport.reportTemperature(null);
+    await tester.pump();
+    expect(find.text('Device temperature —'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
   });
 
   testWidgets('remembers a connected vehicle when discovery forgets it', (
@@ -1261,6 +1347,17 @@ class _ProbeTransport implements Transport {
         'type': 'pong',
         'id': _probeId,
         'vehicle_id': vehicleId,
+      }),
+    );
+  }
+
+  void reportTemperature(double? value, {String vehicleId = 'car'}) {
+    _frames.add(
+      jsonEncode({
+        'v': 1,
+        'type': 'device.status',
+        'vehicle_id': vehicleId,
+        'payload': {'temperature_c': value},
       }),
     );
   }
