@@ -255,7 +255,6 @@ class _WhepSession {
 }
 
 class _WhepVideoState extends State<_WhepVideo> {
-  static const _backgroundGrace = Duration(seconds: 20);
   static const _iceTimeout = Duration(seconds: 3);
   static const _requestTimeout = Duration(seconds: 10);
   static const _fastReadinessRetries = 15;
@@ -282,16 +281,15 @@ class _WhepVideoState extends State<_WhepVideo> {
   _WhepSession? _previousPicture;
   _WhepSession? _resumeCheckSession;
   final _retiringSessions = <_WhepSession>{};
-  Timer? _backgroundTimer;
   Timer? _firstFrameTimer;
   Timer? _renewalTimer;
   Timer? _standbyTimer;
   Timer? _reconnectHintTimer;
-  DateTime? _backgroundDeadline;
   int _lifecycleRevision = 0;
   String? _lease;
   String? _playbackId;
   Object? _error;
+  bool _foreground = true;
   bool _visible = true;
   bool _reconnectHint = false;
   bool _disposed = false;
@@ -299,7 +297,6 @@ class _WhepVideoState extends State<_WhepVideo> {
   bool _wasLinkReady = false;
 
   bool get _remote => widget.lanEndpoint == null;
-  bool get _foreground => _backgroundDeadline == null;
   bool get _linkReady =>
       widget.store.vehicleSelectionRevision == widget.selectionRevision &&
       widget.store.activeTarget == widget.target;
@@ -335,48 +332,33 @@ class _WhepVideoState extends State<_WhepVideo> {
 
   void _onBackground() {
     if (!_foreground) return;
-    _backgroundDeadline = DateTime.now().add(_backgroundGrace);
-    ++_lifecycleRevision;
+    _foreground = false;
+    _visible = false;
+    final revision = ++_lifecycleRevision;
     _resumeCheckSession = null;
     _firstFrameTimer?.cancel();
     _waitingForLink = false;
-    _renewalTimer?.cancel();
     _standbyTimer?.cancel();
     _reconnectHintTimer?.cancel();
-    if (_remote && _linkReady && _lease != null) {
-      _requestLease(background: true).ignore();
-    }
-    _backgroundTimer = Timer(_backgroundGrace, _expireBackground);
+    _renewLease(revision).ignore();
   }
 
-  void _expireBackground() {
-    _backgroundTimer?.cancel();
+  void _onDetach() {
+    _foreground = false;
+    ++_lifecycleRevision;
     _clearPlayback();
     if (mounted) setState(() {});
   }
 
-  void _onDetach() {
-    _expireBackground();
-  }
-
   void _onForeground() {
-    final deadline = _backgroundDeadline;
-    if (deadline == null) return;
-    _backgroundTimer?.cancel();
-    if (!DateTime.now().isBefore(deadline)) _expireBackground();
-    _backgroundDeadline = null;
+    if (_foreground) return;
+    _foreground = true;
     final revision = ++_lifecycleRevision;
-
-    final session = _session;
-    if (session == null) {
-      if (widget.visible && _error == null) _openSession();
-      return;
-    }
-
     final wasInStandby = !_visible;
+    _visible = widget.visible;
+    final session = _session;
     _syncVisibility();
-    if (session.error != null) {
-      _reconnect();
+    if (session == null || !_isCurrent(session) || session.error != null) {
       return;
     }
     _renewLease(revision).ignore();
@@ -395,8 +377,8 @@ class _WhepVideoState extends State<_WhepVideo> {
     final ready = _linkReady;
     final restored = ready && !_wasLinkReady;
     _wasLinkReady = ready;
-    if (!restored || !_foreground) return;
-    if (_waitingForLink) {
+    if (!restored) return;
+    if (_waitingForLink && _foreground && widget.visible) {
       _openSession();
     } else if (_lease != null) {
       _renewLease(_lifecycleRevision).ignore();
@@ -518,6 +500,10 @@ class _WhepVideoState extends State<_WhepVideo> {
     if (widget.visible) {
       final wasInStandby = !_visible;
       _setVisible(true);
+      if (_session?.error != null) {
+        _reconnect();
+        return;
+      }
       if (_session == null && _error == null) _openSession();
       if (_resumeCheckSession case final session?) {
         _checkFrames(session, _lifecycleRevision, wasInStandby).ignore();
@@ -659,7 +645,7 @@ class _WhepVideoState extends State<_WhepVideo> {
     if (widget.lanEndpoint case final endpoint?) return endpoint;
     _lease ??= widget.store.newVideoLease();
     final status = await _requestLease();
-    if (_isCurrent(session) && _foreground) {
+    if (_isCurrent(session)) {
       _scheduleLeaseRenewal(_lifecycleRevision);
     }
     final url = status['whep_url'];
@@ -676,22 +662,21 @@ class _WhepVideoState extends State<_WhepVideo> {
     if (playbackId == null || playbackId.isEmpty) return;
     _playbackId = playbackId;
     _lease ??= widget.store.newVideoLease();
-    if (_foreground) _renewLease(_lifecycleRevision).ignore();
+    _renewLease(_lifecycleRevision).ignore();
   }
 
-  Future<Map<String, dynamic>> _requestLease({bool background = false}) =>
-      widget.store.requestVideo(
-        _lease!,
-        profile: widget.profile,
-        playbackId: _playbackId,
-        visible: _visible,
-        local: !_remote,
-        background: background,
-      );
+  Future<Map<String, dynamic>> _requestLease() => widget.store.requestVideo(
+    _lease!,
+    profile: widget.profile,
+    playbackId: _playbackId,
+    visible: _visible,
+    local: !_remote,
+  );
 
   Future<void> _renewLease(int revision) async {
+    if (_disposed || revision != _lifecycleRevision) return;
     _renewalTimer?.cancel();
-    if (_lease == null || !_foreground || _disposed) return;
+    if (_lease == null || _session?.error != null) return;
     final lease = _lease;
     if (_linkReady) {
       try {
@@ -710,9 +695,9 @@ class _WhepVideoState extends State<_WhepVideo> {
       }
     }
     if (!_disposed &&
-        _foreground &&
         revision == _lifecycleRevision &&
-        lease == _lease) {
+        lease == _lease &&
+        _session?.error == null) {
       _scheduleLeaseRenewal(revision);
     }
   }
@@ -755,7 +740,10 @@ class _WhepVideoState extends State<_WhepVideo> {
     if (!_isCurrent(session)) return;
     debugPrint('Video playback: $error');
     session.error = error;
-    if (!_foreground) return;
+    if (!_foreground) {
+      _renewalTimer?.cancel();
+      return;
+    }
     _clearPlayback();
     setState(() => _error = error);
   }
@@ -812,7 +800,6 @@ class _WhepVideoState extends State<_WhepVideo> {
     _disposed = true;
     widget.store.removeListener(_onLinkChanged);
     _lifecycle.dispose();
-    _backgroundTimer?.cancel();
     _clearPlayback();
     super.dispose();
   }

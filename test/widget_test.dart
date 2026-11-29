@@ -662,10 +662,19 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('video parks a lease during short background trips', (
+  testWidgets('hidden video renews the same lease beyond 20 seconds', (
     tester,
   ) async {
-    final transport = _ProbeTransport(autoReply: true);
+    const channel = MethodChannel('FlutterWebRTC.Method');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final rendererReady = Completer<Map<String, Object>>();
+    messenger.setMockMethodCallHandler(channel, (call) {
+      if (call.method == 'initialize') return Future.value();
+      expect(call.method, 'createVideoRenderer');
+      return rendererReady.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final transport = _ProbeTransport(autoReply: true, replyToVideo: true);
     await start(
       tester,
       const Size(390, 844),
@@ -684,10 +693,15 @@ void main() {
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump(const Duration(seconds: 7));
-    expect(transport.videoLeaseRequests, hasLength(2));
-    expect(transport.videoLeaseRequests.last['lease'], lease);
-    expect(transport.videoLeaseRequests.last['background'], isTrue);
+    await tester.pump();
+    for (var renewal = 0; renewal < 5; renewal++) {
+      await tester.pump(const Duration(seconds: 5));
+    }
+    expect(transport.videoLeaseRequests.skip(1), hasLength(6));
+    for (final request in transport.videoLeaseRequests.skip(1)) {
+      expect(request['lease'], lease);
+      expect(request['visible'], isFalse);
+    }
     expect(transport.videoStops, 0);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
@@ -695,52 +709,22 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     expect(transport.videoLeaseRequests.last['lease'], lease);
-    expect(transport.videoLeaseRequests.last['background'], isNull);
+    expect(transport.videoLeaseRequests.last['visible'], isTrue);
     expect(transport.videoStops, 0);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    await tester.pump(const Duration(seconds: 14));
-    expect(transport.videoStops, 0);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    expect(transport.videoLeaseRequests.last['lease'], lease);
-    expect(transport.videoStops, 0);
-  });
-
-  testWidgets('video releases a long background lease only once', (
-    tester,
-  ) async {
-    final transport = _ProbeTransport(autoReply: true);
-    await start(
-      tester,
-      const Size(390, 844),
-      newVehicleTransport: () => transport,
-      listedVehicles: () => [_listedVehicle(lanIp: null)],
-    );
-    await openVehicleDialog(tester);
-    await tap(tester, find.text('car'));
-    await tap(tester, find.text('视频'));
-    final lease = transport.videoLeaseRequests.single['lease'];
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump(const Duration(seconds: 19));
-    expect(transport.videoStops, 0);
-    await tester.pump(const Duration(seconds: 1));
-    expect(transport.videoStops, 1);
-    await tester.pump(const Duration(seconds: 3));
-    expect(transport.videoStops, 1);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
     await tester.pump();
-    expect(transport.videoLeaseRequests.last['lease'], isNot(lease));
     expect(transport.videoStops, 1);
-    expect(find.text('正在连接视频…'), findsOneWidget);
+    final requestsAfterDetach = transport.videoStarts;
+    await tester.pump(const Duration(seconds: 25));
+    expect(transport.videoStarts, requestsAfterDetach);
+    expect(transport.videoStops, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    rendererReady.completeError(PlatformException(code: 'closed'));
+    await tester.pump();
   });
 
   testWidgets('mobile falls back to the cloud on a failed LAN connection', (
@@ -1391,10 +1375,15 @@ Future<void> disconnectVehicle(WidgetTester tester) async {
 }
 
 class _ProbeTransport implements Transport {
-  _ProbeTransport({this.openError, this.autoReply = false});
+  _ProbeTransport({
+    this.openError,
+    this.autoReply = false,
+    this.replyToVideo = false,
+  });
 
   final Object? openError;
   final bool autoReply;
+  final bool replyToVideo;
   final _frames = StreamController<String>(sync: true);
   Uri? endpoint;
   int openCount = 0;
@@ -1424,6 +1413,17 @@ class _ProbeTransport implements Transport {
     if (probe['type'] == 'video.start') {
       videoStarts++;
       videoLeaseRequests.add(probe['payload'] as Map<String, dynamic>);
+      if (replyToVideo) {
+        _frames.add(
+          jsonEncode({
+            'v': 1,
+            'type': 'video.status',
+            'id': probe['id'],
+            'ok': true,
+            'payload': {'whep_url': 'https://example.test/media/video/whep'},
+          }),
+        );
+      }
       return;
     }
     if (probe['type'] == 'video.stop') {

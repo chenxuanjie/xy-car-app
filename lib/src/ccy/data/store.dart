@@ -331,7 +331,6 @@ class Store extends ChangeNotifier {
     String? playbackId,
     bool visible = true,
     bool local = false,
-    bool background = false,
   }) => _request(
     profile == null
         ? 'video.stop'
@@ -343,7 +342,6 @@ class Store extends ChangeNotifier {
         'lease': lease,
         'profile': ?profile,
         if (profile != null) 'visible': visible,
-        if (background) 'background': true,
         'playback_id': ?playbackId,
       },
     },
