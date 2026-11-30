@@ -44,7 +44,7 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 - 本机继续直接引用 Foundation。发布前在能访问干净依赖的副本运行 `python scripts/ci_foundation_snapshot.py snapshot`，提交 `packaging/ci` 的快照和锁定文件。GitHub Actions 按校验值恢复同级依赖，构建、验证并发布 `linux/amd64` 镜像。
 - Web 镜像将 CanvasKit、字体、图片等静态资源、应用代码分成独立镜像层。NAS 首次由 GHCR 拉取完整镜像，后续按摘要复用本机已有层。
 - 原生端账号服务可通过 `APP_SERVICE_ORIGIN` 或应用设置指定。发布清单沿用 `xy_car_app`，可通过 `XY_CAR_RELEASE_ORIGIN` 单独设定来源。Android 私有 APK 在启动弹窗或「关于」页检查更新，可下载、校验并打开系统安装器。首次安装如需授权，返回应用后点击「重试安装」。Windows 可检查发布版本，Web 的「关于」页显示当前版本。
-- [更新界面源码](lib/src/updates/default_ui/app_update.dart) 由 XY-CAR 仓库维护，初始版本复制自 Foundation 默认更新组件。后续按 XY-CAR 的需求独立修改。
+- 更新界面、版本检查和原生下载校验使用 Foundation 的 `app_update`。XY-CAR 提供发布源和 Android 安装权限接入。Web 更新页仅显示版本。
 
 许可证为 GPL-3.0-or-later，见 [LICENSE](LICENSE)。
 

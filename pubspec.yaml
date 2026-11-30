@@ -8,7 +8,7 @@ environment:
 
 dependencies:
   app_client:
-    path: ../app-foundation/legacy_packages/app_client
+    path: ../app-foundation/packages/app_client
   app_core:
     path: ../app-foundation/packages/app_core
   app_identity:
@@ -17,6 +17,8 @@ dependencies:
     path: ../app-foundation/packages/app_module_api
   app_settings:
     path: ../app-foundation/packages/app_settings
+  app_update:
+    path: ../app-foundation/packages/app_update
   flutter:
     sdk: flutter
   flutter_localizations:
@@ -26,8 +28,6 @@ dependencies:
   flutter_webrtc: 1.6.3
   http: ^1.6.0
   package_info_plus: ^8.3.0
-  remote_update:
-    path: ../app-foundation/legacy_packages/remote_update
   shared_preferences: ^2.5.3
   web_socket_channel: ^3.0.3
   win32_registry: ^2.1.0

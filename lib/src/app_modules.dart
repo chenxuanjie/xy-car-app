@@ -4,11 +4,12 @@ import 'package:app_client/app_client.dart' show AppJsonClient;
 import 'package:app_core/app_core.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:app_settings/app_settings.dart';
+import 'package:app_update/app_update.dart';
+import 'package:app_update/installer.dart' show UpdateInstaller;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:remote_update/remote_update.dart' show UpdateInstaller;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account/account_session.dart';
@@ -20,7 +21,6 @@ import 'station/station_vehicles.dart';
 import 'station/vehicle_discovery.dart';
 import 'station/vehicle_notifications.dart';
 import 'station/wifi_profiles.dart';
-import 'updates/default_ui/app_update.dart';
 import 'updates/station_updates.dart';
 import 'video/video_profile.dart';
 

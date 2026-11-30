@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_update/app_update.dart';
+import 'package:app_update/installer.dart' as native;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:remote_update/remote_update.dart' as remote;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/main.dart';
 import 'package:xy_car_app/src/app_modules.dart';
@@ -26,7 +27,6 @@ import 'package:xy_car_app/src/ccy/ui/top_bar.dart';
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:xy_car_app/src/station/vehicle_notifications.dart';
-import 'package:xy_car_app/src/updates/default_ui/app_update.dart';
 import 'package:xy_car_app/src/video/video_framing.dart';
 import 'package:xy_car_app/src/video/video_panel.dart';
 import 'package:xy_car_app/src/video/video_profile.dart';
@@ -1051,7 +1051,7 @@ void main() {
   });
 
   testWidgets(
-    'startup uses the local update dialog and hands off the verified APK',
+    'startup uses the Foundation update dialog and hands off the verified APK',
     (tester) async {
       final release = _ApkReleaseFixture();
       final installer = await _mockApkInstaller(tester, release);
@@ -1110,7 +1110,7 @@ void main() {
             .firstWhere(
               (transfer) =>
                   transfer?.failure ==
-                  remote.RemoteUpdateFailureCode.checksumMismatch,
+                  native.RemoteUpdateFailureCode.checksumMismatch,
             )
             .then((_) {}),
       );
@@ -1126,7 +1126,7 @@ void main() {
             .firstWhere(
               (transfer) =>
                   transfer?.failure ==
-                  remote.RemoteUpdateFailureCode.installPermissionRequired,
+                  native.RemoteUpdateFailureCode.installPermissionRequired,
             )
             .then((_) {}),
       );
@@ -1269,7 +1269,7 @@ Future<StationModules> start(
   Map<String, bool> initialVehicles = const {},
   List<Map<String, Object?>> Function()? listedVehicles,
   http.Client? updateClient,
-  remote.UpdateInstaller? apkInstaller,
+  native.UpdateInstaller? apkInstaller,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1361,7 +1361,7 @@ final class _ApkReleaseFixture {
   });
 }
 
-final class _ApkInstallerProbe implements remote.UpdateInstaller {
+final class _ApkInstallerProbe implements native.UpdateInstaller {
   _ApkInstallerProbe(this.release);
 
   final _ApkReleaseFixture release;
@@ -1370,21 +1370,21 @@ final class _ApkInstallerProbe implements remote.UpdateInstaller {
   bool permissionGranted = true;
 
   @override
-  Future<remote.UpdateInstallResult> install(
-    remote.DownloadedUpdateArtifact artifact,
+  Future<native.UpdateInstallResult> install(
+    native.DownloadedUpdateArtifact artifact,
   ) async {
     expect(await File(artifact.filePath).readAsBytes(), release.bytes);
     expect(artifact.sha256, release.digest);
     if (!permissionGranted) {
-      return const remote.UpdateInstallResult(
-        status: remote.UpdateInstallStatus.permissionRequired,
+      return const native.UpdateInstallResult(
+        status: native.UpdateInstallStatus.permissionRequired,
         message: 'test installation permission',
       );
     }
     handoffs++;
     finished.complete();
-    return const remote.UpdateInstallResult(
-      status: remote.UpdateInstallStatus.launched,
+    return const native.UpdateInstallResult(
+      status: native.UpdateInstallStatus.launched,
       message: 'test handoff',
     );
   }

@@ -3,21 +3,21 @@ import 'dart:ui' show Locale;
 
 import 'package:app_client/app_client.dart' show AppJsonClient;
 import 'package:app_client/updates.dart';
+import 'package:app_update/app_update.dart';
+import 'package:app_update/installer.dart' as native;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:remote_update/remote_update.dart' as remote;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/service_config.dart';
 import '../network/service_http_client.dart';
-import 'default_ui/app_update.dart';
 import 'target_architecture.dart';
 
 typedef StationUpdateTransfer = ({
   UpdateTransferPhase? phase,
   double? fraction,
-  remote.RemoteUpdateFailureCode? failure,
+  native.RemoteUpdateFailureCode? failure,
 });
 
 final class StationUpdates {
@@ -25,12 +25,12 @@ final class StationUpdates {
 
   final InstalledAppVersion version;
   final http.Client _http;
-  final remote.UpdateInstaller? _apkInstaller;
+  final native.UpdateInstaller? _apkInstaller;
   final _transfers = StreamController<StationUpdateTransfer?>.broadcast();
   StationUpdateTransfer? _transfer;
-  ({remote.UpdateManifest native, UpdateManifest view})? _checkedRelease;
-  remote.RemoteUpdater? _updater;
-  remote.UpdateCancellationToken? _downloadCancellation;
+  UpdateManifest? _checkedRelease;
+  native.RemoteUpdater? _updater;
+  native.UpdateCancellationToken? _downloadCancellation;
   Future<void>? _installation;
   bool _closed = false;
 
@@ -55,7 +55,7 @@ final class StationUpdates {
     String name,
     int build, {
     http.Client? client,
-    remote.UpdateInstaller? apkInstaller,
+    native.UpdateInstaller? apkInstaller,
   }) {
     if (kIsWeb) return null;
     final platform = switch (defaultTargetPlatform) {
@@ -75,7 +75,7 @@ final class StationUpdates {
       client ?? createServiceHttpClient(),
       platform == 'android'
           ? apkInstaller ??
-                remote.AndroidUpdateInstaller(
+                native.AndroidUpdateInstaller(
                   permissionHandler: const _ApkInstallPermission(),
                 )
           : null,
@@ -85,38 +85,14 @@ final class StationUpdates {
   Future<UpdateManifest> _manifest() async {
     _checkedRelease = null;
     _setTransfer(null);
-    final manifest = await _source.fetchManifest(
-      remote.UpdateRequest(
+    return _checkedRelease = await _source.fetchManifest(
+      native.UpdateRequest(
         appId: version.appId,
         channel: version.channel,
         platform: version.platform,
         architecture: version.architecture,
       ),
     );
-    final view = UpdateManifest(
-      schemaVersion: manifest.schemaVersion,
-      appId: manifest.appId,
-      channel: manifest.channel,
-      versionName: manifest.versionName,
-      buildNumber: manifest.buildNumber,
-      minimumSupportedBuild: manifest.minimumSupportedBuild,
-      forceUpdate: manifest.forceUpdate,
-      releaseNotes: manifest.releaseNotes,
-      publishedAt: manifest.publishedAt,
-      artifacts: [
-        for (final artifact in manifest.artifacts)
-          UpdateArtifact(
-            platform: artifact.platform,
-            architecture: artifact.architecture,
-            path: artifact.path,
-            size: artifact.size,
-            sha256: artifact.sha256,
-            mimeType: artifact.mimeType,
-          ),
-      ],
-    );
-    _checkedRelease = (native: manifest, view: view);
-    return view;
   }
 
   Future<void> installApk(UpdateCandidate candidate) async {
@@ -133,27 +109,22 @@ final class StationUpdates {
 
   Future<void> _installApk(UpdateCandidate candidate) async {
     final checked = _checkedRelease;
-    if (checked == null || !identical(checked.view, candidate.manifest)) {
+    if (checked == null || !identical(checked, candidate.manifest)) {
       throw StateError('Check for updates before installing.');
     }
     _setTransfer(null);
-    final configured = _updater ??= await remote.RemoteUpdater.create(
+    final configured = _updater ??= await native.RemoteUpdater.create(
       source: _source,
       installer: _apkInstaller,
       directoryName: 'xy_car_updates',
     );
     if (_closed) return;
-    final selected = remote.UpdateCandidate(
-      manifest: checked.native,
-      artifact: checked.native.artifacts.single,
-      required: candidate.required,
-    );
     final cancellation = _downloadCancellation =
-        remote.UpdateCancellationToken();
+        native.UpdateCancellationToken();
     final subscription = configured.states.listen(_onTransfer);
     try {
       final file = await configured.download(
-        selected,
+        candidate,
         cancellationToken: cancellation,
       );
       cancellation.throwIfCancelled();
@@ -164,24 +135,24 @@ final class StationUpdates {
     }
   }
 
-  void _onTransfer(remote.RemoteUpdateState state) {
+  void _onTransfer(native.RemoteUpdateState state) {
     final phase = switch (state) {
-      remote.UpdateDownloading() => UpdateTransferPhase.downloading,
-      remote.UpdateVerifying() => UpdateTransferPhase.verifying,
-      remote.UpdateReadyToInstall() => UpdateTransferPhase.preparing,
-      remote.UpdateInstalling() => UpdateTransferPhase.installing,
-      remote.UpdateFailed() => _transfer?.phase,
+      native.UpdateDownloading() => UpdateTransferPhase.downloading,
+      native.UpdateVerifying() => UpdateTransferPhase.verifying,
+      native.UpdateReadyToInstall() => UpdateTransferPhase.preparing,
+      native.UpdateInstalling() => UpdateTransferPhase.installing,
+      native.UpdateFailed() => _transfer?.phase,
       _ => null,
     };
     final fraction = switch (state) {
-      remote.UpdateDownloading() => state.progress,
-      remote.UpdateFailed() => _transfer?.fraction,
+      native.UpdateDownloading() => state.progress,
+      native.UpdateFailed() => _transfer?.fraction,
       _ => null,
     };
     _setTransfer((
       phase: phase,
       fraction: fraction,
-      failure: state is remote.UpdateFailed ? state.error.code : null,
+      failure: state is native.UpdateFailed ? state.error.code : null,
     ));
   }
 
@@ -196,7 +167,7 @@ final class StationUpdates {
     Locale locale,
   ) {
     if (state == null) return null;
-    final paused = state.failure == remote.RemoteUpdateFailureCode.cancelled;
+    final paused = state.failure == native.RemoteUpdateFailureCode.cancelled;
     final english = locale.languageCode == 'en';
     return UpdateTransferFeedback(
       phase: state.phase,
@@ -209,14 +180,14 @@ final class StationUpdates {
           ? _pauseDownload
           : null,
       message: switch (state.failure) {
-        remote.RemoteUpdateFailureCode.cancelled =>
+        native.RemoteUpdateFailureCode.cancelled =>
           english ? 'Download paused.' : '下载已暂停。',
-        remote.RemoteUpdateFailureCode.installPermissionRequired =>
+        native.RemoteUpdateFailureCode.installPermissionRequired =>
           english
               ? 'Allow XY-CAR to install unknown apps in Android settings, then retry.'
               : '请在 Android 设置中允许 XY-CAR 安装未知应用，然后重试。',
-        remote.RemoteUpdateFailureCode.sizeMismatch ||
-        remote.RemoteUpdateFailureCode.checksumMismatch =>
+        native.RemoteUpdateFailureCode.sizeMismatch ||
+        native.RemoteUpdateFailureCode.checksumMismatch =>
           english
               ? 'The APK failed verification. Download it again.'
               : '安装包校验失败，请重新下载。',
@@ -261,20 +232,20 @@ final class StationUpdateSkipStore implements UpdateSkipStore {
 }
 
 final class _ApkInstallPermission
-    implements remote.AndroidInstallPermissionHandler {
+    implements native.AndroidInstallPermissionHandler {
   const _ApkInstallPermission();
 
   static const _channel = MethodChannel('xy_car/install_permission');
 
   @override
-  Future<remote.AndroidInstallPermissionResult> ensurePermission() async {
+  Future<native.AndroidInstallPermissionResult> ensurePermission() async {
     final granted = await _channel.invokeMethod<bool>(
       'ensureInstallPermission',
     );
-    return remote.AndroidInstallPermissionResult(
+    return native.AndroidInstallPermissionResult(
       status: granted == true
-          ? remote.AndroidInstallPermissionStatus.granted
-          : remote.AndroidInstallPermissionStatus.denied,
+          ? native.AndroidInstallPermissionStatus.granted
+          : native.AndroidInstallPermissionStatus.denied,
       message: granted == true
           ? 'Android installation permission granted.'
           : 'Allow installation from this app in Android settings.',
