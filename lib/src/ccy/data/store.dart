@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -56,6 +57,7 @@ class Store extends ChangeNotifier {
   static const _probeTimeout = Duration(seconds: 3);
   static const _lanSelectionTimeout = Duration(milliseconds: 1500);
   static const _connectionTimeout = Duration(seconds: 5);
+  static const _deviceTemperatureTimeout = Duration(seconds: 15);
   static const _protocolVersion = 1;
 
   final Transport Function() _newTransport;
@@ -66,6 +68,7 @@ class Store extends ChangeNotifier {
       link == Link.connected && !isDemo ? _routes[_routeIndex] : null;
   VehicleRoute? get activeRoute => activeTarget?.route;
   String? get connectedVehicleId => link == Link.connected ? _vehicleId : null;
+  int get vehicleSelectionRevision => _vehicleSelectionRevision;
   String? linkError;
   bool dataStale = true;
 
@@ -98,6 +101,7 @@ class Store extends ChangeNotifier {
       : DateTime.now().difference(lastModulesAt!).inMilliseconds;
 
   int? get rttMs => isDemo ? linkState.rttMs : _rttMs;
+  double? get deviceTemperature => _deviceTemperature;
   bool get canSendVehicleCommands => isDemo && link == Link.connected;
   double get loss => linkState.loss;
 
@@ -115,6 +119,7 @@ class Store extends ChangeNotifier {
   Timer? _probeTimer;
   Timer? _probeDeadline;
   Timer? _connectionDeadline;
+  Timer? _deviceTemperatureDeadline;
   late List<VehicleRouteTarget> _routes = [
     if (isDemo) (route: VehicleRoute.lan, endpoint: Uri.parse(_demoEndpoint)),
   ];
@@ -124,9 +129,11 @@ class Store extends ChangeNotifier {
   Stopwatch? _activeProbe;
   int _probeSequence = 0;
   int _requestSequence = 0;
-  int _videoLeaseSequence = 0;
+  final _videoLeaseRandom = Random.secure();
+  int _vehicleSelectionRevision = 0;
   final _requests = <String, Completer<Map<String, dynamic>>>{};
   int? _rttMs;
+  double? _deviceTemperature;
   int _cmdSeq = 0;
   bool _disposed = false;
   final Map<String, int> _lastSeq = {};
@@ -177,6 +184,7 @@ class Store extends ChangeNotifier {
     bool retryUnverified = true,
   }) async {
     if (_disposed || selection.routes.isEmpty) return;
+    _vehicleSelectionRevision++;
     _routes = selection.routes;
     _vehicleId = selection.vehicleId;
     _retryOnLoss = retryUnverified;
@@ -253,6 +261,7 @@ class Store extends ChangeNotifier {
 
   /// 用户主动断开：不回退重连
   void disconnect() {
+    _vehicleSelectionRevision++;
     _retry?.cancel();
     _closeTransport();
     link = Link.disconnected;
@@ -290,8 +299,10 @@ class Store extends ChangeNotifier {
     _probeTimer?.cancel();
     _probeDeadline?.cancel();
     _connectionDeadline?.cancel();
+    _deviceTemperatureDeadline?.cancel();
     _activeProbe = null;
     _rttMs = null;
+    _deviceTemperature = null;
     for (final request in _requests.values) {
       request.completeError(const GatewayRequestException('not_connected'));
     }
@@ -303,10 +314,16 @@ class Store extends ChangeNotifier {
     Map<String, Object?> payload = const {},
   ]) => _request('wifi.request', {'cmd': command, 'payload': payload});
 
-  String newVideoLease() => 'video-${++_videoLeaseSequence}';
+  String newVideoLease() =>
+      'video-${base64Url.encode(List.generate(12, (_) => _videoLeaseRandom.nextInt(256)))}';
 
   Future<Map<String, dynamic>> requestVideoClock() =>
       _request('clock.request', const {});
+
+  Future<Map<String, dynamic>> requestVideoKeyframe(String profile) =>
+      _request('video.keyframe', {
+        'payload': {'profile': profile},
+      });
 
   Future<Map<String, dynamic>> requestVideo(
     String lease, {
@@ -501,6 +518,14 @@ class Store extends ChangeNotifier {
       return;
     }
     if (!isDemo && link != Link.connected) return;
+    if (e.type == 'device.status') {
+      if (e.version == _protocolVersion &&
+          connectedVehicleId != null &&
+          e.vehicleId == connectedVehicleId) {
+        _updateDeviceTemperature(e.payload['temperature_c']);
+      }
+      return;
+    }
     if ((e.type == 'wifi.result' ||
             e.type == 'video.status' ||
             e.type == 'clock.result') &&
@@ -574,6 +599,21 @@ class Store extends ChangeNotifier {
         break;
     }
     notifyListeners();
+  }
+
+  void _updateDeviceTemperature(Object? value) {
+    _deviceTemperatureDeadline?.cancel();
+    final previous = _deviceTemperature;
+    _deviceTemperature = value is num && value.isFinite
+        ? value.toDouble()
+        : null;
+    if (_deviceTemperature != null) {
+      _deviceTemperatureDeadline = Timer(_deviceTemperatureTimeout, () {
+        _deviceTemperature = null;
+        notifyListeners();
+      });
+    }
+    if (_deviceTemperature != previous) notifyListeners();
   }
 
   void _applyModules(Map<String, dynamic> p) {

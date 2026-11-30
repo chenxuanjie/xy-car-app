@@ -22,6 +22,7 @@ import 'src/station/vehicle_notification_settings.dart';
 import 'src/station/vehicle_notifications.dart';
 import 'src/station/wifi_page.dart';
 import 'src/updates/station_updates.dart';
+import 'src/video/video_framing.dart';
 import 'src/video/video_panel.dart';
 import 'src/video/video_profile.dart';
 import 'src/video/video_settings.dart';
@@ -126,6 +127,9 @@ class _XYCarAppState extends State<XYCarApp> {
               showVideoLatency:
                   kIsWeb &&
                   snapshot.requireData[videoLatencyPreference] == 'on',
+              videoFit: VideoFit.values.byName(
+                snapshot.requireData[videoFitPreference]!,
+              ),
             ),
           ),
         ),
@@ -183,6 +187,7 @@ class _Station extends StatefulWidget {
     required this.ccyThemeSelected,
     required this.videoProfile,
     required this.showVideoLatency,
+    required this.videoFit,
   });
 
   final StationModules modules;
@@ -192,6 +197,7 @@ class _Station extends StatefulWidget {
   final bool ccyThemeSelected;
   final VideoProfile videoProfile;
   final bool showVideoLatency;
+  final VideoFit videoFit;
 
   @override
   State<_Station> createState() => _StationState();
@@ -201,6 +207,9 @@ class _StationState extends State<_Station> {
   StationModules get _modules => widget.modules;
   StationDataClient get _stationData => _modules.data;
   late final _vehicleLink = Store(newTransport: widget.newVehicleTransport);
+  final _videoZoom = VideoZoom();
+  final _videoKey = GlobalKey();
+  int _videoSelectionRevision = 0;
   late final _vehicles = StationVehicles(
     directory: _modules.vehicleDirectory,
     link: _vehicleLink,
@@ -234,6 +243,7 @@ class _StationState extends State<_Station> {
   void initState() {
     super.initState();
     _modules.identity.addListener(_observeAccount);
+    _vehicleLink.addListener(_observeVideoSelection);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_modules.identity.initialize());
@@ -281,13 +291,28 @@ class _StationState extends State<_Station> {
     _accountChanged();
   }
 
+  void _observeVideoSelection() {
+    final revision = _vehicleLink.vehicleSelectionRevision;
+    if (_videoSelectionRevision == revision) return;
+    _videoSelectionRevision = revision;
+    _videoZoom.reset();
+  }
+
+  @override
+  void didUpdateWidget(_Station oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoFit != widget.videoFit) _videoZoom.reset();
+  }
+
   @override
   void dispose() {
     _modules.identity.removeListener(_observeAccount);
     _notificationLifecycle?.dispose();
     unawaited(_notificationPreference?.cancel());
     _vehicles.dispose();
+    _vehicleLink.removeListener(_observeVideoSelection);
     _vehicleLink.dispose();
+    _videoZoom.dispose();
     super.dispose();
   }
 
@@ -302,6 +327,25 @@ class _StationState extends State<_Station> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(tr('无法保存语言设置', 'Could not save language'))),
+        );
+      }
+    }
+  }
+
+  Future<void> _toggleVideoFit() async {
+    final preferences = _modules.settings.preferences;
+    if (preferences.saving) return;
+    final next = preferences.values[videoFitPreference] == VideoFit.cover.name
+        ? VideoFit.contain
+        : VideoFit.cover;
+    try {
+      await preferences.update(videoFitPreference, next.name);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(tr('无法保存画面比例', 'Could not save video framing')),
+          ),
         );
       }
     }
@@ -542,6 +586,7 @@ class _StationState extends State<_Station> {
         return CcyPreview(
           store: _vehicleLink,
           video: _video(),
+          videoActions: _videoActions(dense: true),
           onStationSettings: _settings,
           onThemeSettings: _showThemeSettings,
           onVehicleSettings: () => unawaited(_deviceSettings(context)),
@@ -583,8 +628,9 @@ class _StationState extends State<_Station> {
       ),
       body: SafeArea(
         child: LayoutBuilder(
-          builder: (context, constraints) =>
-              constraints.maxWidth >= 960 ? _desktop() : _mobile(),
+          builder: (context, constraints) => constraints.maxWidth >= 960
+              ? _desktop()
+              : _mobile(stackVideoActions: constraints.maxWidth < 480),
         ),
       ),
     );
@@ -650,11 +696,21 @@ class _StationState extends State<_Station> {
   }
 
   Widget _video({bool shown = true}) => VehicleVideo(
+    key: _videoKey,
     store: _vehicleLink,
     routes: widget.videoRoutes,
     profile: widget.videoProfile,
     showLatency: widget.showVideoLatency,
+    zoom: _videoZoom,
+    fit: widget.videoFit,
     shown: shown,
+  );
+
+  Widget _videoActions({bool dense = false}) => VideoToolbarActions(
+    zoom: _videoZoom,
+    fit: widget.videoFit,
+    onToggleFit: _toggleVideoFit,
+    dense: dense,
   );
 
   Widget _desktop() {
@@ -679,6 +735,7 @@ class _StationState extends State<_Station> {
                 border: const Color(0xff155e75),
               ),
               const Spacer(),
+              if (_section == _Section.camera) _videoActions(),
               _Control(
                 label: tr('车辆连接', 'VEHICLE LINK'),
                 icon: const _StationIcon(_StationGlyph.server, size: 16),
@@ -730,7 +787,8 @@ class _StationState extends State<_Station> {
     );
   }
 
-  Widget _mobile() {
+  Widget _mobile({required bool stackVideoActions}) {
+    final camera = _section == _Section.camera;
     return Column(
       children: [
         Container(
@@ -750,13 +808,27 @@ class _StationState extends State<_Station> {
                 ),
               ),
               const Expanded(child: _Brand(compact: true)),
+              if (camera && !stackVideoActions) _videoActions(),
               TextButton.icon(
                 onPressed: () => unawaited(_deviceSettings(context)),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 icon: const _StationIcon(_StationGlyph.server, size: 14),
-                label: _VehicleLinkStatus(
-                  tr: tr,
-                  store: _vehicleLink,
-                  idleLabel: tr('车辆连接', 'Vehicle link'),
+                label: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _VehicleLinkStatus(
+                      tr: tr,
+                      store: _vehicleLink,
+                      idleLabel: tr('车辆连接', 'Vehicle link'),
+                    ),
+                    _DeviceTemperatureText(
+                      store: _vehicleLink,
+                      label: tr('设备温度', 'Device temp.'),
+                    ),
+                  ],
                 ),
               ),
               IconButton(
@@ -767,6 +839,16 @@ class _StationState extends State<_Station> {
             ],
           ),
         ),
+        if (camera && stackVideoActions)
+          Container(
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: const BoxDecoration(
+              color: _surface,
+              border: Border(bottom: BorderSide(color: Color(0xff164e63))),
+            ),
+            child: _videoActions(),
+          ),
         Expanded(child: _workspace(mobile: true)),
         Container(
           height: 64,

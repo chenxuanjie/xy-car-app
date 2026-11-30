@@ -17,10 +17,12 @@ class GenBar extends StatefulWidget {
     required this.size,
     required this.onResize,
     required this.onSettings,
+    required this.videoActions,
   });
   final Store store;
   final Size size;
   final VoidCallback onSettings;
+  final Widget videoActions;
 
   /// [topShift] > 0 表示"从上边拉"，调用方要把窗口上边同步上移，底边不动
   final void Function(Size size, double topShift) onResize;
@@ -105,6 +107,7 @@ class _GenBarState extends State<GenBar> {
           for (var i = 0; i < S.tabs.length; i++)
             Padding(padding: const EdgeInsets.only(right: 2), child: _tab(i)),
           const Spacer(),
+          if (!widget.store.isDemo) widget.videoActions,
           const SizedBox(width: 12),
         ],
       ),

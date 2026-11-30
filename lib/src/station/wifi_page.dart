@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_identity/app_identity.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../app_modules.dart' show localized;
@@ -31,17 +32,26 @@ class WifiPage extends StatefulWidget {
 
 class _WifiPageState extends State<WifiPage> {
   static const _pollInterval = Duration(seconds: 1);
+  static const _maxDhcpTimeout = 2147483646;
   final _form = GlobalKey<FormState>();
   final _hotspotForm = GlobalKey<FormState>();
+  final _ipv4Form = GlobalKey<FormState>();
   final _sta = TextEditingController();
   final _ap = TextEditingController();
   final _staPassword = TextEditingController();
   final _apPassword = TextEditingController();
+  final _dhcpTimeout = TextEditingController();
+  final _staticIp = TextEditingController();
+  final _netmask = TextEditingController();
+  final _gateway = TextEditingController();
   String? _account;
   String? _vehicle;
   String? _pendingOperation;
   String? _error;
   String? _message;
+  Map<String, dynamic>? _savedIpv4;
+  bool _dhcp = true;
+  bool _ipv4Dirty = false;
   Map<String, dynamic>? _status;
   String? _statusError;
   Object? _statusRequest;
@@ -112,6 +122,16 @@ class _WifiPageState extends State<WifiPage> {
     _ap.text = saved?.ap ?? (_network('ap')['profile_ssid'] as String? ?? '');
   }
 
+  void _loadIpv4(Map<String, dynamic>? settings) {
+    _savedIpv4 = settings;
+    _dhcp = settings?['dhcp'] != false;
+    _dhcpTimeout.text = settings?['dhcp_timeout']?.toString() ?? '';
+    _staticIp.text = settings?['ip'] as String? ?? '';
+    _netmask.text = settings?['netmask'] as String? ?? '';
+    _gateway.text = settings?['gateway'] as String? ?? '';
+    _ipv4Dirty = false;
+  }
+
   Future<void> _refresh() async {
     if (_statusRequest != null || _linkState != Link.connected) return;
     final request = Object();
@@ -126,12 +146,16 @@ class _WifiPageState extends State<WifiPage> {
       setState(() {
         _status = status;
         _statusError = null;
+        final ipv4 = _network('sta')['ipv4'] as Map<String, dynamic>?;
         if (_vehicle != vehicle) {
           _vehicle = vehicle;
           _generation++;
           _pendingOperation = null;
           _busy = false;
           _loadProfile();
+          _loadIpv4(ipv4);
+        } else if (!_ipv4Dirty && !mapEquals(_savedIpv4, ipv4)) {
+          _loadIpv4(ipv4);
         }
         if (_operation['id'] == _pendingOperation &&
             const {
@@ -218,6 +242,39 @@ class _WifiPageState extends State<WifiPage> {
             _apPassword.text = passwords.ap;
             _remember = passwords.sta.isNotEmpty || passwords.ap.isNotEmpty;
           });
+        }
+      }),
+    );
+  }
+
+  void _saveIpv4() {
+    if (!_ipv4Form.currentState!.validate()) return;
+    final payload = {
+      'dhcp': _dhcp,
+      'dhcp_timeout': _dhcp
+          ? int.parse(_dhcpTimeout.text.trim())
+          : _savedIpv4!['dhcp_timeout'],
+      if (!_dhcp) ...{
+        'ip': _staticIp.text.trim(),
+        'netmask': _netmask.text.trim(),
+        'gateway': _gateway.text.trim(),
+      },
+    };
+    unawaited(
+      _run((generation) async {
+        final reply = await widget.link.requestWifi('save_sta_ipv4', payload);
+        final ipv4 = reply['ipv4'];
+        if (ipv4 is! Map<String, dynamic>) {
+          throw const GatewayRequestException('invalid_response');
+        }
+        if (mounted && generation == _generation) {
+          // A poll started before the save can still carry the old settings.
+          _statusRequest = null;
+          setState(() {
+            _loadIpv4(ipv4);
+            _message = tr('网络配置已保存', 'Network configuration saved');
+          });
+          await _refresh();
         }
       }),
     );
@@ -415,6 +472,27 @@ class _WifiPageState extends State<WifiPage> {
       'Enter the password for a new SSID',
     ),
     'request_timeout' => tr('车端请求超时', 'Vehicle request timed out'),
+    'invalid_dhcp_timeout' => tr('动态IP超时时间无效', 'Invalid dynamic IP timeout'),
+    'invalid_static_ipv4' || 'invalid_ipv4_configuration' => tr(
+      '请检查 IP 和子网掩码',
+      'Check the IP address and subnet mask',
+    ),
+    'invalid_ipv4_gateway' => tr(
+      '网关应是同一网段内的另一台主机地址',
+      'Enter a different host address on the same subnet',
+    ),
+    'ipv4_save_failed' => tr(
+      '车端未能保存网络配置',
+      'Vehicle could not save the network configuration',
+    ),
+    'ipv4_apply_failed' => tr(
+      '配置已保存，当前未能应用到无线网卡',
+      'Configuration saved. Could not apply it to the wireless interface.',
+    ),
+    'operation_busy' => tr(
+      '车辆正在修改网络配置',
+      'Vehicle network configuration is busy',
+    ),
     'invalid_response' => tr('车端状态报文无效', 'Invalid vehicle status response'),
     'wlan0_activation_failed' => tr(
       'STA 未能连接并获取 IP',
@@ -435,6 +513,133 @@ class _WifiPageState extends State<WifiPage> {
     ),
     _ => error,
   };
+
+  String? _ipv4Error(String? value, {bool optional = false}) {
+    final address = value?.trim() ?? '';
+    if (optional && address.isEmpty) return null;
+    final octets = address.split('.');
+    final valid =
+        octets.length == 4 &&
+        octets.every(
+          (octet) =>
+              RegExp(r'^(0|[1-9][0-9]{0,2})$').hasMatch(octet) &&
+              int.parse(octet) <= 255,
+        );
+    return valid ? null : tr('请输入有效的 IPv4 地址', 'Enter a valid IPv4 address');
+  }
+
+  Widget _ipv4Field(
+    String label,
+    TextEditingController controller, {
+    bool optional = false,
+  }) => TextFormField(
+    controller: controller,
+    enabled: !_busy,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(labelText: label),
+    onChanged: (_) => _ipv4Dirty = true,
+    validator: (value) => _ipv4Error(value, optional: optional),
+  );
+
+  Widget _ipv4Configuration(bool canSave) {
+    final station = _network('sta');
+    final currentIp = station['ip'] as String?;
+    final applyError = station['ipv4_error'] as String?;
+    return Form(
+      key: _ipv4Form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            tr('网络配置', 'Network configuration'),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(tr('动态IP', 'Dynamic IP')),
+            value: _dhcp,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() {
+                    _dhcp = value!;
+                    _ipv4Dirty = true;
+                  }),
+          ),
+          if (_dhcp) ...[
+            TextFormField(
+              controller: _dhcpTimeout,
+              enabled: !_busy,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: tr('动态IP超时时间 (秒)', 'Dynamic IP timeout (seconds)'),
+              ),
+              onChanged: (_) => _ipv4Dirty = true,
+              validator: (value) {
+                final timeout = int.tryParse(value?.trim() ?? '');
+                if (timeout != null &&
+                    timeout >= 1 &&
+                    timeout <= _maxDhcpTimeout) {
+                  return null;
+                }
+                return _errorLabel('invalid_dhcp_timeout');
+              },
+            ),
+            const SizedBox(height: 12),
+            InputDecorator(
+              decoration: const InputDecoration(labelText: 'IP'),
+              child: SelectableText(
+                currentIp ??
+                    switch (station['acquiring_ip']) {
+                      _ when _status == null => tr('状态未知', 'Unknown'),
+                      true => tr('正在获取 IP', 'Obtaining an IP address'),
+                      _ => tr('未获取到 IP', 'No IP address obtained'),
+                    },
+              ),
+            ),
+          ] else ...[
+            _ipv4Field('IP', _staticIp),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final mask = _ipv4Field(tr('子网掩码', 'Subnet mask'), _netmask);
+                final gateway = _ipv4Field(
+                  tr('网关', 'Gateway'),
+                  _gateway,
+                  optional: true,
+                );
+                if (constraints.maxWidth < 480) {
+                  return Column(children: [mask, gateway]);
+                }
+                return Row(
+                  children: [
+                    Expanded(child: mask),
+                    const SizedBox(width: 12),
+                    Expanded(child: gateway),
+                  ],
+                );
+              },
+            ),
+          ],
+          if (applyError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                _errorLabel(applyError),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: canSave ? _saveIpv4 : null,
+              child: Text(tr('保存', 'Save')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _fullConfiguration({
     required bool canApply,
@@ -616,6 +821,10 @@ class _WifiPageState extends State<WifiPage> {
                       ),
                     ),
                   ),
+                if (_savedIpv4 != null) ...[
+                  const Divider(height: 32),
+                  _ipv4Configuration(!_busy && !waiting && _status != null),
+                ],
                 const SizedBox(height: 12),
                 _fullConfiguration(canApply: canApply, canSave: canSave),
               ],
@@ -635,6 +844,10 @@ class _WifiPageState extends State<WifiPage> {
     _ap.dispose();
     _staPassword.dispose();
     _apPassword.dispose();
+    _dhcpTimeout.dispose();
+    _staticIp.dispose();
+    _netmask.dispose();
+    _gateway.dispose();
     super.dispose();
   }
 }

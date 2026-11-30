@@ -3,11 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:http/http.dart' as http;
 
 import '../app_modules.dart' show isBoardWeb, localized;
 import '../ccy/data/store.dart';
 import '../network/service_http_client.dart';
 import '../station/vehicle_discovery.dart';
+import 'video_framing.dart';
 import 'video_profile.dart';
 import 'video_latency.dart';
 import 'video_latency_monitor.dart';
@@ -19,6 +21,8 @@ class VehicleVideo extends StatefulWidget {
     required this.routes,
     required this.profile,
     required this.showLatency,
+    required this.zoom,
+    required this.fit,
     this.shown = true,
   });
 
@@ -26,6 +30,8 @@ class VehicleVideo extends StatefulWidget {
   final RouteObserver<PageRoute<dynamic>> routes;
   final VideoProfile profile;
   final bool showLatency;
+  final VideoZoom zoom;
+  final VideoFit fit;
   final bool shown;
 
   @override
@@ -35,6 +41,7 @@ class VehicleVideo extends StatefulWidget {
 class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
   int _attempt = 0;
   bool _foreground = true;
+  int _selectionRevision = 0;
   VehicleRouteTarget? _playbackTarget;
   late final AppLifecycleListener _lifecycle;
   PageRoute<dynamic>? _route;
@@ -44,16 +51,21 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
   @override
   void initState() {
     super.initState();
-    if (widget.shown) _playbackTarget = widget.store.activeTarget;
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground =
+        state != AppLifecycleState.hidden && state != AppLifecycleState.paused;
+    _selectionRevision = widget.store.vehicleSelectionRevision;
+    if (_foreground && widget.shown) {
+      _playbackTarget = widget.store.activeTarget;
+    }
     widget.store.addListener(_observeTarget);
     _lifecycle = AppLifecycleListener(
-      onHide: () => setState(() {
-        _foreground = false;
-        _playbackTarget = null;
-      }),
+      onHide: () => _foreground = false,
       onShow: () => setState(() {
         _foreground = true;
-        if (_visible) _playbackTarget = widget.store.activeTarget;
+        if (_visible) {
+          _playbackTarget = widget.store.activeTarget ?? _playbackTarget;
+        }
       }),
     );
   }
@@ -75,7 +87,7 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
   void didPopNext() => setState(() {
     _routeVisible = true;
     if (_foreground && widget.shown) {
-      _playbackTarget = widget.store.activeTarget;
+      _playbackTarget = widget.store.activeTarget ?? _playbackTarget;
     }
   });
 
@@ -85,18 +97,28 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
     if (oldWidget.store != widget.store) {
       oldWidget.store.removeListener(_observeTarget);
       widget.store.addListener(_observeTarget);
+      _selectionRevision = widget.store.vehicleSelectionRevision;
       _playbackTarget = null;
     }
     if (_foreground && _visible) {
-      _playbackTarget = widget.store.activeTarget;
+      _playbackTarget = widget.store.activeTarget ?? _playbackTarget;
     }
   }
 
   void _observeTarget() {
+    final revision = widget.store.vehicleSelectionRevision;
     final target = widget.store.activeTarget;
-    if (target == _playbackTarget) return;
-    if (_playbackTarget == null && (!_foreground || !_visible)) return;
-    setState(() => _playbackTarget = _foreground && _visible ? target : null);
+    if (revision != _selectionRevision) {
+      setState(() {
+        _selectionRevision = revision;
+        _playbackTarget = _foreground && _visible ? target : null;
+      });
+    } else if (_foreground &&
+        target != null &&
+        target != _playbackTarget &&
+        (_visible || _playbackTarget != null)) {
+      setState(() => _playbackTarget = target);
+    }
   }
 
   @override
@@ -110,7 +132,10 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     excluding: !widget.shown,
-    child: IgnorePointer(ignoring: !widget.shown, child: _video(context)),
+    child: ExcludeFocus(
+      excluding: !_visible,
+      child: IgnorePointer(ignoring: !widget.shown, child: _video(context)),
+    ),
   );
 
   Widget _video(BuildContext context) {
@@ -135,15 +160,20 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
     return _WhepVideo(
       key: ValueKey((
         target,
+        _selectionRevision,
         widget.profile.path,
         _attempt,
         widget.showLatency,
       )),
       lanEndpoint: endpoint,
       store: widget.store,
+      target: target,
+      selectionRevision: _selectionRevision,
       visible: _visible,
       profile: widget.profile.path,
       showLatency: widget.showLatency,
+      zoom: widget.zoom,
+      fit: widget.fit,
       readClock: widget.store.requestVideoClock,
       onRetry: () => setState(() => _attempt++),
     );
@@ -182,71 +212,116 @@ class _WhepVideo extends StatefulWidget {
     required super.key,
     required this.lanEndpoint,
     required this.store,
+    required this.target,
+    required this.selectionRevision,
     required this.visible,
     required this.profile,
     required this.onRetry,
     required this.showLatency,
+    required this.zoom,
+    required this.fit,
     required this.readClock,
   });
 
   final Uri? lanEndpoint;
   final Store store;
+  final VehicleRouteTarget target;
+  final int selectionRevision;
   final bool visible;
   final String profile;
   final VoidCallback onRetry;
   final bool showLatency;
+  final VideoZoom zoom;
+  final VideoFit fit;
   final Future<Map<String, dynamic>> Function() readClock;
 
   @override
   State<_WhepVideo> createState() => _WhepVideoState();
 }
 
+class _WhepSession {
+  final renderer = RTCVideoRenderer();
+  final http.Client httpClient = createServiceHttpClient();
+  RTCPeerConnection? peer;
+  Uri? resource;
+  Future<void>? opening;
+  VideoLatencyMonitor? latencyMonitor;
+  VideoLatencyReading? latency;
+  Size? picture;
+  Object? error;
+  bool initialized = false;
+  bool closed = false;
+  bool keyframeRequested = false;
+}
+
 class _WhepVideoState extends State<_WhepVideo> {
   static const _iceTimeout = Duration(seconds: 3);
   static const _requestTimeout = Duration(seconds: 10);
+  static const _fastReadinessRetries = 15;
+  static const _fastReadinessDelay = Duration(milliseconds: 200);
+  static const _readinessBackoff = [
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(milliseconds: 1500),
+    Duration(seconds: 2),
+    Duration(seconds: 3),
+  ];
   static const _firstFrameTimeout = Duration(seconds: 15);
   static const _remoteFrameTimeout = Duration(seconds: 25);
   static const _leaseRenewal = Duration(seconds: 5);
   static const _standbyDelay = Duration(seconds: 2);
   static const _deleteTimeout = Duration(seconds: 2);
-  final _renderer = RTCVideoRenderer();
-  final _http = createServiceHttpClient();
-  RTCPeerConnection? _peer;
-  Uri? _resource;
-  late final Future<void> _opening;
-  Future<void>? _closing;
+  static const _resumeCheckDelay = Duration(milliseconds: 300);
+  static const _standbyFrameInterval = Duration(milliseconds: 1100);
+  static const _statsTimeout = Duration(milliseconds: 250);
+  static const _reconnectHintDelay = Duration(seconds: 1);
+
+  late final AppLifecycleListener _lifecycle;
+  _WhepSession? _session;
+  _WhepSession? _previousPicture;
+  _WhepSession? _resumeCheckSession;
+  final _retiringSessions = <_WhepSession>{};
   Timer? _firstFrameTimer;
   Timer? _renewalTimer;
   Timer? _standbyTimer;
+  Timer? _reconnectHintTimer;
+  int _lifecycleRevision = 0;
   String? _lease;
   String? _playbackId;
+  Object? _error;
+  bool _foreground = true;
   bool _visible = true;
-  String? _relayError;
-  bool _initialized = false;
-  Size? _videoSize;
-  bool _failed = false;
+  bool _reconnectHint = false;
   bool _disposed = false;
-  VideoLatencyMonitor? _latencyMonitor;
-  VideoLatencyReading _latency = (
-    status: VideoLatencyStatus.synchronizing,
-    milliseconds: null,
-    uncertaintyMs: null,
-  );
+  bool _waitingForLink = false;
+  bool _wasLinkReady = false;
 
-  bool get _active => !_disposed && !_failed;
   bool get _remote => widget.lanEndpoint == null;
-  bool get _hasPicture => _videoSize != null;
+  bool get _linkReady =>
+      widget.store.vehicleSelectionRevision == widget.selectionRevision &&
+      widget.store.activeTarget == widget.target;
+
+  bool _isCurrent(_WhepSession session) =>
+      !_disposed && !session.closed && identical(_session, session);
 
   @override
   void initState() {
     super.initState();
-    _renderer.addListener(_onVideoSize);
-    final frameTimeout = _remote ? _remoteFrameTimeout : _firstFrameTimeout;
-    _firstFrameTimer = Timer(frameTimeout, () {
-      _fail(TimeoutException('No WHEP video frame', frameTimeout));
-    });
-    _opening = _connect();
-    _syncVisibility();
+    _wasLinkReady = _linkReady;
+    widget.store.addListener(_onLinkChanged);
+    _lifecycle = AppLifecycleListener(
+      onHide: _onBackground,
+      onShow: _onForeground,
+      onDetach: _onDetach,
+    );
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _onBackground();
+    } else {
+      _openSession();
+      _syncVisibility();
+    }
   }
 
   @override
@@ -255,60 +330,248 @@ class _WhepVideoState extends State<_WhepVideo> {
     if (oldWidget.visible != widget.visible) _syncVisibility();
   }
 
+  void _onBackground() {
+    if (!_foreground) return;
+    _foreground = false;
+    _visible = false;
+    final revision = ++_lifecycleRevision;
+    _resumeCheckSession = null;
+    _firstFrameTimer?.cancel();
+    _waitingForLink = false;
+    _standbyTimer?.cancel();
+    _reconnectHintTimer?.cancel();
+    _renewLease(revision).ignore();
+  }
+
+  void _onDetach() {
+    _foreground = false;
+    ++_lifecycleRevision;
+    _clearPlayback();
+    if (mounted) setState(() {});
+  }
+
+  void _onForeground() {
+    if (_foreground) return;
+    _foreground = true;
+    final revision = ++_lifecycleRevision;
+    final wasInStandby = !_visible;
+    _visible = widget.visible;
+    final session = _session;
+    _syncVisibility();
+    if (session == null || !_isCurrent(session) || session.error != null) {
+      return;
+    }
+    _renewLease(revision).ignore();
+    if (session.picture == null) {
+      _armFirstFrameTimeout(session);
+      if (_previousPicture != null) _armReconnectHint(session);
+    } else {
+      _resumeCheckSession = session;
+      if (widget.visible) {
+        _checkFrames(session, revision, wasInStandby).ignore();
+      }
+    }
+  }
+
+  void _onLinkChanged() {
+    final ready = _linkReady;
+    final restored = ready && !_wasLinkReady;
+    _wasLinkReady = ready;
+    if (!restored) return;
+    if (_waitingForLink && _foreground && widget.visible) {
+      _openSession();
+    } else if (_lease != null) {
+      _renewLease(_lifecycleRevision).ignore();
+    }
+  }
+
+  Future<int?> _decodedFrames(RTCPeerConnection peer) async {
+    final reports = await peer.getStats().timeout(_statsTimeout);
+    for (final report in reports) {
+      final values = report.values;
+      if (report.type != 'inbound-rtp' ||
+          (values['kind'] ?? values['mediaType']) != 'video') {
+        continue;
+      }
+      if (values['framesDecoded'] case final num count) return count.toInt();
+    }
+    return null;
+  }
+
+  Future<void> _checkFrames(
+    _WhepSession session,
+    int revision,
+    bool wasInStandby,
+  ) async {
+    final peer = session.peer;
+    if (peer == null) return;
+    bool? flowing;
+    try {
+      final first = await _decodedFrames(peer);
+      await Future<void>.delayed(
+        wasInStandby ? _standbyFrameInterval : _resumeCheckDelay,
+      );
+      if (!_isCurrent(session) || revision != _lifecycleRevision) return;
+      final second = await _decodedFrames(peer);
+      if (first != null && second != null) flowing = second > first;
+    } catch (error) {
+      debugPrint('Video resume check: $error');
+    }
+    if (!_isCurrent(session) ||
+        revision != _lifecycleRevision ||
+        !identical(_resumeCheckSession, session)) {
+      return;
+    }
+    _resumeCheckSession = null;
+    if (flowing == true) return;
+    final state = peer.connectionState;
+    if (flowing == false ||
+        state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+        state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+        state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+      _reconnect();
+    }
+  }
+
+  void _reconnect() {
+    final old = _session;
+    if (old == null || !_foreground) return;
+    _firstFrameTimer?.cancel();
+    _resumeCheckSession = null;
+    if (old.picture != null) {
+      _closeSession(_previousPicture);
+      _previousPicture = old;
+    } else {
+      _closeSession(old);
+    }
+    _session = null;
+    _openSession();
+  }
+
+  void _openSession() {
+    if (_disposed || !_foreground || _session != null) return;
+    if (_remote && !_linkReady) {
+      if (_waitingForLink) return;
+      _waitingForLink = true;
+      _firstFrameTimer = Timer(_remoteFrameTimeout, () {
+        _clearPlayback();
+        setState(() => _error = const GatewayRequestException('not_connected'));
+      });
+      if (_previousPicture != null) {
+        _reconnectHintTimer?.cancel();
+        _reconnectHintTimer = Timer(_reconnectHintDelay, () {
+          if (mounted && _waitingForLink && _foreground) {
+            setState(() => _reconnectHint = true);
+          }
+        });
+      }
+      return;
+    }
+
+    _waitingForLink = false;
+    final session = _WhepSession();
+    setState(() => _session = session);
+    session.renderer.addListener(() => _onVideoSize(session));
+    _armFirstFrameTimeout(session);
+    if (_previousPicture != null) _armReconnectHint(session);
+    session.opening = _connect(session);
+  }
+
+  void _armReconnectHint(_WhepSession session) {
+    _reconnectHintTimer?.cancel();
+    _reconnectHintTimer = Timer(_reconnectHintDelay, () {
+      if (_isCurrent(session) && _foreground && _previousPicture != null) {
+        setState(() => _reconnectHint = true);
+      }
+    });
+  }
+
+  void _armFirstFrameTimeout(_WhepSession session) {
+    final timeout = _remote ? _remoteFrameTimeout : _firstFrameTimeout;
+    _firstFrameTimer?.cancel();
+    _firstFrameTimer = Timer(timeout, () {
+      _fail(session, TimeoutException('No WHEP video frame', timeout));
+    });
+  }
+
   void _syncVisibility() {
     _standbyTimer?.cancel();
+    if (!_foreground) return;
     if (widget.visible) {
+      final wasInStandby = !_visible;
       _setVisible(true);
+      if (_session?.error != null) {
+        _reconnect();
+        return;
+      }
+      if (_session == null && _error == null) _openSession();
+      if (_resumeCheckSession case final session?) {
+        _checkFrames(session, _lifecycleRevision, wasInStandby).ignore();
+      }
     } else {
       _standbyTimer = Timer(_standbyDelay, () => _setVisible(false));
     }
   }
 
   void _setVisible(bool visible) {
-    if (!_active || _visible == visible) return;
+    if (_disposed || !_foreground || _visible == visible) return;
     _visible = visible;
-    _reportVisibility().ignore();
+    if (_linkReady && _lease != null && _playbackId != null) {
+      _requestLease().ignore();
+    }
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect(_WhepSession session) async {
+    final renderer = session.renderer;
     try {
-      final endpoint = await _endpoint();
-      if (!_active) return;
-      await _renderer.initialize();
-      if (!_active) return;
-      setState(() => _initialized = true);
+      final endpoint = await _endpoint(session);
+      if (!_isCurrent(session)) return;
+      await renderer.initialize();
+      if (!_isCurrent(session)) return;
+      setState(() => session.initialized = true);
 
       final peer = await createPeerConnection({
         'sdpSemantics': 'unified-plan',
         'iceServers': <Map<String, Object>>[],
       });
-      _peer = peer;
-      if (!_active) return;
+      session.peer = peer;
+      if (!_isCurrent(session)) return;
       peer.onTrack = (event) {
-        if (_active &&
+        if (_isCurrent(session) &&
             event.track.kind == 'video' &&
             event.streams.isNotEmpty) {
-          _renderer.srcObject = event.streams.first;
+          renderer.srcObject = event.streams.first;
         }
       };
       peer.onConnectionState = (state) {
-        if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-          _fail(StateError('WHEP media connection failed'));
+        if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+          _requestFirstKeyframe(session);
+        } else if (state ==
+            RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+          if (_foreground && identical(_resumeCheckSession, session)) {
+            _reconnect();
+          } else {
+            _fail(session, StateError('WHEP media connection failed'));
+          }
         }
       };
       final transceiver = await peer.addTransceiver(
         kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
         init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
       );
-      if (widget.showLatency && _active) {
-        _latencyMonitor = VideoLatencyMonitor(
+      if (!_isCurrent(session)) return;
+      if (widget.showLatency) {
+        final monitor = VideoLatencyMonitor(
           readClock: widget.readClock,
           onReading: (reading) {
-            if (_active) setState(() => _latency = reading);
+            if (_isCurrent(session) && _foreground) {
+              setState(() => session.latency = reading);
+            }
           },
         );
-        await _latencyMonitor!.attach(transceiver.receiver);
-        if (!_active) return;
+        session.latencyMonitor = monitor;
+        await monitor.attach(transceiver.receiver);
+        if (!_isCurrent(session)) return;
       }
       final gathered = Completer<void>();
       const complete = RTCIceGatheringState.RTCIceGatheringStateComplete;
@@ -320,14 +583,13 @@ class _WhepVideoState extends State<_WhepVideo> {
         await gathered.future.timeout(_iceTimeout);
       }
       peer.onIceGatheringState = null;
-      if (!_active) return;
+      if (!_isCurrent(session)) return;
       final offer = (await peer.getLocalDescription())?.sdp;
       if (offer == null || offer.isEmpty) {
         throw StateError('WHEP offer is empty');
       }
-      const readinessDelays = [500, 1000, 1500, 2000, 3000, 3000];
-      for (var attempt = 0; _active; attempt++) {
-        final response = await _http
+      for (var attempt = 0; _isCurrent(session); attempt++) {
+        final response = await session.httpClient
             .post(
               endpoint,
               headers: const {'Content-Type': 'application/sdp'},
@@ -340,37 +602,52 @@ class _WhepVideoState extends State<_WhepVideo> {
           if (resource.origin != endpoint.origin) {
             throw StateError('Invalid WHEP session origin');
           }
-          _resource = resource;
-          if (_active) {
-            _trackPlayback(response.headers['id']);
+          session.resource = resource;
+          if (_isCurrent(session)) {
             await peer.setRemoteDescription(
               RTCSessionDescription(response.body, 'answer'),
             );
+            if (_isCurrent(session)) _trackPlayback(response.headers['id']);
           }
           return;
         }
         if (!_remote ||
             (response.statusCode != 404 && response.statusCode != 503) ||
-            attempt == readinessDelays.length) {
+            attempt == _fastReadinessRetries + _readinessBackoff.length) {
           throw StateError('WHEP failed with HTTP ${response.statusCode}');
         }
         await Future<void>.delayed(
-          Duration(milliseconds: readinessDelays[attempt]),
+          attempt < _fastReadinessRetries
+              ? _fastReadinessDelay
+              : _readinessBackoff[attempt - _fastReadinessRetries],
         );
       }
     } catch (error) {
-      _fail(error);
+      _fail(session, error);
     }
   }
 
-  Future<Uri> _endpoint() async {
+  void _requestFirstKeyframe(_WhepSession session) {
+    if (!_isCurrent(session) ||
+        !_linkReady ||
+        !_foreground ||
+        !widget.visible ||
+        session.picture != null ||
+        session.keyframeRequested) {
+      return;
+    }
+    session.keyframeRequested = true;
+    // The periodic IDR still arrives if this one-shot request fails.
+    widget.store.requestVideoKeyframe(widget.profile).ignore();
+  }
+
+  Future<Uri> _endpoint(_WhepSession session) async {
     if (widget.lanEndpoint case final endpoint?) return endpoint;
-    final lease = widget.store.newVideoLease();
-    _lease = lease;
-    final status = await widget.store.requestVideo(
-      lease,
-      profile: widget.profile,
-    );
+    _lease ??= widget.store.newVideoLease();
+    final status = await _requestLease();
+    if (_isCurrent(session)) {
+      _scheduleLeaseRenewal(_lifecycleRevision);
+    }
     final url = status['whep_url'];
     final endpoint = url is String ? Uri.tryParse(url) : null;
     if (endpoint == null ||
@@ -378,7 +655,6 @@ class _WhepVideoState extends State<_WhepVideo> {
         endpoint.host.isEmpty) {
       throw StateError('Invalid public WHEP endpoint');
     }
-    if (_active) _scheduleRenewal();
     return endpoint;
   }
 
@@ -386,111 +662,155 @@ class _WhepVideoState extends State<_WhepVideo> {
     if (playbackId == null || playbackId.isEmpty) return;
     _playbackId = playbackId;
     _lease ??= widget.store.newVideoLease();
-    if (!_remote) _scheduleRenewal();
-    _reportVisibility().ignore();
+    _renewLease(_lifecycleRevision).ignore();
   }
 
-  Future<void> _reportVisibility() async {
+  Future<Map<String, dynamic>> _requestLease() => widget.store.requestVideo(
+    _lease!,
+    profile: widget.profile,
+    playbackId: _playbackId,
+    visible: _visible,
+    local: !_remote,
+  );
+
+  Future<void> _renewLease(int revision) async {
+    if (_disposed || revision != _lifecycleRevision) return;
+    _renewalTimer?.cancel();
+    if (_lease == null || _session?.error != null) return;
     final lease = _lease;
-    final playbackId = _playbackId;
-    if (!_active || lease == null || playbackId == null) return;
-    await widget.store.requestVideo(
-      lease,
-      profile: widget.profile,
-      playbackId: playbackId,
-      visible: _visible,
-      local: !_remote,
-    );
-  }
-
-  void _scheduleRenewal() {
-    _renewalTimer = Timer(_leaseRenewal, () async {
-      if (!_active) return;
+    if (_linkReady) {
       try {
-        if (_remote && _playbackId == null) {
-          await widget.store.requestVideo(_lease!, profile: widget.profile);
-        } else {
-          await _reportVisibility();
-        }
-        if (_active) _scheduleRenewal();
-      } catch (error) {
-        if (_remote) {
-          _fail(error);
-        } else if (_active) {
-          _scheduleRenewal();
+        await _requestLease();
+      } on GatewayRequestException catch (error) {
+        if (!_disposed &&
+            _foreground &&
+            revision == _lifecycleRevision &&
+            _remote &&
+            lease == _lease &&
+            error.code != 'not_connected' &&
+            error.code != 'request_timeout' &&
+            _session != null) {
+          _fail(_session!, error);
         }
       }
-    });
+    }
+    if (!_disposed &&
+        revision == _lifecycleRevision &&
+        lease == _lease &&
+        _session?.error == null) {
+      _scheduleLeaseRenewal(revision);
+    }
   }
 
-  void _stopRelay() {
+  void _scheduleLeaseRenewal(int revision) {
     _renewalTimer?.cancel();
-    _standbyTimer?.cancel();
-    final lease = _lease;
-    _lease = null;
-    if (lease != null) widget.store.requestVideo(lease).ignore();
+    _renewalTimer = Timer(_leaseRenewal, () => _renewLease(revision).ignore());
   }
 
-  void _onVideoSize() {
-    if (!_active || _renderer.videoWidth < 1 || _renderer.videoHeight < 1) {
+  void _onVideoSize(_WhepSession session) {
+    final renderer = session.renderer;
+    if (!_isCurrent(session) ||
+        renderer.videoWidth < 1 ||
+        renderer.videoHeight < 1) {
       return;
     }
-    final videoSize = Size(
-      _renderer.videoWidth.toDouble(),
-      _renderer.videoHeight.toDouble(),
+    final picture = Size(
+      renderer.videoWidth.toDouble(),
+      renderer.videoHeight.toDouble(),
     );
-    if (_videoSize == videoSize) return;
+    if (session.picture == picture) return;
     _firstFrameTimer?.cancel();
-    setState(() => _videoSize = videoSize);
+    _reconnectHintTimer?.cancel();
+    final previous = _previousPicture;
+    setState(() {
+      session.picture = picture;
+      _reconnectHint = false;
+      _previousPicture = null;
+    });
+    if (previous != null) {
+      // Keep the old texture alive until the replacement is built on top.
+      _retiringSessions.add(previous);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_retiringSessions.remove(previous)) _closeSession(previous);
+      });
+    }
   }
 
-  void _fail(Object error) {
-    if (!_active) return;
+  void _fail(_WhepSession session, Object error) {
+    if (!_isCurrent(session)) return;
     debugPrint('Video playback: $error');
+    session.error = error;
+    if (!_foreground) {
+      _renewalTimer?.cancel();
+      return;
+    }
+    _clearPlayback();
+    setState(() => _error = error);
+  }
+
+  void _clearPlayback() {
+    _renewalTimer?.cancel();
+    _standbyTimer?.cancel();
     _firstFrameTimer?.cancel();
-    _latencyMonitor?.dispose();
-    if (error is GatewayRequestException) _relayError = error.code;
-    setState(() => _failed = true);
-    _stopRelay();
-    _scheduleClose();
+    _reconnectHintTimer?.cancel();
+    _waitingForLink = false;
+    _reconnectHint = false;
+    final lease = _lease;
+    _lease = null;
+    _playbackId = null;
+    _resumeCheckSession = null;
+    if (lease != null && _linkReady) widget.store.requestVideo(lease).ignore();
+    _closeSession(_session);
+    _closeSession(_previousPicture);
+    for (final session in _retiringSessions) {
+      _closeSession(session);
+    }
+    _retiringSessions.clear();
+    _session = null;
+    _previousPicture = null;
   }
 
-  void _scheduleClose() {
-    _closing ??= _opening.then((_) => _release());
-    unawaited(_closing!);
+  void _closeSession(_WhepSession? session) {
+    if (session == null || session.closed) return;
+    session.closed = true;
+    session.latencyMonitor?.dispose();
+    _release(session).ignore();
   }
 
-  Future<void> _release() async {
+  Future<void> _release(_WhepSession session) async {
+    await session.opening;
     try {
-      if (_resource case final resource?) {
-        await _http.delete(resource).timeout(_deleteTimeout);
+      try {
+        await session.peer?.dispose();
+      } finally {
+        if (session.initialized) await session.renderer.dispose();
+      }
+      if (session.resource case final resource?) {
+        await session.httpClient.delete(resource).timeout(_deleteTimeout);
       }
     } catch (error) {
-      debugPrint('Close WHEP resource: $error');
+      debugPrint('Close WHEP session: $error');
     } finally {
-      _http.close();
-      try {
-        await _peer?.dispose();
-      } finally {
-        await _renderer.dispose();
-      }
+      session.httpClient.close();
     }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _latencyMonitor?.dispose();
-    _firstFrameTimer?.cancel();
-    _stopRelay();
-    _scheduleClose();
+    widget.store.removeListener(_onLinkChanged);
+    _lifecycle.dispose();
+    _clearPlayback();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_failed) {
-      final message = switch (_relayError) {
+    final error = _error;
+    if (error != null) {
+      final message = switch (error is GatewayRequestException
+          ? error.code
+          : null) {
         'video_relay_unconfigured' => localized(
           context,
           '车辆尚未配置公网图传',
@@ -505,18 +825,29 @@ class _WhepVideoState extends State<_WhepVideo> {
       };
       return _VideoMessage(message, onRetry: widget.onRetry);
     }
+    final session = _session;
+    final previous = _previousPicture;
+    final picture = previous?.picture ?? session?.picture;
+    final latency = previous == null ? session?.latency : null;
     return ColoredBox(
       color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (_initialized && _renderer.srcObject != null)
-            _latencyMonitor?.videoView(_renderer) ?? RTCVideoView(_renderer),
-          if (widget.showLatency && _videoSize != null)
+      child: VideoViewport(
+        zoom: widget.zoom,
+        fit: widget.fit,
+        videoSize: picture,
+        picture: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (session != null) _videoView(session),
+            if (previous != null) _videoView(previous),
+          ],
+        ),
+        overlays: (visibleFrame) => [
+          if (widget.showLatency && visibleFrame != null && !_reconnectHint)
             _VideoOsd(
-              videoSize: _videoSize!,
+              frame: visibleFrame,
               child: Tooltip(
-                message: _latency.status != VideoLatencyStatus.ready
+                message: latency?.status != VideoLatencyStatus.ready
                     ? localized(
                         context,
                         '暂无有效的画面延迟读数',
@@ -524,8 +855,8 @@ class _WhepVideoState extends State<_WhepVideo> {
                       )
                     : localized(
                         context,
-                        '摄像头采集到画面呈现的延迟估算（校时误差约 ±${_latency.uncertaintyMs!.ceil()} ms）',
-                        'Estimated camera-to-display latency (clock uncertainty ±${_latency.uncertaintyMs!.ceil()} ms)',
+                        '摄像头采集到画面呈现的延迟估算（校时误差约 ±${latency!.uncertaintyMs!.ceil()} ms）',
+                        'Estimated camera-to-display latency (clock uncertainty ±${latency.uncertaintyMs!.ceil()} ms)',
                       ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -538,8 +869,8 @@ class _WhepVideoState extends State<_WhepVideo> {
                       vertical: 4,
                     ),
                     child: Text(
-                      _latency.status == VideoLatencyStatus.ready
-                          ? '${_latency.milliseconds!.round()} ms'
+                      latency?.status == VideoLatencyStatus.ready
+                          ? '${latency!.milliseconds!.round()} ms'
                           : '—',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -549,7 +880,27 @@ class _WhepVideoState extends State<_WhepVideo> {
                 ),
               ),
             ),
-          if (!_hasPicture)
+          if (_reconnectHint && visibleFrame != null)
+            _VideoOsd(
+              frame: visibleFrame,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    localized(context, '视频重连中…', 'Reconnecting video…'),
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+              ),
+            ),
+          if (picture == null)
             Center(
               child: Text(localized(context, '正在连接视频…', 'Connecting video…')),
             ),
@@ -557,39 +908,38 @@ class _WhepVideoState extends State<_WhepVideo> {
       ),
     );
   }
+
+  Widget _videoView(_WhepSession session) => ColoredBox(
+    key: ObjectKey(session),
+    color: Colors.black,
+    child: session.initialized && session.renderer.srcObject != null
+        ? session.latencyMonitor?.videoView(session.renderer) ??
+              RTCVideoView(session.renderer)
+        : const SizedBox.expand(),
+  );
 }
 
 class _VideoOsd extends StatelessWidget {
-  const _VideoOsd({required this.videoSize, required this.child});
+  const _VideoOsd({required this.frame, required this.child});
 
   static const _inset = 10.0;
   static const _toolbarClearance = 64.0;
 
-  final Size videoSize;
+  final Rect frame;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final viewport = Offset.zero & constraints.biggest;
-      final fitted = applyBoxFit(BoxFit.contain, videoSize, viewport.size);
-      final frame = Alignment.center.inscribe(fitted.destination, viewport);
-      // The station toolbar overlays the viewport. Anchor to the picture and clear
-      // the toolbar only when the picture extends underneath it.
-      final topInset = math.max(_inset, _toolbarClearance - frame.top);
-      return Stack(
-        children: [
-          Positioned.fromRect(
-            rect: frame,
-            child: ClipRect(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(_inset, topInset, _inset, 0),
-                child: Align(alignment: Alignment.topLeft, child: child),
-              ),
-            ),
-          ),
-        ],
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    // Clear the toolbar where it overlays the video viewport.
+    final topInset = math.max(_inset, _toolbarClearance - frame.top);
+    return Positioned.fromRect(
+      rect: frame,
+      child: ClipRect(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(_inset, topInset, _inset, 0),
+          child: Align(alignment: Alignment.topLeft, child: child),
+        ),
+      ),
+    );
+  }
 }

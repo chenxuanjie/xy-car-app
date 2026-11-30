@@ -28,6 +28,7 @@ const languagePreference = 'station.language';
 const wideWebThemePreference = 'station.wideWebTheme';
 const videoResolutionPreference = 'station.videoResolution';
 const videoFrameRatePreference = 'station.videoFrameRate';
+const videoFitPreference = 'station.videoFit';
 const videoLatencyPreference = 'station.showVideoLatency';
 const accountRoute = '/settings/account';
 const updateRoute = '/settings/update';
@@ -46,6 +47,9 @@ Uri get boardWebSocket => Uri(
 
 String localized(BuildContext context, String zh, String en) =>
     Localizations.localeOf(context).languageCode == 'en' ? en : zh;
+
+String formatDeviceTemperature(double? celsius) =>
+    celsius == null ? '—' : '${celsius.toStringAsFixed(1)} °C';
 
 final class StationModules {
   StationModules._(
@@ -110,6 +114,16 @@ final class StationModules {
           choices: {
             for (final frameRate in VideoFrameRate.values)
               frameRate.value: (_) => frameRate.label,
+          },
+        ),
+        SettingsOption(
+          id: videoFitPreference,
+          title: (context) => localized(context, '画面比例', 'Video framing'),
+          defaultValue: 'contain',
+          choices: {
+            'contain': (context) =>
+                localized(context, '完整显示', 'Show full frame'),
+            'cover': (context) => localized(context, '铺满画面', 'Fill video area'),
           },
         ),
         SettingsOption(

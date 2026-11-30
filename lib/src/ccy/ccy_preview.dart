@@ -15,6 +15,7 @@ class CcyPreview extends StatefulWidget {
     super.key,
     required this.store,
     required this.video,
+    required this.videoActions,
     required this.onStationSettings,
     required this.onThemeSettings,
     required this.onVehicleSettings,
@@ -22,6 +23,7 @@ class CcyPreview extends StatefulWidget {
 
   final Store store;
   final Widget video;
+  final Widget videoActions;
   final VoidCallback onStationSettings;
   final VoidCallback onThemeSettings;
   final VoidCallback onVehicleSettings;
@@ -70,6 +72,7 @@ class _CcyPreviewState extends State<CcyPreview> {
       body: AppShell(
         store: _demoStore ?? widget.store,
         video: widget.video,
+        videoActions: widget.videoActions,
         onStationSettings: widget.onStationSettings,
         onThemeSettings: widget.onThemeSettings,
         onVehicleSettings: widget.onVehicleSettings,

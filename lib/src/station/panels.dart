@@ -285,6 +285,29 @@ class _VehicleLinkStatus extends StatelessWidget {
   );
 }
 
+class _DeviceTemperatureText extends StatelessWidget {
+  const _DeviceTemperatureText({required this.store, this.label});
+
+  final Store store;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (_, _) {
+      final temperature = store.deviceTemperature;
+      final reading = formatDeviceTemperature(temperature);
+      return Text(
+        label == null ? reading : '$label $reading',
+        style: TextStyle(
+          color: temperature == null ? _muted : _cyanText,
+          fontSize: 10,
+        ),
+      );
+    },
+  );
+}
+
 class _StatusPanel extends StatelessWidget {
   const _StatusPanel({required this.tr, required this.vehicleLink});
 
@@ -360,6 +383,17 @@ class _StatusPanel extends StatelessWidget {
                 style: const TextStyle(fontSize: 10, color: _muted),
               ),
               _VehicleLinkStatus(tr: tr, store: vehicleLink),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                tr('设备温度', 'DEVICE TEMPERATURE'),
+                style: const TextStyle(fontSize: 10, color: _muted),
+              ),
+              _DeviceTemperatureText(store: vehicleLink),
             ],
           ),
           const SizedBox(height: 17),
