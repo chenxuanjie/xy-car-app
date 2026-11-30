@@ -843,6 +843,84 @@ void main() {
     expect(find.text('AP · 已开启 · car · 192.168.88.1'), findsOneWidget);
   });
 
+  testWidgets(
+    'saves WLAN IPv4 over the relay with STA offline and shows the DHCP address',
+    (tester) async {
+      final transport = _ProbeTransport(autoReply: true);
+      await start(
+        tester,
+        const Size(390, 844),
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await tap(tester, find.byTooltip('系统设置'));
+      await tap(tester, find.text('Wi-Fi'));
+      await tap(tester, find.text('查找车辆'));
+      await tap(tester, find.text('car'));
+      transport.reply();
+      await tester.pump();
+
+      const dhcp = {'dhcp': true, 'dhcp_timeout': 16};
+      Map<String, Object?> status(
+        Map<String, Object?> config, {
+        String? ip,
+      }) => {
+        'vehicle_id': 'car',
+        'mode': 'ap',
+        'sta': {'connected': ip != null, 'ip': ip, 'ipv4': config},
+        'ap': {'connected': true, 'ssid': 'car-hotspot', 'ip': '192.168.88.1'},
+      };
+      transport.replyWifi(status: status(dhcp));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('App 当前连接 · 云端中继'), findsOneWidget);
+      expect(find.text('动态IP超时时间 (秒)'), findsOneWidget);
+      expect(find.text('未获取到 IP'), findsOneWidget);
+
+      await tap(tester, find.text('动态IP'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'IP'),
+        '192.168.66.202',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '子网掩码'),
+        '255.255.255.0',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '网关'),
+        '192.168.66.1',
+      );
+      await tester.ensureVisible(find.text('保存'));
+      await tester.tap(find.text('保存'));
+      await tester.pump();
+      const manual = {
+        'dhcp': false,
+        'dhcp_timeout': 16,
+        'ip': '192.168.66.202',
+        'netmask': '255.255.255.0',
+        'gateway': '192.168.66.1',
+      };
+      expect(transport.wifiIpv4Payload, manual);
+      transport.replyWifi(status: {'ipv4': manual}, command: 'save_sta_ipv4');
+      await tester.pump();
+      transport.replyWifi(status: status(manual));
+      await tester.pumpAndSettle();
+      expect(find.text('网络配置已保存'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+
+      await tester.ensureVisible(find.text('动态IP'));
+      await tap(tester, find.text('动态IP'));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.tap(find.text('保存'));
+      await tester.pump();
+      expect(transport.wifiIpv4Payload, dhcp);
+      transport.replyWifi(status: {'ipv4': dhcp}, command: 'save_sta_ipv4');
+      await tester.pump();
+      transport.replyWifi(status: status(dhcp, ip: '192.168.66.17'));
+      await tester.pumpAndSettle();
+      expect(find.text('192.168.66.17'), findsOneWidget);
+    },
+  );
+
   testWidgets('enabling the hotspot sends only AP credentials over the LAN', (
     tester,
   ) async {
@@ -1393,6 +1471,7 @@ class _ProbeTransport implements Transport {
   final videoLeaseRequests = <Map<String, dynamic>>[];
   int wifiRequests = 0;
   Object? wifiApplyPayload;
+  Object? wifiIpv4Payload;
   late String _probeId;
   final _wifiRequestIds = <String, String>{};
 
@@ -1435,6 +1514,8 @@ class _ProbeTransport implements Transport {
       _wifiRequestIds[command] = probe['id'] as String;
       if (command == 'get') {
         wifiRequests++;
+      } else if (command == 'save_sta_ipv4') {
+        wifiIpv4Payload = probe['payload'];
       } else {
         expectSync(probe['cmd'], 'apply');
         wifiApplyPayload = probe['payload'];
