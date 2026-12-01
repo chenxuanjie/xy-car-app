@@ -31,4 +31,4 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 在群晖现有 XY-CAR 项目中使用 [渠道 Compose](packaging/docker/docker-compose.ghcr.yml)。其镜像引用固定为 `ghcr.io/chenxuanjie/xy-car-app:nas`，每次重新应用项目会拉取该渠道并在镜像更新时重建 Web 容器。仅重启原容器会继续使用当前镜像。
 
-常规 `v<版本>-rc.<序号>+<构建号>` 或正式版 `v<版本>+<构建号>` 标签发布版本镜像。需要更新 NAS 渠道时，推送同格式加 `web-nas-` 前缀的附注标签，或手动运行工作流并选择 `publish-nas`。渠道发布先验证 Web 镜像，再更新并核对 `:nas`。GitHub Actions 附件中的固定摘要 Compose 可用于回退到对应版。
+XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。发布须显式选择 GitHub Actions 的 `publish-nas`，或推送匹配 `pubspec.yaml` 的 `web-nas-v<版本>+<构建号>` 附注标签。工作流先验证 Web 镜像，再推送并核对 `:nas` 摘要。日常验证使用 `build` 模式。GHCR 的唯一发布标签为 `:nas`，Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。
