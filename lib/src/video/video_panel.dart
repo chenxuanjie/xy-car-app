@@ -9,6 +9,7 @@ import '../app_modules.dart' show isBoardWeb, localized;
 import '../ccy/data/store.dart';
 import '../network/service_http_client.dart';
 import '../station/vehicle_discovery.dart';
+import 'object_detections.dart';
 import 'video_framing.dart';
 import 'video_profile.dart';
 import 'video_latency.dart';
@@ -21,6 +22,8 @@ class VehicleVideo extends StatefulWidget {
     required this.routes,
     required this.profile,
     required this.showLatency,
+    required this.visionMode,
+    required this.onlyPeople,
     required this.zoom,
     required this.fit,
     this.shown = true,
@@ -30,6 +33,8 @@ class VehicleVideo extends StatefulWidget {
   final RouteObserver<PageRoute<dynamic>> routes;
   final VideoProfile profile;
   final bool showLatency;
+  final VisionMode visionMode;
+  final bool onlyPeople;
   final VideoZoom zoom;
   final VideoFit fit;
   final bool shown;
@@ -172,6 +177,8 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
       visible: _visible,
       profile: widget.profile.path,
       showLatency: widget.showLatency,
+      visionMode: widget.visionMode,
+      onlyPeople: widget.onlyPeople,
       zoom: widget.zoom,
       fit: widget.fit,
       readClock: widget.store.requestVideoClock,
@@ -218,6 +225,8 @@ class _WhepVideo extends StatefulWidget {
     required this.profile,
     required this.onRetry,
     required this.showLatency,
+    required this.visionMode,
+    required this.onlyPeople,
     required this.zoom,
     required this.fit,
     required this.readClock,
@@ -231,6 +240,8 @@ class _WhepVideo extends StatefulWidget {
   final String profile;
   final VoidCallback onRetry;
   final bool showLatency;
+  final VisionMode visionMode;
+  final bool onlyPeople;
   final VideoZoom zoom;
   final VideoFit fit;
   final Future<Map<String, dynamic>> Function() readClock;
@@ -333,6 +344,7 @@ class _WhepVideoState extends State<_WhepVideo> {
   void _onBackground() {
     if (!_foreground) return;
     _foreground = false;
+    if (widget.visionMode != VisionMode.none && mounted) setState(() {});
     _visible = false;
     final revision = ++_lifecycleRevision;
     _resumeCheckSession = null;
@@ -353,6 +365,7 @@ class _WhepVideoState extends State<_WhepVideo> {
   void _onForeground() {
     if (_foreground) return;
     _foreground = true;
+    if (widget.visionMode != VisionMode.none && mounted) setState(() {});
     final revision = ++_lifecycleRevision;
     final wasInStandby = !_visible;
     _visible = widget.visible;
@@ -375,6 +388,11 @@ class _WhepVideoState extends State<_WhepVideo> {
 
   void _onLinkChanged() {
     final ready = _linkReady;
+    if (widget.visionMode != VisionMode.none &&
+        ready != _wasLinkReady &&
+        mounted) {
+      setState(() {});
+    }
     final restored = ready && !_wasLinkReady;
     _wasLinkReady = ready;
     if (!restored) return;
@@ -862,6 +880,20 @@ class _WhepVideoState extends State<_WhepVideo> {
           children: [
             if (session != null) _videoView(session),
             if (previous != null) _videoView(previous),
+            if (widget.visionMode != VisionMode.none &&
+                widget.visible &&
+                _foreground &&
+                _linkReady &&
+                !_reconnectHint &&
+                previous == null &&
+                session?.picture != null)
+              DetectionOverlay(
+                key: ObjectKey(session),
+                frames: widget.visionMode == VisionMode.pose
+                    ? widget.store.poseFrames
+                    : widget.store.detectionFrames,
+                onlyPeople: widget.onlyPeople,
+              ),
           ],
         ),
         overlays: (visibleFrame) => [

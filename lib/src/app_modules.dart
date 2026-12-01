@@ -30,6 +30,8 @@ const videoResolutionPreference = 'station.videoResolution';
 const videoFrameRatePreference = 'station.videoFrameRate';
 const videoFitPreference = 'station.videoFit';
 const videoLatencyPreference = 'station.showVideoLatency';
+const videoDetectionPreference = 'station.videoDetection';
+const videoDetectionClassesPreference = 'station.videoDetectionClasses';
 const accountRoute = '/settings/account';
 const updateRoute = '/settings/update';
 bool get isBoardWeb =>
@@ -124,6 +126,26 @@ final class StationModules {
             'contain': (context) =>
                 localized(context, '完整显示', 'Show full frame'),
             'cover': (context) => localized(context, '铺满画面', 'Fill video area'),
+          },
+        ),
+        SettingsOption(
+          id: videoDetectionPreference,
+          title: (context) => localized(context, '识别模式', 'Detection mode'),
+          defaultValue: 'none',
+          choices: {
+            'none': (context) => localized(context, '无', 'None'),
+            'objects': (context) =>
+                localized(context, '目标检测', 'Object detection'),
+            'pose': (context) => localized(context, '人体关键点', 'Human pose'),
+          },
+        ),
+        SettingsOption(
+          id: videoDetectionClassesPreference,
+          title: (context) => localized(context, '画框范围', 'Show boxes for'),
+          defaultValue: 'all',
+          choices: {
+            'person': (context) => localized(context, '人', 'People'),
+            'all': (context) => localized(context, '全部', 'All classes'),
           },
         ),
         SettingsOption(

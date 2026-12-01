@@ -23,10 +23,12 @@ import 'src/station/vehicle_notification_settings.dart';
 import 'src/station/vehicle_notifications.dart';
 import 'src/station/wifi_page.dart';
 import 'src/updates/station_updates.dart';
+import 'src/video/object_detections.dart';
 import 'src/video/video_framing.dart';
 import 'src/video/video_panel.dart';
 import 'src/video/video_profile.dart';
 import 'src/video/video_settings.dart';
+import 'src/video/vision_detection_settings.dart';
 
 part 'src/station/panels.dart';
 part 'src/station/workspace.dart';
@@ -145,6 +147,12 @@ class _XYCarAppState extends State<XYCarApp> {
               showVideoLatency:
                   kIsWeb &&
                   snapshot.requireData[videoLatencyPreference] == 'on',
+              visionMode: VisionMode.values.byName(
+                snapshot.requireData[videoDetectionPreference]!,
+              ),
+              onlyPeople:
+                  snapshot.requireData[videoDetectionClassesPreference] ==
+                  'person',
               videoFit: VideoFit.values.byName(
                 snapshot.requireData[videoFitPreference]!,
               ),
@@ -205,6 +213,8 @@ class _Station extends StatefulWidget {
     required this.ccyThemeSelected,
     required this.videoProfile,
     required this.showVideoLatency,
+    required this.visionMode,
+    required this.onlyPeople,
     required this.videoFit,
   });
 
@@ -215,6 +225,8 @@ class _Station extends StatefulWidget {
   final bool ccyThemeSelected;
   final VideoProfile videoProfile;
   final bool showVideoLatency;
+  final VisionMode visionMode;
+  final bool onlyPeople;
   final VideoFit videoFit;
 
   @override
@@ -497,6 +509,20 @@ class _StationState extends State<_Station> {
                     ),
                 ],
               ),
+              SettingsGroup(
+                title: (context) =>
+                    localized(context, '视觉检测', 'Vision detection'),
+                icon: Icons.center_focus_strong_outlined,
+                entries: [
+                  SettingsEntry(
+                    id: 'station.visionDetectionSettings',
+                    builder: (context) => VisionDetectionSettings(
+                      store: _vehicleLink,
+                      preferences: _modules.settings.preferences,
+                    ),
+                  ),
+                ],
+              ),
               if (VehicleNotifications.supported)
                 SettingsGroup(
                   title: (context) =>
@@ -729,6 +755,10 @@ class _StationState extends State<_Station> {
       widget.videoProfile,
     ),
     showLatency: widget.showVideoLatency,
+    visionMode: _captureMode == CameraCaptureMode.fullHd
+        ? widget.visionMode
+        : VisionMode.none,
+    onlyPeople: widget.onlyPeople,
     zoom: _videoZoom,
     fit: widget.videoFit,
     shown: shown,

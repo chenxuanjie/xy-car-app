@@ -28,9 +28,12 @@ import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:xy_car_app/src/station/vehicle_notifications.dart';
 import 'package:xy_car_app/src/station/wifi_page.dart';
+import 'package:xy_car_app/src/video/object_detections.dart';
 import 'package:xy_car_app/src/video/video_framing.dart';
 import 'package:xy_car_app/src/video/video_panel.dart';
 import 'package:xy_car_app/src/video/video_profile.dart';
+import 'package:xy_car_app/src/video/video_settings.dart';
+import 'package:xy_car_app/src/video/vision_detection_settings.dart';
 
 void main() {
   testWidgets(
@@ -197,6 +200,47 @@ void main() {
     await tap(tester, find.text('car'));
     await tap(tester, find.byTooltip('系统设置'));
     final selector = find.byKey(const ValueKey('camera.captureMode'));
+    final detection = find.byKey(const ValueKey(videoDetectionPreference));
+    final detectionClasses = find.byKey(
+      const ValueKey(videoDetectionClassesPreference),
+    );
+    expect(find.text('视觉检测'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(VisionDetectionSettings),
+        matching: detection,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(CameraVideoSettings),
+        matching: detection,
+      ),
+      findsNothing,
+    );
+    await tester.ensureVisible(detection);
+    await tap(tester, detection);
+    await tap(tester, find.text('目标检测').last);
+    await tester.ensureVisible(detectionClasses);
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).value,
+      'all',
+    );
+    await tap(tester, detectionClasses);
+    await tap(tester, find.text('人').last);
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).value,
+      'person',
+    );
+    await tester.ensureVisible(detection);
+    await tap(tester, detection);
+    await tap(tester, find.text('人体关键点').last);
+    expect(tester.widget<DropdownButton<String>>(detection).value, 'pose');
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).onChanged,
+      isNull,
+    );
     final eightMegapixel = CameraCaptureMode.eightMegapixel;
     final vga = CameraCaptureMode.vga;
     await tester.ensureVisible(selector);
@@ -224,6 +268,11 @@ void main() {
     expect(resolution.value, VideoResolution.p3264);
     expect(frameRate.value, VideoFrameRate.fps15);
     expect(frameRate.onChanged, isNull);
+    expect(tester.widget<DropdownButton<String>>(detection).onChanged, isNull);
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).onChanged,
+      isNull,
+    );
 
     await tap(tester, selector);
     await tap(tester, find.text(vga.label));
@@ -1030,6 +1079,8 @@ void main() {
               frameRate: VideoFrameRate.fps25,
             ),
             showLatency: false,
+            visionMode: VisionMode.none,
+            onlyPeople: false,
             zoom: zoom,
             fit: VideoFit.contain,
           ),
