@@ -28,6 +28,7 @@ import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:xy_car_app/src/station/vehicle_notifications.dart';
 import 'package:xy_car_app/src/station/wifi_page.dart';
+import 'package:xy_car_app/src/video/object_detections.dart';
 import 'package:xy_car_app/src/video/video_framing.dart';
 import 'package:xy_car_app/src/video/video_panel.dart';
 import 'package:xy_car_app/src/video/video_profile.dart';
@@ -231,6 +232,14 @@ void main() {
     expect(
       tester.widget<DropdownButton<String>>(detectionClasses).value,
       'person',
+    );
+    await tester.ensureVisible(detection);
+    await tap(tester, detection);
+    await tap(tester, find.text('人体关键点').last);
+    expect(tester.widget<DropdownButton<String>>(detection).value, 'pose');
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).onChanged,
+      isNull,
     );
     final eightMegapixel = CameraCaptureMode.eightMegapixel;
     final vga = CameraCaptureMode.vga;
@@ -1070,7 +1079,7 @@ void main() {
               frameRate: VideoFrameRate.fps25,
             ),
             showLatency: false,
-            showDetections: false,
+            visionMode: VisionMode.none,
             onlyPeople: false,
             zoom: zoom,
             fit: VideoFit.contain,

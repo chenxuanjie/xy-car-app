@@ -4,13 +4,29 @@ import 'package:flutter/material.dart';
 
 import '../app_modules.dart' show localized;
 
+enum VisionMode { none, objects, pose }
+
+final class VideoKeypoint {
+  const VideoKeypoint(this.position, this.score);
+
+  final Offset position;
+  final double score;
+}
+
 final class VideoDetection {
-  const VideoDetection(this.bounds, this.classId, this.label, this.score);
+  const VideoDetection(
+    this.bounds,
+    this.classId,
+    this.label,
+    this.score, {
+    this.keypoints = const [],
+  });
 
   final Rect bounds;
   final int classId;
   final String label;
   final double score;
+  final List<VideoKeypoint?> keypoints;
 }
 
 final class VideoDetectionFrame {
@@ -19,38 +35,39 @@ final class VideoDetectionFrame {
   final int captureUs;
   final List<VideoDetection> objects;
 
-  static VideoDetectionFrame? parse(Map<String, dynamic> payload) {
+  static bool _normalized(Object? value) =>
+      value is num && value.isFinite && value >= 0 && value <= 1;
+
+  static VideoDetectionFrame? parse(
+    Map<String, dynamic> payload, {
+    bool pose = false,
+  }) {
     final captureUs = payload['capture_us'];
-    final objects = payload['objects'];
+    final objects = payload[pose ? 'people' : 'objects'];
     if (payload['capture_mode'] != '1080p' ||
         captureUs is! int ||
         captureUs <= 0 ||
         objects is! List ||
-        objects.length > 32) {
+        objects.length > (pose ? 8 : 32)) {
       return null;
     }
     final detections = <VideoDetection>[];
     for (final object in objects) {
       if (object is! Map) return null;
       final bbox = object['bbox'];
-      final classId = object['cls_id'];
-      final label = object['cls'];
+      final classId = pose ? 0 : object['cls_id'];
+      final label = pose ? 'person' : object['cls'];
       final score = object['score'];
       if (bbox is! List ||
           bbox.length != 4 ||
-          bbox.any(
-            (value) =>
-                value is! num || !value.isFinite || value < 0 || value > 1,
-          ) ||
+          !bbox.every(_normalized) ||
           classId is! int ||
           classId < 0 ||
           classId >= 80 ||
           label is! String ||
           label.isEmpty ||
           score is! num ||
-          !score.isFinite ||
-          score < 0 ||
-          score > 1) {
+          !_normalized(score)) {
         return null;
       }
       final bounds = Rect.fromLTRB(
@@ -60,7 +77,40 @@ final class VideoDetectionFrame {
         (bbox[3] as num).toDouble(),
       );
       if (bounds.isEmpty) return null;
-      detections.add(VideoDetection(bounds, classId, label, score.toDouble()));
+      final keypoints = <VideoKeypoint?>[];
+      if (pose) {
+        final points = object['keypoints'];
+        if (points is! List || points.length != 17) return null;
+        for (final point in points) {
+          if (point == null) {
+            keypoints.add(null);
+            continue;
+          }
+          if (point is! List ||
+              point.length != 3 ||
+              !point.every(_normalized)) {
+            return null;
+          }
+          keypoints.add(
+            VideoKeypoint(
+              Offset(
+                (point[0] as num).toDouble(),
+                (point[1] as num).toDouble(),
+              ),
+              (point[2] as num).toDouble(),
+            ),
+          );
+        }
+      }
+      detections.add(
+        VideoDetection(
+          bounds,
+          classId,
+          label,
+          score.toDouble(),
+          keypoints: keypoints,
+        ),
+      );
     }
     return VideoDetectionFrame(captureUs, detections);
   }
@@ -166,6 +216,55 @@ class _DetectionPainter extends CustomPainter {
   final String personLabel;
   final TextDirection direction;
 
+  static const _keypointThreshold = 0.5;
+  static const _bones = [
+    (0, 1),
+    (0, 2),
+    (1, 2),
+    (1, 3),
+    (2, 4),
+    (3, 5),
+    (4, 6),
+    (5, 6),
+    (5, 7),
+    (7, 9),
+    (6, 8),
+    (8, 10),
+    (5, 11),
+    (6, 12),
+    (11, 12),
+    (11, 13),
+    (13, 15),
+    (12, 14),
+    (14, 16),
+  ];
+
+  void _drawPose(
+    Canvas canvas,
+    Size size,
+    List<VideoKeypoint?> keypoints,
+    Paint lines,
+    Paint joints,
+  ) {
+    final visible = [
+      for (final point in keypoints)
+        point == null || point.score < _keypointThreshold
+            ? null
+            : Offset(
+                point.position.dx * size.width,
+                point.position.dy * size.height,
+              ),
+    ];
+    for (final (start, end) in _bones) {
+      final a = visible[start];
+      final b = visible[end];
+      if (a != null && b != null) canvas.drawLine(a, b, lines);
+    }
+    for (final point in visible.nonNulls) {
+      canvas.drawCircle(point, 3, joints);
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 8 || size.height <= 4) return;
@@ -174,6 +273,7 @@ class _DetectionPainter extends CustomPainter {
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke;
     final background = Paint()..color = const Color(0xcc000000);
+    final joints = Paint()..color = color;
     final labels = <Rect>[];
     for (final object in objects.value) {
       if (onlyPeople && object.classId != 0) continue;
@@ -185,6 +285,9 @@ class _DetectionPainter extends CustomPainter {
         bounds.bottom * size.height,
       );
       canvas.drawRect(box, stroke);
+      if (object.keypoints.isNotEmpty) {
+        _drawPose(canvas, size, object.keypoints, stroke, joints);
+      }
       final label = TextPainter(
         text: TextSpan(
           text:

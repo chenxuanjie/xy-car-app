@@ -102,6 +102,7 @@ class _VisionDetectionSettingsState extends State<VisionDetectionSettings> {
               labels: {
                 'none': localized(context, '无', 'None'),
                 'objects': localized(context, '目标检测', 'Object detection'),
+                'pose': localized(context, '人体关键点', 'Human pose'),
               },
               available: supportsDetection,
               disabledMessage: unavailable,

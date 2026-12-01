@@ -68,7 +68,9 @@ class Store extends ChangeNotifier {
   final Transport Function() _newTransport;
   final bool isDemo;
   final _detections = StreamController<VideoDetectionFrame?>.broadcast();
+  final _poses = StreamController<VideoDetectionFrame?>.broadcast();
   Stream<VideoDetectionFrame?> get detectionFrames => _detections.stream;
+  Stream<VideoDetectionFrame?> get poseFrames => _poses.stream;
 
   Link link = Link.disconnected;
   VehicleRouteTarget? get activeTarget =>
@@ -318,6 +320,7 @@ class Store extends ChangeNotifier {
     _deviceTemperature = null;
     _captureMode = null;
     _detections.add(null);
+    _poses.add(null);
     dataStale = true;
     motion = MotionState.empty;
     linkState = LinkState.empty;
@@ -429,6 +432,7 @@ class Store extends ChangeNotifier {
     if (mode == _captureMode) return;
     _captureMode = mode;
     _detections.add(null);
+    _poses.add(null);
     notifyListeners();
   }
 
@@ -715,14 +719,16 @@ class Store extends ChangeNotifier {
       log('ERR', 'frame vehicle mismatch', bad: true);
       return;
     }
-    if (e.type == 'ai.detections') {
-      if (_detections.hasListener &&
+    if (e.type == 'ai.detections' || e.type == 'ai.poses') {
+      final pose = e.type == 'ai.poses';
+      final stream = pose ? _poses : _detections;
+      if (stream.hasListener &&
           e.version == _protocolVersion &&
           connectedVehicleId != null &&
           e.vehicleId == connectedVehicleId &&
           _captureMode == CameraCaptureMode.fullHd) {
-        final frame = VideoDetectionFrame.parse(e.payload);
-        if (frame != null) _detections.add(frame);
+        final frame = VideoDetectionFrame.parse(e.payload, pose: pose);
+        if (frame != null) stream.add(frame);
       }
       return;
     }
@@ -874,6 +880,7 @@ class Store extends ChangeNotifier {
     _ticker?.cancel();
     _closeTransport();
     _detections.close();
+    _poses.close();
     super.dispose();
   }
 }

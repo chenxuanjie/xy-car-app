@@ -32,6 +32,54 @@ void main() {
     );
   });
 
+  testWidgets(
+    'draws only visible COCO joints and edges with two visible ends',
+    (tester) async {
+      final keypoints = List<List<double>?>.filled(17, null);
+      keypoints[0] = [0.5, 0.2, 0.9];
+      keypoints[1] = [0.4, 0.25, 0.8];
+      keypoints[2] = [0.6, 0.25, 0.4];
+      final payload = <String, dynamic>{
+        'capture_mode': '1080p',
+        'capture_us': 2,
+        'people': [
+          {
+            'bbox': [0.3, 0.1, 0.7, 0.9],
+            'score': 0.85,
+            'keypoints': keypoints,
+          },
+        ],
+      };
+      expect(VideoDetectionFrame.parse(payload), isNull);
+      final frame = VideoDetectionFrame.parse(payload, pose: true);
+      expect(frame?.objects.single.keypoints.length, 17);
+      final frames = StreamController<VideoDetectionFrame?>();
+      addTearDown(frames.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 200,
+              height: 100,
+              child: DetectionOverlay(frames: frames.stream, onlyPeople: false),
+            ),
+          ),
+        ),
+      );
+      frames.add(frame);
+      await tester.pump();
+      final drawing = find.descendant(
+        of: find.byType(DetectionOverlay),
+        matching: find.byType(CustomPaint),
+      );
+      expect(drawing, paintsExactlyCountTimes(#drawCircle, 2));
+      expect(drawing, paintsExactlyCountTimes(#drawLine, 1));
+      frames.add(null);
+      await tester.pump();
+      expect(drawing, paintsNothing);
+    },
+  );
+
   testWidgets('filters boxes locally and clears them after 600 ms', (
     tester,
   ) async {

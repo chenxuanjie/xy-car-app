@@ -136,6 +136,7 @@ final class StationModules {
             'none': (context) => localized(context, '无', 'None'),
             'objects': (context) =>
                 localized(context, '目标检测', 'Object detection'),
+            'pose': (context) => localized(context, '人体关键点', 'Human pose'),
           },
         ),
         SettingsOption(

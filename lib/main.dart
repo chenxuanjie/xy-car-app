@@ -23,6 +23,7 @@ import 'src/station/vehicle_notification_settings.dart';
 import 'src/station/vehicle_notifications.dart';
 import 'src/station/wifi_page.dart';
 import 'src/updates/station_updates.dart';
+import 'src/video/object_detections.dart';
 import 'src/video/video_framing.dart';
 import 'src/video/video_panel.dart';
 import 'src/video/video_profile.dart';
@@ -146,8 +147,9 @@ class _XYCarAppState extends State<XYCarApp> {
               showVideoLatency:
                   kIsWeb &&
                   snapshot.requireData[videoLatencyPreference] == 'on',
-              showObjectDetections:
-                  snapshot.requireData[videoDetectionPreference] == 'objects',
+              visionMode: VisionMode.values.byName(
+                snapshot.requireData[videoDetectionPreference]!,
+              ),
               onlyPeople:
                   snapshot.requireData[videoDetectionClassesPreference] ==
                   'person',
@@ -211,7 +213,7 @@ class _Station extends StatefulWidget {
     required this.ccyThemeSelected,
     required this.videoProfile,
     required this.showVideoLatency,
-    required this.showObjectDetections,
+    required this.visionMode,
     required this.onlyPeople,
     required this.videoFit,
   });
@@ -223,7 +225,7 @@ class _Station extends StatefulWidget {
   final bool ccyThemeSelected;
   final VideoProfile videoProfile;
   final bool showVideoLatency;
-  final bool showObjectDetections;
+  final VisionMode visionMode;
   final bool onlyPeople;
   final VideoFit videoFit;
 
@@ -753,8 +755,9 @@ class _StationState extends State<_Station> {
       widget.videoProfile,
     ),
     showLatency: widget.showVideoLatency,
-    showDetections:
-        widget.showObjectDetections && _captureMode == CameraCaptureMode.fullHd,
+    visionMode: _captureMode == CameraCaptureMode.fullHd
+        ? widget.visionMode
+        : VisionMode.none,
     onlyPeople: widget.onlyPeople,
     zoom: _videoZoom,
     fit: widget.videoFit,
