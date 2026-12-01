@@ -521,7 +521,10 @@ void main() {
       tester,
       const Size(1024, 760),
       newVehicleTransport: () => transport,
-      initialVehicles: const {'manual': false, 'car': true},
+      initialVehicleHistory: jsonEncode({
+        'manual': {'last_connected_ms': 1732180000000, 'auto_connect': false},
+        'car': {'last_connected_ms': 1732180000000, 'auto_connect': true},
+      }),
       listedVehicles: () => listed,
     );
     expect(transport.openCount, 0);
@@ -533,6 +536,96 @@ void main() {
     await disconnectVehicle(tester);
     await tester.pump(StationVehicles.refreshInterval * 2);
     expect(transport.openCount, 1);
+  });
+
+  for (final (kind, history) in [
+    ('invalid JSON', '{'),
+    ('non-object JSON', '[]'),
+    ('non-string value', 42),
+  ]) {
+    testWidgets('manual discovery works with $kind in saved vehicles', (
+      tester,
+    ) async {
+      final transport = _ProbeTransport(autoReply: true);
+      await start(
+        tester,
+        const Size(1024, 760),
+        newVehicleTransport: () => transport,
+        initialVehicleHistory: history,
+        listedVehicles: () => [_listedVehicle()],
+      );
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.get(SavedVehicles.storageKey), history);
+      expect(transport.openCount, 0);
+
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+
+      expect(transport.openCount, 1);
+      expect(jsonDecode(preferences.getString(SavedVehicles.storageKey)!), {
+        'car': {'last_connected_ms': isA<int>(), 'auto_connect': false},
+      });
+    });
+  }
+
+  testWidgets('startup recovers valid vehicles from mixed saved history', (
+    tester,
+  ) async {
+    const lastConnected = 1732180000000;
+    final history = jsonEncode({
+      'car': {'last_connected_ms': lastConnected, 'auto_connect': true},
+      'bad-flag': {
+        'last_connected_ms': lastConnected + 1,
+        'auto_connect': 'true',
+      },
+      'missing-flag': {'last_connected_ms': lastConnected},
+      'bad-time': {'last_connected_ms': 8640000000000001, 'auto_connect': true},
+      'missing-time': {'auto_connect': true},
+      'bad-record': [],
+    });
+    final transport = _ProbeTransport(autoReply: true);
+    var listed = <Map<String, Object?>>[];
+    final modules = await start(
+      tester,
+      const Size(1024, 760),
+      newVehicleTransport: () => transport,
+      initialVehicleHistory: history,
+      listedVehicles: () => listed,
+    );
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.get(SavedVehicles.storageKey), history);
+    expect(modules.savedVehicles.vehicles.keys.toSet(), {
+      'car',
+      'bad-flag',
+      'missing-flag',
+    });
+    expect(modules.savedVehicles.vehicles['bad-flag']?.autoConnect, isFalse);
+    expect(
+      modules.savedVehicles.vehicles['missing-flag']?.autoConnect,
+      isFalse,
+    );
+    expect(transport.openCount, 0);
+
+    listed = [
+      _listedVehicle(id: 'bad-flag', lanIp: '192.168.1.42'),
+      _listedVehicle(lanIp: '192.168.1.41'),
+    ];
+    await tester.pump(StationVehicles.refreshInterval);
+    await tester.pumpAndSettle();
+
+    expect(transport.openCount, 1);
+    expect(transport.endpoint, Uri.parse('ws://192.168.1.41:9090/ws'));
+    expect(jsonDecode(preferences.getString(SavedVehicles.storageKey)!), {
+      'car': {'last_connected_ms': isA<int>(), 'auto_connect': true},
+      'bad-flag': {
+        'last_connected_ms': lastConnected + 1,
+        'auto_connect': false,
+      },
+      'missing-flag': {
+        'last_connected_ms': lastConnected,
+        'auto_connect': false,
+      },
+    });
   });
 
   for (final size in [const Size(1024, 760), const Size(320, 640)]) {
@@ -1353,7 +1446,7 @@ Future<StationModules> start(
   Size size, {
   Transport Function() newVehicleTransport = WebSocketTransport.new,
   Map<String, String> initialSettings = const {},
-  Map<String, bool> initialVehicles = const {},
+  Object? initialVehicleHistory,
   List<Map<String, Object?>> Function()? listedVehicles,
   http.Client? updateClient,
   native.UpdateInstaller? apkInstaller,
@@ -1366,14 +1459,7 @@ Future<StationModules> start(
   SharedPreferences.setMockInitialValues({
     if (initialSettings.isNotEmpty)
       'xy_car_app.settings': jsonEncode(initialSettings),
-    if (initialVehicles.isNotEmpty)
-      SavedVehicles.storageKey: jsonEncode({
-        for (final vehicle in initialVehicles.entries)
-          vehicle.key: {
-            'last_connected_ms': 1732180000000,
-            'auto_connect': vehicle.value,
-          },
-      }),
+    SavedVehicles.storageKey: ?initialVehicleHistory,
   });
   FlutterSecureStorage.setMockInitialValues({});
   final modules = (await tester.runAsync(() async {

@@ -12,21 +12,35 @@ typedef SavedVehicle = ({DateTime lastConnected, bool autoConnect});
 
 final class SavedVehicles {
   SavedVehicles(this._preferences) {
-    final stored = _preferences.getString(storageKey);
-    if (stored == null) return;
-    final records = jsonDecode(stored) as Map<String, dynamic>;
-    _vehicles = {
-      for (final record in records.entries)
-        record.key: (
-          lastConnected: DateTime.fromMillisecondsSinceEpoch(
-            record.value['last_connected_ms'] as int,
-          ),
-          autoConnect: record.value['auto_connect'] as bool,
-        ),
-    };
+    final stored = _preferences.get(storageKey);
+    if (stored is! String) return;
+    final Object? records;
+    try {
+      records = jsonDecode(stored);
+    } on FormatException {
+      return;
+    }
+    if (records is! Map<String, dynamic>) return;
+
+    for (final entry in records.entries) {
+      final record = entry.value;
+      if (record is! Map<String, dynamic>) continue;
+      final timestamp = record['last_connected_ms'];
+      if (timestamp is! int ||
+          timestamp < -_maxEpochMilliseconds ||
+          timestamp > _maxEpochMilliseconds) {
+        continue;
+      }
+      _vehicles[entry.key] = (
+        lastConnected: DateTime.fromMillisecondsSinceEpoch(timestamp),
+        autoConnect: record['auto_connect'] == true,
+      );
+    }
   }
 
   static const storageKey = 'station.savedVehicles.v1';
+  // DateTime supports 100 million days in either direction from the epoch.
+  static const _maxEpochMilliseconds = 8640000000000000;
   final SharedPreferences _preferences;
   Map<String, SavedVehicle> _vehicles = {};
   Future<void> _pendingWrite = Future.value();
