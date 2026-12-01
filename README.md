@@ -36,6 +36,10 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 车端页面使用自带资源的 Web 构建。在本仓库执行 `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_BOARD_WEB=true`，将 `build/web` 作为板端 Nginx 的静态根目录。从 `http://<板端局域网 IP>:8089/` 或车端热点 `http://192.168.88.1:8089/` 打开地面站，网页会自动连接板端同源 `/ws`。
 
+Web 界面随包提供 Roboto 和 Noto Sans SC，在车端热点下无需联网下载中英文字体。Roboto 来自 [v2.138](https://github.com/googlefonts/roboto/tree/v2.138)，Noto Sans SC 来自 [Sans2.004](https://github.com/notofonts/noto-cjk/tree/Sans2.004)，压缩为 WOFF2 后保留原有字符覆盖。许可证随字体一起打包。
+
+验收时使用无字体缓存的 Chromium，只允许访问板端页面和同源 WebSocket，检查经典界面、宽屏 CCY 及系统设置的中英文显示。
+
 ## 正式环境
 
 - Android 沿用 `com.xycar.xy_car_app` 和原签名。签名配置及密钥放在 `android/key.properties` 和 `android/keystore/`，由本地 Git 忽略规则保护。

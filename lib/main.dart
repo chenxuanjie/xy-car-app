@@ -16,6 +16,7 @@ import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
 import 'src/station/station_data.dart';
+import 'src/station/station_fonts.dart';
 import 'src/station/station_vehicles.dart';
 import 'src/station/vehicle_discovery.dart';
 import 'src/station/vehicle_notification_settings.dart';
@@ -35,6 +36,7 @@ part 'src/station/station_icon.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await loadStationWebFonts();
   runApp(XYCarApp(modules: await StationModules.start()));
 }
 
@@ -88,7 +90,11 @@ class _XYCarAppState extends State<XYCarApp> {
           ...modules.updates.localizationsDelegates,
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
-        theme: createAppTheme(seedColor: _cyan, brightness: Brightness.dark),
+        theme: createAppTheme(
+          seedColor: _cyan,
+          brightness: Brightness.dark,
+          fontFamily: kIsWeb ? stationCjkFont : null,
+        ),
         navigatorObservers: [_videoRoutes],
         home: Builder(
           builder: (routeContext) => Theme(
@@ -101,12 +107,10 @@ class _XYCarAppState extends State<XYCarApp> {
               ),
               scaffoldBackgroundColor: _background,
               dividerColor: _line,
-              fontFamily: 'monospace',
-              fontFamilyFallback: const [
-                'Noto Sans SC',
-                'Microsoft YaHei',
-                'sans-serif',
-              ],
+              fontFamily: kIsWeb ? 'JetBrainsMono' : 'monospace',
+              fontFamilyFallback: kIsWeb
+                  ? const [stationCjkFont]
+                  : const ['Noto Sans SC', 'Microsoft YaHei', 'sans-serif'],
             ),
             child: _Station(
               modules: modules,

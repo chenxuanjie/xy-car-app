@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../station/station_fonts.dart';
 import 'tokens_gen.dart';
 
 export 'tokens_gen.dart';
@@ -71,7 +72,7 @@ class T {
   static const double radiusFull = TokScale.Rfull;
 }
 
-/// 拉丁字形用打包字体（Space Grotesk / JetBrains Mono），中文字形走系统回退。
+/// 拉丁字形使用 CCY 字体，中文复用地面站随包字体。
 TextStyle mono(
   double size,
   Color c, {
@@ -80,7 +81,7 @@ TextStyle mono(
 }) {
   return TextStyle(
     fontFamily: 'JetBrainsMono',
-    fontFamilyFallback: const ['Consolas', 'Microsoft YaHei', 'SimHei'],
+    fontFamilyFallback: const [stationCjkFont],
     fontSize: size,
     color: c,
     letterSpacing: ls,
@@ -98,7 +99,7 @@ TextStyle sans(
 }) {
   return TextStyle(
     fontFamily: 'SpaceGrotesk',
-    fontFamilyFallback: const ['Inter', 'Microsoft YaHei', 'SimHei'],
+    fontFamilyFallback: const ['Inter', stationCjkFont],
     fontSize: size,
     color: c,
     letterSpacing: ls,
