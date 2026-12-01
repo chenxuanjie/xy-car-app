@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../../station/vehicle_discovery.dart';
+import '../../video/video_profile.dart';
 
 import 'envelope.dart';
 import 'models.dart';
@@ -71,6 +72,7 @@ class Store extends ChangeNotifier {
       link == Link.connected && !isDemo ? _routes[_routeIndex] : null;
   VehicleRoute? get activeRoute => activeTarget?.route;
   String? get connectedVehicleId => link == Link.connected ? _vehicleId : null;
+  CameraCaptureMode? get captureMode => _captureMode;
   int get vehicleSelectionRevision => _vehicleSelectionRevision;
   String? linkError;
   bool dataStale = true;
@@ -139,6 +141,7 @@ class Store extends ChangeNotifier {
   ({String vehicleId, String? accountId, String operationId})?
   _wifiConfirmation;
   int? _rttMs;
+  CameraCaptureMode? _captureMode;
   double? _deviceTemperature;
   int _cmdSeq = 0;
   bool _disposed = false;
@@ -310,6 +313,7 @@ class Store extends ChangeNotifier {
     _activeProbe = null;
     _rttMs = null;
     _deviceTemperature = null;
+    _captureMode = null;
     dataStale = true;
     motion = MotionState.empty;
     linkState = LinkState.empty;
@@ -415,6 +419,47 @@ class Store extends ChangeNotifier {
       throw const GatewayRequestException('local_wifi_required');
     }
     return vehicleId;
+  }
+
+  void _observeCaptureMode(CameraCaptureMode? mode) {
+    if (mode == _captureMode) return;
+    _captureMode = mode;
+    notifyListeners();
+  }
+
+  Future<void> readCaptureMode() async {
+    final reply = await _request('camera.mode.get', const {});
+    final mode = CameraCaptureMode.fromId(reply['mode']);
+    if (mode == null) throw const GatewayRequestException('invalid_response');
+    _observeCaptureMode(mode);
+  }
+
+  Future<void> changeCaptureMode(CameraCaptureMode target) async {
+    final revision = _vehicleSelectionRevision;
+    final vehicle = connectedVehicleId;
+    await _request('camera.mode.set', {
+      'payload': {'mode': target.id},
+    });
+    final elapsed = Stopwatch()..start();
+    while (elapsed.elapsed < const Duration(seconds: 9)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (revision != _vehicleSelectionRevision ||
+          vehicle == null ||
+          connectedVehicleId != vehicle) {
+        throw const GatewayRequestException('not_connected');
+      }
+      final reply = await _request('camera.mode.get', const {});
+      final current = CameraCaptureMode.fromId(reply['mode']);
+      if (current == null) {
+        throw const GatewayRequestException('invalid_response');
+      }
+      _observeCaptureMode(current);
+      if (reply['phase'] != 'switching' && current == target) return;
+      if (reply['phase'] == 'failed' && reply['target'] == target.id) {
+        throw const GatewayRequestException('camera_mode_failed');
+      }
+    }
+    throw const GatewayRequestException('camera_mode_unconfirmed');
   }
 
   String newVideoLease() =>
@@ -669,6 +714,9 @@ class Store extends ChangeNotifier {
       if (e.version == _protocolVersion &&
           connectedVehicleId != null &&
           e.vehicleId == connectedVehicleId) {
+        _observeCaptureMode(
+          CameraCaptureMode.fromId(e.payload['capture_mode']),
+        );
         final value = e.payload['temperature_c'];
         if (value == null || value is num && value.isFinite) {
           _updateDeviceTemperature(value as num?);
@@ -680,6 +728,7 @@ class Store extends ChangeNotifier {
     }
     if ((e.type == 'wifi.result' ||
             e.type == 'video.status' ||
+            e.type == 'camera.mode.result' ||
             e.type == 'clock.result') &&
         e.version == _protocolVersion) {
       final request = _requests.remove(e.id);

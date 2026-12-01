@@ -144,24 +144,33 @@ void main() {
   ) async {
     final modules = await start(tester, const Size(390, 844));
     await tap(tester, find.byTooltip('系统设置'));
-    Finder selector(String id) => find.descendant(
-      of: find.byKey(ValueKey(id)),
-      matching: find.byType(DropdownButton<String>),
+    final resolution = find.byKey(const ValueKey(videoResolutionPreference));
+    final frameRate = find.byKey(const ValueKey(videoFrameRatePreference));
+    expect(
+      tester.widget<DropdownButton<VideoResolution>>(resolution).value,
+      VideoResolution.p720,
     );
-    final resolution = selector(videoResolutionPreference);
-    final frameRate = selector(videoFrameRatePreference);
-    expect(tester.widget<DropdownButton<String>>(resolution).value, '720p');
-    expect(tester.widget<DropdownButton<String>>(frameRate).value, '25');
+    expect(
+      tester.widget<DropdownButton<VideoFrameRate>>(frameRate).value,
+      VideoFrameRate.fps25,
+    );
 
     await tap(tester, resolution);
-    expect(find.text('480p'), findsOneWidget);
+    expect(find.text('480p'), findsNothing);
+    expect(find.text('720p（缩放）'), findsWidgets);
     await tap(tester, find.text('1080p'));
-    expect(tester.widget<DropdownButton<String>>(frameRate).value, '25');
+    expect(
+      tester.widget<DropdownButton<VideoFrameRate>>(frameRate).value,
+      VideoFrameRate.fps25,
+    );
 
     await tap(tester, frameRate);
     expect(find.text('30 fps'), findsOneWidget);
     await tap(tester, find.text('15 fps'));
-    expect(tester.widget<DropdownButton<String>>(resolution).value, '1080p');
+    expect(
+      tester.widget<DropdownButton<VideoResolution>>(resolution).value,
+      VideoResolution.p1080,
+    );
     expect(
       modules.settings.preferences.values[videoResolutionPreference],
       '1080p',
@@ -171,6 +180,59 @@ void main() {
     final saved = jsonDecode(storage.getString('xy_car_app.settings')!) as Map;
     expect(saved[videoResolutionPreference], '1080p');
     expect(saved[videoFrameRatePreference], '15');
+  });
+
+  testWidgets('camera capture switch confirms once and limits 8 MP to 15 fps', (
+    tester,
+  ) async {
+    final transport = _ProbeTransport(autoReply: true)
+      ..cameraMode = CameraCaptureMode.fullHd;
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle()],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await tap(tester, find.byTooltip('系统设置'));
+    final selector = find.byKey(const ValueKey('camera.captureMode'));
+    final eightMegapixel = CameraCaptureMode.eightMegapixel;
+    final vga = CameraCaptureMode.vga;
+    await tester.ensureVisible(selector);
+    await tap(tester, selector);
+    expect(find.text(vga.label), findsOneWidget);
+    expect(find.text(CameraCaptureMode.fourThree.label), findsOneWidget);
+    await tap(tester, find.text(eightMegapixel.label));
+    expect(find.textContaining('中断本车所有观看端'), findsOneWidget);
+    await tap(tester, find.text('取消'));
+    expect(transport.cameraSwitches, 0);
+
+    await tap(tester, selector);
+    await tap(tester, find.text(eightMegapixel.label));
+    await tester.tap(find.text('切换'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(transport.cameraSwitches, 1);
+    final resolution = tester.widget<DropdownButton<VideoResolution>>(
+      find.byKey(const ValueKey(videoResolutionPreference)),
+    );
+    final frameRate = tester.widget<DropdownButton<VideoFrameRate>>(
+      find.byKey(const ValueKey(videoFrameRatePreference)),
+    );
+    expect(resolution.value, VideoResolution.p3264);
+    expect(frameRate.value, VideoFrameRate.fps15);
+    expect(frameRate.onChanged, isNull);
+
+    await tap(tester, selector);
+    await tap(tester, find.text(vga.label));
+    await tester.tap(find.text('切换'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(transport.cameraSwitches, 2);
+    expect(find.text('480p'), findsOneWidget);
   });
 
   testWidgets('previous video profile retains both settings on upgrade', (
@@ -2042,6 +2104,8 @@ class _ProbeTransport implements Transport {
   int videoStarts = 0;
   int videoStops = 0;
   final videoLeaseRequests = <Map<String, dynamic>>[];
+  CameraCaptureMode? cameraMode;
+  int cameraSwitches = 0;
   int wifiRequests = 0;
   Object? wifiApplyPayload;
   Object? wifiConfirmPayload;
@@ -2081,6 +2145,25 @@ class _ProbeTransport implements Transport {
     }
     if (probe['type'] == 'video.stop') {
       videoStops++;
+      return;
+    }
+    if (probe['type'] == 'camera.mode.get' ||
+        probe['type'] == 'camera.mode.set') {
+      if (probe['type'] == 'camera.mode.set') {
+        cameraSwitches++;
+        cameraMode = CameraCaptureMode.fromId(
+          (probe['payload'] as Map)['mode'],
+        );
+      }
+      _frames.add(
+        jsonEncode({
+          'v': 1,
+          'type': 'camera.mode.result',
+          'id': probe['id'],
+          'ok': cameraMode != null,
+          'payload': {'mode': cameraMode?.id, 'phase': 'ready'},
+        }),
+      );
       return;
     }
     if (probe['type'] == 'wifi.request') {

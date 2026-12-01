@@ -228,6 +228,7 @@ class _StationState extends State<_Station> {
   final _videoZoom = VideoZoom();
   final _videoKey = GlobalKey();
   int _videoSelectionRevision = 0;
+  CameraCaptureMode? _captureMode;
   late final _vehicles = StationVehicles(
     directory: _modules.vehicleDirectory,
     link: _vehicleLink,
@@ -311,6 +312,8 @@ class _StationState extends State<_Station> {
 
   void _observeVideoSelection() {
     final revision = _vehicleLink.vehicleSelectionRevision;
+    final mode = _vehicleLink.captureMode;
+    if (_captureMode != mode) setState(() => _captureMode = mode);
     if (_videoSelectionRevision == revision) return;
     _videoSelectionRevision = revision;
     _videoZoom.reset();
@@ -478,8 +481,13 @@ class _StationState extends State<_Station> {
                 title: (context) => localized(context, '视频', 'Video'),
                 icon: Icons.videocam_outlined,
                 entries: [
-                  _modules.settings.preferenceEntry(videoResolutionPreference),
-                  _modules.settings.preferenceEntry(videoFrameRatePreference),
+                  SettingsEntry(
+                    id: 'station.cameraSettings',
+                    builder: (context) => CameraVideoSettings(
+                      store: _vehicleLink,
+                      preferences: _modules.settings.preferences,
+                    ),
+                  ),
                   if (kIsWeb)
                     SettingsEntry(
                       id: videoLatencyPreference,
@@ -717,7 +725,9 @@ class _StationState extends State<_Station> {
     key: _videoKey,
     store: _vehicleLink,
     routes: widget.videoRoutes,
-    profile: widget.videoProfile,
+    profile: (_captureMode ?? CameraCaptureMode.fullHd).output(
+      widget.videoProfile,
+    ),
     showLatency: widget.showVideoLatency,
     zoom: _videoZoom,
     fit: widget.videoFit,
