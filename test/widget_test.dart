@@ -27,6 +27,7 @@ import 'package:xy_car_app/src/ccy/ui/top_bar.dart';
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:xy_car_app/src/station/vehicle_notifications.dart';
+import 'package:xy_car_app/src/station/wifi_page.dart';
 import 'package:xy_car_app/src/video/video_framing.dart';
 import 'package:xy_car_app/src/video/video_panel.dart';
 import 'package:xy_car_app/src/video/video_profile.dart';
@@ -1433,21 +1434,142 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 1));
-    transport.replyWifi(
-      status: {
-        'vehicle_id': 'car',
-        'mode': 'sta_ap',
-        'sta': sta,
-        'ap': {'connected': true, 'ssid': 'car-hotspot', 'ip': '192.168.88.1'},
-        'operation': {'id': 'hotspot-1', 'phase': 'confirm'},
-      },
-    );
+    const awaitingConfirmation = {
+      'vehicle_id': 'car',
+      'mode': 'sta_ap',
+      'sta': sta,
+      'ap': {'connected': true, 'ssid': 'car-hotspot', 'ip': '192.168.88.1'},
+      'operation': {'id': 'hotspot-1', 'phase': 'confirm'},
+    };
+    transport.replyWifi(status: awaitingConfirmation);
     await tester.pumpAndSettle();
     expect(find.text('确认并保留'), findsOneWidget);
     expect(find.text('STA · 已连接 · router · 192.168.1.20'), findsOneWidget);
     expect(find.text('AP · 已开启 · car-hotspot · 192.168.88.1'), findsOneWidget);
     expect(transport.closeCount, 0);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Wi-Fi'));
+    transport.replyWifi(status: awaitingConfirmation);
+    await tester.pumpAndSettle();
+    expect(find.text('等待确认'), findsOneWidget);
+    await tester.tap(find.text('确认并保留'));
+    await tester.pump();
+    expect(transport.wifiConfirmPayload, {'operation_id': 'hotspot-1'});
+    transport.replyWifi(command: 'confirm');
+    await tester.pump();
+    transport.replyWifi(
+      status: {
+        ...awaitingConfirmation,
+        'operation': {'id': 'hotspot-1', 'phase': 'applied'},
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('车辆已保存网络配置'), findsOneWidget);
+    expect(find.text('确认并保留'), findsNothing);
+    expect(transport.closeCount, 0);
   });
+
+  testWidgets(
+    'late Wi-Fi apply reply stays scoped to its car and local routes',
+    (tester) async {
+      final lan = _ProbeTransport(autoReply: true);
+      final remote = _ProbeTransport(autoReply: true);
+      final other = _ProbeTransport();
+      final hotspot = _ProbeTransport(autoReply: true);
+      final transports = [lan, remote, other, hotspot];
+      await start(
+        tester,
+        const Size(1280, 760),
+        newVehicleTransport: () => transports.removeAt(0),
+      );
+      await tap(tester, find.byTooltip('系统设置'));
+      await tap(tester, find.text('Wi-Fi'));
+      final store = tester.widget<WifiPage>(find.byType(WifiPage)).link;
+      VehicleSelection selection(VehicleRoute route, String? vehicleId) =>
+          VehicleSelection(
+            vehicleId: vehicleId,
+            routes: [
+              (
+                route: route,
+                endpoint: Uri.parse('ws://gateway.example.test/ws'),
+              ),
+            ],
+          );
+      await store.connectVehicle(selection(VehicleRoute.lan, 'car'));
+      const ready = {
+        'vehicle_id': 'car',
+        'mode': 'sta_ap',
+        'ap': {'connected': true, 'profile_ssid': 'car-hotspot'},
+      };
+      const awaitingConfirmation = {
+        ...ready,
+        'operation': {'id': 'hotspot-2', 'phase': 'confirm'},
+      };
+      lan.replyWifi(status: ready);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('更新热点'));
+      await tester.pump();
+      expect(lan.wifiApplyPayload, isNotNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      lan.replyWifi(command: 'apply', status: {'operation_id': 'hotspot-2'});
+      await tester.pump();
+      expect(store.pendingWifiConfirmation(null), 'hotspot-2');
+      expect(store.pendingWifiConfirmation('different-account'), isNull);
+
+      await tap(tester, find.text('Wi-Fi'));
+      lan.replyWifi(status: awaitingConfirmation);
+      await tester.pumpAndSettle();
+      expect(find.text('确认并保留'), findsOneWidget);
+
+      await store.connectVehicle(selection(VehicleRoute.remote, 'car'));
+      remote.replyWifi(status: awaitingConfirmation);
+      await tester.pumpAndSettle();
+      expect(find.text('等待确认'), findsOneWidget);
+      expect(find.text('请通过车辆局域网或热点确认配置'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+      await expectLater(
+        store.confirmWifiConfiguration('hotspot-2', accountId: null),
+        throwsA(
+          isA<GatewayRequestException>().having(
+            (error) => error.code,
+            'code',
+            'local_wifi_required',
+          ),
+        ),
+      );
+      expect(remote.wifiConfirmPayload, isNull);
+
+      await store.connectVehicle(selection(VehicleRoute.lan, 'other-car'));
+      other.reply(vehicleId: 'other-car');
+      await tester.pump();
+      other.replyWifi(
+        status: {...awaitingConfirmation, 'vehicle_id': 'other-car'},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('等待确认'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+
+      await store.connectVehicle(selection(VehicleRoute.hotspot, null));
+      hotspot.replyWifi(status: awaitingConfirmation);
+      await tester.pumpAndSettle();
+      expect(find.text('确认并保留'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      hotspot.replyWifi(
+        status: {
+          ...ready,
+          'operation': {'id': 'hotspot-2', 'phase': 'rolled_back'},
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已恢复原配置'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+      expect(store.pendingWifiConfirmation(null), isNull);
+    },
+  );
 
   testWidgets('the account page uses the existing scoped station protocol', (
     tester,
@@ -1922,6 +2044,7 @@ class _ProbeTransport implements Transport {
   final videoLeaseRequests = <Map<String, dynamic>>[];
   int wifiRequests = 0;
   Object? wifiApplyPayload;
+  Object? wifiConfirmPayload;
   Object? wifiIpv4Payload;
   late String _probeId;
   final _wifiRequestIds = <String, String>{};
@@ -1967,6 +2090,8 @@ class _ProbeTransport implements Transport {
         wifiRequests++;
       } else if (command == 'save_sta_ipv4') {
         wifiIpv4Payload = probe['payload'];
+      } else if (command == 'confirm') {
+        wifiConfirmPayload = probe['payload'];
       } else {
         expectSync(probe['cmd'], 'apply');
         wifiApplyPayload = probe['payload'];

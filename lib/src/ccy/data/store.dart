@@ -136,6 +136,8 @@ class Store extends ChangeNotifier {
   final _videoLeaseRandom = Random.secure();
   int _vehicleSelectionRevision = 0;
   final _requests = <String, Completer<Map<String, dynamic>>>{};
+  ({String vehicleId, String? accountId, String operationId})?
+  _wifiConfirmation;
   int? _rttMs;
   double? _deviceTemperature;
   int _cmdSeq = 0;
@@ -346,6 +348,74 @@ class Store extends ChangeNotifier {
     String command, [
     Map<String, Object?> payload = const {},
   ]) => _request('wifi.request', {'cmd': command, 'payload': payload});
+
+  bool get canConfigureWifi =>
+      activeRoute == VehicleRoute.lan || activeRoute == VehicleRoute.hotspot;
+
+  String? pendingWifiConfirmation(String? accountId) {
+    final confirmation = _wifiConfirmation;
+    if (confirmation == null ||
+        confirmation.vehicleId != connectedVehicleId ||
+        confirmation.accountId != accountId) {
+      return null;
+    }
+    return confirmation.operationId;
+  }
+
+  Future<void> applyWifiConfiguration(
+    Map<String, Object?> payload, {
+    required String? accountId,
+  }) async {
+    final vehicleId = _requireLocalWifi();
+    final revision = _vehicleSelectionRevision;
+    final reply = await requestWifi('apply', payload);
+    final operationId = reply['operation_id'];
+    if (operationId is! String || operationId.isEmpty) {
+      throw const GatewayRequestException('invalid_response');
+    }
+    if (_disposed || revision != _vehicleSelectionRevision) {
+      throw const GatewayRequestException('not_connected');
+    }
+    _wifiConfirmation = (
+      vehicleId: vehicleId,
+      accountId: accountId,
+      operationId: operationId,
+    );
+  }
+
+  Future<void> confirmWifiConfiguration(
+    String operationId, {
+    required String? accountId,
+  }) async {
+    _requireLocalWifi();
+    if (pendingWifiConfirmation(accountId) != operationId) {
+      throw const GatewayRequestException('no_pending_confirmation');
+    }
+    final confirmation = _wifiConfirmation;
+    await requestWifi('confirm', {'operation_id': operationId});
+    if (_wifiConfirmation == confirmation) _wifiConfirmation = null;
+  }
+
+  void observeWifiOperation(String? operationId, String? phase) {
+    final confirmation = _wifiConfirmation;
+    if (confirmation != null &&
+        confirmation.vehicleId == connectedVehicleId &&
+        confirmation.operationId == operationId &&
+        const {'applied', 'failed', 'rolled_back'}.contains(phase)) {
+      _wifiConfirmation = null;
+    }
+  }
+
+  String _requireLocalWifi() {
+    final vehicleId = connectedVehicleId;
+    if (vehicleId == null) {
+      throw const GatewayRequestException('not_connected');
+    }
+    if (!canConfigureWifi) {
+      throw const GatewayRequestException('local_wifi_required');
+    }
+    return vehicleId;
+  }
 
   String newVideoLease() =>
       'video-${base64Url.encode(List.generate(12, (_) => _videoLeaseRandom.nextInt(256)))}';

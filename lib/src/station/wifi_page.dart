@@ -46,7 +46,6 @@ class _WifiPageState extends State<WifiPage> {
   final _gateway = TextEditingController();
   String? _account;
   String? _vehicle;
-  String? _pendingOperation;
   String? _error;
   String? _message;
   Map<String, dynamic>? _savedIpv4;
@@ -82,7 +81,6 @@ class _WifiPageState extends State<WifiPage> {
     if (next == _account) return;
     _account = next;
     _generation++;
-    _pendingOperation = null;
     _loadProfile();
     setState(() {
       _busy = false;
@@ -105,7 +103,6 @@ class _WifiPageState extends State<WifiPage> {
       if (selectionChanged) {
         _vehicle = null;
         _generation++;
-        _pendingOperation = null;
         _busy = false;
         _message = null;
         _error = null;
@@ -202,21 +199,16 @@ class _WifiPageState extends State<WifiPage> {
         if (_vehicle != vehicle) {
           _vehicle = vehicle;
           _generation++;
-          _pendingOperation = null;
           _busy = false;
           _loadProfile();
           _loadIpv4(ipv4);
         } else if (!_ipv4Dirty && !mapEquals(_savedIpv4, ipv4)) {
           _loadIpv4(ipv4);
         }
-        if (_operation['id'] == _pendingOperation &&
-            const {
-              'applied',
-              'failed',
-              'rolled_back',
-            }.contains(_operation['phase'])) {
-          _pendingOperation = null;
-        }
+        widget.link.observeWifiOperation(
+          _operation['id'] as String?,
+          _operation['phase'] as String?,
+        );
       });
     } on GatewayRequestException catch (error) {
       if (mounted && _statusRequest == request) {
@@ -366,38 +358,29 @@ class _WifiPageState extends State<WifiPage> {
   void _applyRequest(Map<String, Object?> payload) {
     unawaited(
       _run((generation) async {
-        final result = await widget.link.requestWifi('apply', payload);
-        if (mounted && generation == _generation) {
-          final operation = result['operation_id'];
-          if (operation is! String) {
-            throw const GatewayRequestException('invalid_response');
-          }
-          setState(() {
-            _pendingOperation = operation;
-            _message = tr('车辆已接收配置', 'Vehicle accepted the request');
-            if (payload.containsKey('sta')) _staPassword.clear();
-            if (payload.containsKey('ap')) _apPassword.clear();
-          });
-        }
+        await widget.link.applyWifiConfiguration(payload, accountId: _account);
+        if (!mounted || generation != _generation) return;
+        setState(() {
+          _message = tr('车辆已接收配置', 'Vehicle accepted the request');
+          if (payload.containsKey('sta')) _staPassword.clear();
+          if (payload.containsKey('ap')) _apPassword.clear();
+        });
         await _refresh();
       }),
     );
   }
 
-  void _confirm() {
-    final operation = _pendingOperation!;
+  void _confirm(String operationId) {
     unawaited(
       _run((generation) async {
-        await widget.link.requestWifi('confirm', {'operation_id': operation});
-        if (mounted && generation == _generation) {
-          setState(() {
-            _pendingOperation = null;
-            _message = tr(
-              '车辆已保存网络配置',
-              'Vehicle saved the network configuration',
-            );
-          });
-        }
+        await widget.link.confirmWifiConfiguration(
+          operationId,
+          accountId: _account,
+        );
+        if (!mounted || generation != _generation) return;
+        setState(() {
+          _message = tr('车辆已保存网络配置', 'Vehicle saved the network configuration');
+        });
         await _refresh();
       }),
     );
@@ -774,13 +757,11 @@ class _WifiPageState extends State<WifiPage> {
     final phase = _operation['phase'] as String?;
     final error = _error ?? _operation['error'] as String?;
     final waiting = const {'applying', 'confirm', 'finishing'}.contains(phase);
-    final pending =
-        _pendingOperation != null && _operation['id'] == _pendingOperation;
-    final canApply =
-        !_busy &&
-        !waiting &&
-        _status != null &&
-        widget.link.activeRoute != VehicleRoute.remote;
+    final pending = widget.link.pendingWifiConfirmation(_account);
+    final needsConfirmation =
+        phase == 'confirm' && pending != null && _operation['id'] == pending;
+    final local = widget.link.canConfigureWifi;
+    final canApply = !_busy && !waiting && _status != null && local;
     final hotspotRunning = _network('ap')['connected'] == true;
 
     return Scaffold(
@@ -845,9 +826,9 @@ class _WifiPageState extends State<WifiPage> {
                             : tr('开启热点', 'Enable hotspot'),
                       ),
                     ),
-                    if (phase == 'confirm' && pending)
+                    if (needsConfirmation && local)
                       FilledButton(
-                        onPressed: _busy ? null : _confirm,
+                        onPressed: _busy ? null : () => _confirm(pending),
                         child: Text(tr('确认并保留', 'Confirm and keep')),
                       ),
                   ],
@@ -861,6 +842,13 @@ class _WifiPageState extends State<WifiPage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(_phaseLabel(phase)),
+                  ),
+                if (needsConfirmation && !local)
+                  Text(
+                    tr(
+                      '请通过车辆局域网或热点确认配置',
+                      'Confirm from the vehicle LAN or hotspot',
+                    ),
                   ),
                 if (_message case final message?)
                   Padding(
