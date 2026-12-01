@@ -153,7 +153,7 @@ class _LogsState extends State<_Logs> {
   }
 }
 
-VehicleSelection get _boardVehicle => (
+VehicleSelection get _boardVehicle => VehicleSelection(
   vehicleId: null,
   routes: [
     (
@@ -209,15 +209,17 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
 
   void _select(VehicleSelection selection) => Navigator.pop(context, selection);
 
-  void _connectHotspot() => _select((
-    vehicleId: null,
-    routes: [
-      (
-        route: VehicleRoute.hotspot,
-        endpoint: vehicleSocket(vehicleHotspotHost),
-      ),
-    ],
-  ));
+  void _connectHotspot() => _select(
+    VehicleSelection(
+      vehicleId: null,
+      routes: [
+        (
+          route: VehicleRoute.hotspot,
+          endpoint: vehicleSocket(vehicleHotspotHost),
+        ),
+      ],
+    ),
+  );
 
   Widget _vehicleTile(
     String id,

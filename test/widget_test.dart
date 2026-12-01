@@ -292,13 +292,15 @@ void main() {
       final restoredLan = _ProbeTransport();
       final transports = [wrongLan, reachableRemote, restoredLan];
       final store = Store(newTransport: () => transports.removeAt(0));
-      await store.connectVehicle((
-        vehicleId: 'car',
-        routes: [
-          (route: VehicleRoute.lan, endpoint: lan),
-          (route: VehicleRoute.remote, endpoint: remote),
-        ],
-      ));
+      await store.connectVehicle(
+        VehicleSelection(
+          vehicleId: 'car',
+          routes: [
+            (route: VehicleRoute.lan, endpoint: lan),
+            (route: VehicleRoute.remote, endpoint: remote),
+          ],
+        ),
+      );
       expect(wrongLan.endpoint, lan);
       wrongLan.reply(vehicleId: 'other');
       await tester.pump();
@@ -348,6 +350,167 @@ void main() {
     expect(store.connectedVehicleId, 'other');
     expect(store.activeRoute, VehicleRoute.remote);
     expect(store.rttMs, isNotNull);
+    store.dispose();
+    directory.close();
+  });
+
+  for (final initialIp in ['192.168.1.42', null]) {
+    testWidgets('reconnecting discovers the new LAN address from $initialIp', (
+      tester,
+    ) async {
+      final first = _ProbeTransport(autoReply: true);
+      final second = _ProbeTransport(autoReply: true);
+      final transports = [first, second];
+      var listed = [_listedVehicle(lanIp: initialIp)];
+      var queries = 0;
+      await start(
+        tester,
+        const Size(1024, 760),
+        newVehicleTransport: () => transports.removeAt(0),
+        initialSettings: const {vehicleOnlineNotificationPreference: 'off'},
+        listedVehicles: () {
+          queries++;
+          return listed;
+        },
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      if (initialIp == null) {
+        expect(first.endpoint?.queryParameters['vehicle_id'], 'car');
+      } else {
+        expect(first.endpoint, vehicleSocket(initialIp));
+      }
+      final queriesBeforeLoss = queries;
+      listed = [
+        _listedVehicle(id: 'other', lanIp: '192.168.1.68'),
+        _listedVehicle(lanIp: '192.168.1.67'),
+      ];
+
+      first.drop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+
+      expect(queries, queriesBeforeLoss + 1);
+      expect(second.endpoint, vehicleSocket('192.168.1.67'));
+      expect(find.textContaining(RegExp(r'^局域网 · \d+ ms$')), findsOneWidget);
+    });
+  }
+
+  testWidgets('a slow discovery query does not block a known LAN route', (
+    tester,
+  ) async {
+    final first = _ProbeTransport(autoReply: true);
+    final second = _ProbeTransport(autoReply: true);
+    final transports = [first, second];
+    final refresh = Completer<VehicleRouteTarget?>();
+    final lan = (
+      route: VehicleRoute.lan,
+      endpoint: vehicleSocket('192.168.1.42'),
+    );
+    final store = Store(newTransport: () => transports.removeAt(0));
+    await store.connectVehicle(
+      VehicleSelection(
+        vehicleId: 'car',
+        routes: [lan],
+        refreshLan: () => refresh.future,
+      ),
+    );
+    first.drop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(store.link, Link.connecting);
+    expect(second.openCount, 0);
+
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(store.activeTarget, lan);
+    expect(second.endpoint, lan.endpoint);
+
+    refresh.complete((
+      route: VehicleRoute.lan,
+      endpoint: vehicleSocket('192.168.1.67'),
+    ));
+    await tester.pump();
+    expect(store.activeTarget, lan);
+    expect(second.openCount, 1);
+    store.dispose();
+  });
+
+  for (final switchVehicle in [false, true]) {
+    testWidgets('ignores late LAN discovery after switch=$switchVehicle', (
+      tester,
+    ) async {
+      final first = _ProbeTransport(autoReply: true);
+      final replacement = _ProbeTransport();
+      final transports = [first, replacement];
+      final refresh = Completer<VehicleRouteTarget?>();
+      final store = Store(newTransport: () => transports.removeAt(0));
+      await store.connectVehicle(
+        VehicleSelection(
+          vehicleId: 'car',
+          routes: [
+            (route: VehicleRoute.lan, endpoint: vehicleSocket('192.168.1.42')),
+          ],
+          refreshLan: () => refresh.future,
+        ),
+      );
+      first.drop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(store.link, Link.connecting);
+
+      final otherLan = vehicleSocket('192.168.1.50');
+      if (switchVehicle) {
+        await store.connectVehicle(
+          VehicleSelection(
+            vehicleId: 'other',
+            routes: [(route: VehicleRoute.lan, endpoint: otherLan)],
+          ),
+        );
+        replacement.reply(vehicleId: 'other');
+      } else {
+        store.disconnect();
+      }
+      refresh.complete((
+        route: VehicleRoute.lan,
+        endpoint: vehicleSocket('192.168.1.67'),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(store.connectedVehicleId, switchVehicle ? 'other' : null);
+      expect(replacement.endpoint, switchVehicle ? otherLan : null);
+      expect(replacement.openCount, switchVehicle ? 1 : 0);
+      store.dispose();
+    });
+  }
+
+  testWidgets('cloud-only reconnect skips LAN discovery', (tester) async {
+    final first = _ProbeTransport(autoReply: true);
+    final second = _ProbeTransport(autoReply: true);
+    final transports = [first, second];
+    final store = Store(newTransport: () => transports.removeAt(0));
+    var queries = 0;
+    final directory = VehicleDirectory(
+      Uri.parse('https://gateway.example.test'),
+      client: MockClient((_) async {
+        queries++;
+        return http.Response('{"vehicles":[]}', 200);
+      }),
+    );
+    await store.connectVehicle(
+      directory.select(
+        DiscoveredVehicle.fromJson(_listedVehicle()),
+        remoteOnly: true,
+      ),
+    );
+    first.drop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1500));
+
+    expect(queries, 0);
+    expect(second.endpoint, directory.remoteSocket('car'));
+    expect(store.activeRoute, VehicleRoute.remote);
     store.dispose();
     directory.close();
   });
@@ -465,15 +628,17 @@ void main() {
         ),
       ),
     );
-    await store.connectVehicle((
-      vehicleId: 'car',
-      routes: [
-        (
-          route: VehicleRoute.lan,
-          endpoint: Uri.parse('ws://192.168.1.20:9090/ws'),
-        ),
-      ],
-    ));
+    await store.connectVehicle(
+      VehicleSelection(
+        vehicleId: 'car',
+        routes: [
+          (
+            route: VehicleRoute.lan,
+            endpoint: Uri.parse('ws://192.168.1.20:9090/ws'),
+          ),
+        ],
+      ),
+    );
     transport.reportTemperature(47.5);
     await tester.pump();
     expect(find.text('Device temperature 47.5 °C'), findsOneWidget);
@@ -687,15 +852,17 @@ void main() {
     final zoom = VideoZoom();
     addTearDown(zoom.dispose);
     final routes = RouteObserver<PageRoute<dynamic>>();
-    await store.connectVehicle((
-      vehicleId: 'car',
-      routes: [
-        (
-          route: VehicleRoute.remote,
-          endpoint: Uri.parse('wss://example.test/api/v1/client/ws'),
-        ),
-      ],
-    ));
+    await store.connectVehicle(
+      VehicleSelection(
+        vehicleId: 'car',
+        routes: [
+          (
+            route: VehicleRoute.remote,
+            endpoint: Uri.parse('wss://example.test/api/v1/client/ws'),
+          ),
+        ],
+      ),
+    );
     const videoKey = ValueKey('video');
     const actionsKey = ValueKey('video actions');
     await tester.pumpWidget(

@@ -6,10 +6,18 @@ import 'package:http/http.dart' as http;
 enum VehicleRoute { lan, remote, hotspot }
 
 typedef VehicleRouteTarget = ({VehicleRoute route, Uri endpoint});
-typedef VehicleSelection = ({
-  String? vehicleId,
-  List<VehicleRouteTarget> routes,
-});
+
+final class VehicleSelection {
+  const VehicleSelection({
+    required this.vehicleId,
+    required this.routes,
+    this.refreshLan,
+  });
+
+  final String? vehicleId;
+  final List<VehicleRouteTarget> routes;
+  final Future<VehicleRouteTarget?> Function()? refreshLan;
+}
 
 const vehicleGatewayPort = 9090;
 const vehicleHotspotHost = '192.168.88.1';
@@ -52,6 +60,7 @@ final class VehicleDirectory {
   static const _requestTimeout = Duration(seconds: 4);
   final Uri origin;
   final http.Client _client;
+  Future<List<DiscoveredVehicle>>? _pendingLoad;
 
   Uri get listEndpoint => origin.resolve('/api/v1/vehicles');
 
@@ -64,16 +73,30 @@ final class VehicleDirectory {
   VehicleSelection select(
     DiscoveredVehicle vehicle, {
     bool remoteOnly = false,
-  }) => (
-    vehicleId: vehicle.id,
-    routes: [
-      if (vehicle.lanIp case final String ip when !remoteOnly)
-        (route: VehicleRoute.lan, endpoint: vehicleSocket(ip)),
-      (route: VehicleRoute.remote, endpoint: remoteSocket(vehicle.id)),
-    ],
-  );
+  }) {
+    final id = vehicle.id;
+    final lan = remoteOnly ? null : _lanTarget(vehicle.lanIp);
+    return VehicleSelection(
+      vehicleId: id,
+      routes: [?lan, (route: VehicleRoute.remote, endpoint: remoteSocket(id))],
+      refreshLan: remoteOnly ? null : () => _refreshLan(id),
+    );
+  }
 
-  Future<List<DiscoveredVehicle>> load() async {
+  Future<VehicleRouteTarget?> _refreshLan(String vehicleId) async {
+    final vehicles = await load();
+    final vehicle = vehicles.where((item) => item.id == vehicleId).firstOrNull;
+    return _lanTarget(vehicle?.lanIp);
+  }
+
+  VehicleRouteTarget? _lanTarget(String? ip) => ip == null || ip.isEmpty
+      ? null
+      : (route: VehicleRoute.lan, endpoint: vehicleSocket(ip));
+
+  Future<List<DiscoveredVehicle>> load() =>
+      _pendingLoad ??= _load().whenComplete(() => _pendingLoad = null);
+
+  Future<List<DiscoveredVehicle>> _load() async {
     final abort = Completer<void>();
     final timeout = Timer(_requestTimeout, abort.complete);
     try {

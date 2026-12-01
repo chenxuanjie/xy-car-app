@@ -57,6 +57,8 @@ class Store extends ChangeNotifier {
   static const _probeTimeout = Duration(seconds: 3);
   static const _lanSelectionTimeout = Duration(milliseconds: 1500);
   static const _connectionTimeout = Duration(seconds: 5);
+  static const _retryDelay = Duration(milliseconds: 1500);
+  static const _retryRouteTimeout = Duration(seconds: 3);
   static const _deviceTemperatureTimeout = Duration(seconds: 15);
   static const _protocolVersion = 1;
 
@@ -126,6 +128,7 @@ class Store extends ChangeNotifier {
   int _routeIndex = 0;
   bool _retryOnLoss = true;
   String? _vehicleId;
+  Future<VehicleRouteTarget?> Function()? _refreshLan;
   Stopwatch? _activeProbe;
   int _probeSequence = 0;
   int _requestSequence = 0;
@@ -187,6 +190,7 @@ class Store extends ChangeNotifier {
     _vehicleSelectionRevision++;
     _routes = selection.routes;
     _vehicleId = selection.vehicleId;
+    _refreshLan = selection.refreshLan;
     _retryOnLoss = retryUnverified;
     await _startConnection();
   }
@@ -286,8 +290,14 @@ class Store extends ChangeNotifier {
     for (final p in List.of(pending)) {
       p.error ??= 'LINK_LOST';
     }
+    final revision = _vehicleSelectionRevision;
     notifyListeners();
-    if (_retryOnLoss) _scheduleRetry();
+    if (!_disposed &&
+        revision == _vehicleSelectionRevision &&
+        link == Link.disconnected &&
+        _retryOnLoss) {
+      _scheduleRetry();
+    }
   }
 
   void _closeTransport() {
@@ -431,9 +441,49 @@ class Store extends ChangeNotifier {
 
   void _scheduleRetry() {
     _retry?.cancel();
-    _retry = Timer(const Duration(milliseconds: 1500), () {
-      if (!_disposed && link == Link.disconnected) connect();
-    });
+    final revision = _vehicleSelectionRevision;
+    final refreshLan = _refreshLan;
+    // Overlap discovery with the reconnect delay.
+    final refreshed = refreshLan == null ? null : _loadRetryLan(refreshLan);
+    _retry = Timer(
+      _retryDelay,
+      () => unawaited(_retryConnection(revision, refreshed)),
+    );
+  }
+
+  Future<VehicleRouteTarget?> _loadRetryLan(
+    Future<VehicleRouteTarget?> Function() refreshLan,
+  ) async {
+    try {
+      return await refreshLan().timeout(_retryRouteTimeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _retryConnection(
+    int revision,
+    Future<VehicleRouteTarget?>? refreshed,
+  ) async {
+    if (_disposed ||
+        revision != _vehicleSelectionRevision ||
+        link != Link.disconnected) {
+      return;
+    }
+    if (refreshed != null) {
+      link = Link.connecting;
+      linkError = null;
+      notifyListeners();
+      final lan = await refreshed;
+      if (_disposed || revision != _vehicleSelectionRevision) return;
+      if (lan != null) {
+        _routes = [
+          lan,
+          ..._routes.where((target) => target.route != VehicleRoute.lan),
+        ];
+      }
+    }
+    await _startConnection();
   }
 
   void _startTicker() {
