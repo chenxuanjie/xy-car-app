@@ -7,6 +7,8 @@ environment:
   sdk: ^3.11.5
 
 dependencies:
+  app_ai_assistant:
+    path: ../app-foundation/packages/app_ai_assistant
   app_client:
     path: ../app-foundation/packages/app_client
   app_core:
@@ -19,6 +21,7 @@ dependencies:
     path: ../app-foundation/packages/app_settings
   app_update:
     path: ../app-foundation/packages/app_update
+  cupertino_icons: 1.0.9
   flutter:
     sdk: flutter
   flutter_localizations:

@@ -16,6 +16,7 @@ AUTH = re.compile(rf"/api{APP_PATH}/auth/browser/(bootstrap|login|restore|logout
 CONFIG_PATHS = {f"/api{APP_PATH}/client-config", "/api/v1/client-config"}
 STATION_WRITES = {f"/api{APP_PATH}/station/mission"}
 STATION_READS = STATION_WRITES | {f"/api{APP_PATH}/station/missions"}
+ASSISTANT_PATH = f"/api{APP_PATH}/ai/agent"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -57,10 +58,13 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _proxy(self, target, data=None, *, station=False):
+    def _proxy(self, target, data=None, *, station=False, assistant=False):
         headers = {"X-App-ID": "xy_car_app"}
         if station and (authorization := self.headers.get("Authorization")):
             headers["Authorization"] = authorization
+        if assistant:
+            headers["Accept"] = "text/event-stream"
+            headers["Accept-Encoding"] = "identity"
         if data is not None:
             host = self.headers.get("Host")
             allowed = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
@@ -79,12 +83,16 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         opener = build_opener(NoRedirect())
         try:
             try:
-                response = opener.open(request, timeout=35)
+                response = opener.open(request, timeout=130 if assistant else 35)
             except HTTPError as error:
                 response = error
             with response:
                 if 300 <= response.status < 400:
                     return self._reject(502, "unexpected_upstream_redirect")
+                if assistant and response.status == 200:
+                    if response.headers.get_content_type() != "text/event-stream":
+                        return self._reject(502, "assistant_stream_invalid")
+                    return self._stream_assistant(response)
                 body = response.read(128 * 1024 + 1)
                 if len(body) > 128 * 1024:
                     return self._reject(502, "upstream_response_too_large")
@@ -98,6 +106,22 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         except (URLError, TimeoutError, OSError):
             self._reject(502, "account_service_unavailable")
 
+    def _stream_assistant(self, response):
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            remaining = 4 * 1024 * 1024
+            while remaining > 0 and (chunk := response.read1(min(8192, remaining))):
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+        except OSError:
+            # The stream cannot be replaced with a second response after headers.
+            pass
+
     def do_GET(self):
         if self.path == "/api/v1/vehicles":
             return self._proxy("/v1/vehicles")
@@ -110,7 +134,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        station = self.path in STATION_WRITES
+        assistant = self.path == ASSISTANT_PATH
+        station = assistant or self.path in STATION_WRITES
         if not station and not AUTH.fullmatch(self.path):
             return self._reject(404, "unknown_api_route")
         if self.headers.get_content_type() != "application/json":
@@ -119,13 +144,15 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return self._reject(400, "invalid_body_length")
-        if not 0 < length <= 32 * 1024:
+        if not 0 < length <= (128 if assistant else 32) * 1024:
             return self._reject(413, "invalid_body_length")
         self.connection.settimeout(10)
         body = self.rfile.read(length)
         if len(body) != length:
             return self._reject(400, "incomplete_body")
-        return self._proxy(self.path.removeprefix("/api"), body, station=station)
+        return self._proxy(
+            self.path.removeprefix("/api"), body, station=station, assistant=assistant
+        )
 
 
 def main():

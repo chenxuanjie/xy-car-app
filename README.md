@@ -34,6 +34,14 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 系统设置中的 Wi-Fi 页面共用当前车辆连接。在页面中可读实际 STA 和热点状态，编辑个人预设，或下发配置并在车端应用后确认。个人预设按服务地址、账号和车辆保存在本机。Windows 和 Android 可以选择在系统安全存储中记住密码。Web 配网时按次输入密码。
 
+车辆连接窗口中的「诊断连接」和摄像头工具栏中的「诊断画面」打开 Foundation 的默认助手页。未登录时使用本地规则，根据打开页面时采集的状态给出检查建议。会话随诊断页关闭而清理。助手只读取状态，操作车辆和应用设置仍使用原有控件。
+
+窄屏底栏可直接打开「AI 助手」。该入口在发送问题时读取当前车辆连接状态，切换底栏页面后可返回继续同一会话。
+
+登录正式 XY-CAR 账号后，助手自动通过账号服务的 `POST /v1/apps/xy_car_app/ai/agent` 调用 NAS 默认模型。Web 走同源 `/api/` 流式转发，原生端使用当前账号服务地址。后端沿用桌游助手的 `APP_DATA_BOARD_LOOMEX_API_KEY` 和 Loomex 地址配置。若两个应用使用独立后端容器，在 XY-CAR 后端容器同样配置该变量。启用此功能需要配套更新账号服务和 Web 容器。
+
+构建时仍可用 `--dart-define=XY_CAR_ASSISTANT_ENDPOINT=https://<服务地址>/<AG-UI 路径>` 选择其他 AG-UI 服务。服务接收 AG-UI POST 请求，响应为 `text/event-stream`。请求的 `forwardedProps` 包含 `locale`、`topic` 和 `diagnostics`。Web 跨域访问需要服务端配置 CORS。模型密钥在服务端配置。
+
 车端页面使用自带资源的 Web 构建。在本仓库执行 `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_BOARD_WEB=true`，将 `build/web` 作为板端 Nginx 的静态根目录。从 `http://<板端局域网 IP>:8089/` 或车端热点 `http://192.168.88.1:8089/` 打开地面站，网页会自动连接板端同源 `/ws`。
 
 Web 界面随包提供 Roboto 和 Noto Sans SC，在车端热点下无需联网下载中英文字体。启动时优先加载小字体 `NotoSansSC-UI.woff2`，它覆盖当前地面站和 Foundation 的界面文案。完整中文字体在后台加载。Roboto 来自 [v2.138](https://github.com/googlefonts/roboto/tree/v2.138)，Noto Sans SC 来自 [Sans2.004](https://github.com/notofonts/noto-cjk/tree/Sans2.004)，许可证随字体一起打包。

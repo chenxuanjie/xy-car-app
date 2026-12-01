@@ -15,6 +15,7 @@ import 'src/ccy/ccy_preview.dart';
 import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
+import 'src/station/station_assistant.dart';
 import 'src/station/station_data.dart';
 import 'src/station/station_fonts.dart';
 import 'src/station/station_vehicles.dart';
@@ -108,6 +109,7 @@ class _XYCarAppState extends State<XYCarApp> {
         localizationsDelegates: [
           ...GlobalMaterialLocalizations.delegates,
           ...modules.updates.localizationsDelegates,
+          ...modules.assistant.module.localizationsDelegates,
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
         theme: _stationAppTheme(),
@@ -202,7 +204,7 @@ class _UpdateScreen extends StatelessWidget {
   }
 }
 
-enum _Section { map, camera, data, logs }
+enum _Section { map, camera, assistant, logs }
 
 class _Station extends StatefulWidget {
   const _Station({
@@ -238,7 +240,7 @@ class _StationState extends State<_Station> {
   StationDataClient get _stationData => _modules.data;
   late final _vehicleLink = Store(newTransport: widget.newVehicleTransport);
   final _videoZoom = VideoZoom();
-  final _videoKey = GlobalKey();
+  final _videoKey = GlobalKey<VehicleVideoState>();
   int _videoSelectionRevision = 0;
   CameraCaptureMode? _captureMode;
   late final _vehicles = StationVehicles(
@@ -402,6 +404,7 @@ class _StationState extends State<_Station> {
   void _accountChanged() {
     _accountGeneration++;
     _stationData.reset();
+    _modules.assistant.reset();
     setState(() {
       if (_accountMission) {
         _missionName = '';
@@ -622,11 +625,28 @@ class _StationState extends State<_Station> {
       builder: (context) => _DeviceSettings(
         tr: (zh, en) => localized(context, zh, en),
         vehicles: _vehicles,
+        onDiagnose: () {
+          Navigator.of(context).pop();
+          _openAssistant(AssistantTopic.connection);
+        },
       ),
     );
     if (mounted && selection != null) {
       _vehicles.connect(selection);
     }
+  }
+
+  void _openAssistant(AssistantTopic topic) {
+    unawaited(
+      _modules.assistant.open(
+        context,
+        topic: topic,
+        vehicles: _vehicles,
+        video: topic == AssistantTopic.video
+            ? _videoKey.currentState?.diagnosticSnapshot
+            : null,
+      ),
+    );
   }
 
   @override
@@ -726,13 +746,7 @@ class _StationState extends State<_Station> {
         compact: box.maxWidth < 400,
         camera: _section == _Section.camera,
         video: _video(shown: _section == _Section.camera),
-        foreground: mobile
-            ? switch (_section) {
-                _Section.data => _Chart(tr: tr),
-                _Section.logs => _logPanel(),
-                _ => null,
-              }
-            : null,
+        foreground: mobile && _section == _Section.logs ? _logPanel() : null,
         adding: _adding,
         waypoints: _waypoints,
         onSelectView: (camera) => setState(() {
@@ -768,6 +782,7 @@ class _StationState extends State<_Station> {
     zoom: _videoZoom,
     fit: widget.videoFit,
     onToggleFit: _toggleVideoFit,
+    onDiagnose: () => _openAssistant(AssistantTopic.video),
     dense: dense,
   );
 
@@ -847,56 +862,61 @@ class _StationState extends State<_Station> {
 
   Widget _mobile({required bool stackVideoActions}) {
     final camera = _section == _Section.camera;
+    final assistant = _section == _Section.assistant;
     return Column(
       children: [
-        Container(
-          height: 58,
-          decoration: const BoxDecoration(
-            color: _surface,
-            border: Border(bottom: BorderSide(color: Color(0xff164e63))),
+        if (!assistant)
+          Container(
+            height: 58,
+            decoration: const BoxDecoration(
+              color: _surface,
+              border: Border(bottom: BorderSide(color: Color(0xff164e63))),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Builder(
+                  builder: (context) => IconButton(
+                    tooltip: tr('控制面板', 'Control panel'),
+                    onPressed: () => Scaffold.of(context).openDrawer(),
+                    icon: const _StationIcon(_StationGlyph.menu, color: _cyan),
+                  ),
+                ),
+                const Expanded(child: _Brand(compact: true)),
+                if (camera && !stackVideoActions) _videoActions(),
+                TextButton.icon(
+                  onPressed: () => unawaited(_deviceSettings(context)),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const _StationIcon(_StationGlyph.server, size: 14),
+                  label: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _VehicleLinkStatus(
+                        tr: tr,
+                        store: _vehicleLink,
+                        idleLabel: tr('车辆连接', 'Vehicle link'),
+                      ),
+                      _DeviceTemperatureText(
+                        store: _vehicleLink,
+                        label: tr('设备温度', 'Device temp.'),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: tr('系统设置', 'Settings'),
+                  onPressed: _settings,
+                  icon: const _StationIcon(
+                    _StationGlyph.settings,
+                    color: _muted,
+                  ),
+                ),
+              ],
+            ),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            children: [
-              Builder(
-                builder: (context) => IconButton(
-                  tooltip: tr('控制面板', 'Control panel'),
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                  icon: const _StationIcon(_StationGlyph.menu, color: _cyan),
-                ),
-              ),
-              const Expanded(child: _Brand(compact: true)),
-              if (camera && !stackVideoActions) _videoActions(),
-              TextButton.icon(
-                onPressed: () => unawaited(_deviceSettings(context)),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                icon: const _StationIcon(_StationGlyph.server, size: 14),
-                label: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _VehicleLinkStatus(
-                      tr: tr,
-                      store: _vehicleLink,
-                      idleLabel: tr('车辆连接', 'Vehicle link'),
-                    ),
-                    _DeviceTemperatureText(
-                      store: _vehicleLink,
-                      label: tr('设备温度', 'Device temp.'),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: tr('系统设置', 'Settings'),
-                onPressed: _settings,
-                icon: const _StationIcon(_StationGlyph.settings, color: _muted),
-              ),
-            ],
-          ),
-        ),
         if (camera && stackVideoActions)
           Container(
             alignment: Alignment.centerRight,
@@ -907,7 +927,28 @@ class _StationState extends State<_Station> {
             ),
             child: _videoActions(),
           ),
-        Expanded(child: _workspace(mobile: true)),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeSemantics(
+                excluding: assistant,
+                child: ExcludeFocus(
+                  excluding: assistant,
+                  child: _workspace(mobile: true),
+                ),
+              ),
+              Visibility(
+                visible: assistant,
+                maintainState: true,
+                child: Theme(
+                  data: _stationAppTheme(),
+                  child: _modules.assistant.buildTab(_vehicles),
+                ),
+              ),
+            ],
+          ),
+        ),
         Container(
           height: 64,
           decoration: const BoxDecoration(
@@ -916,10 +957,26 @@ class _StationState extends State<_Station> {
           ),
           child: Row(
             children: [
-              _nav(_Section.map, _StationGlyph.map, tr('地图', 'MAP')),
-              _nav(_Section.camera, _StationGlyph.video, tr('视频', 'VIDEO')),
-              _nav(_Section.data, _StationGlyph.lineChart, tr('数据', 'DATA')),
-              _nav(_Section.logs, _StationGlyph.fileText, tr('日志', 'LOG')),
+              _nav(
+                _Section.map,
+                const _StationIcon(_StationGlyph.map),
+                tr('地图', 'MAP'),
+              ),
+              _nav(
+                _Section.camera,
+                const _StationIcon(_StationGlyph.video),
+                tr('视频', 'VIDEO'),
+              ),
+              _nav(
+                _Section.assistant,
+                const Icon(Icons.support_agent_outlined),
+                tr('AI 助手', 'AI ASSISTANT'),
+              ),
+              _nav(
+                _Section.logs,
+                const _StationIcon(_StationGlyph.fileText),
+                tr('日志', 'LOG'),
+              ),
             ],
           ),
         ),
@@ -927,7 +984,7 @@ class _StationState extends State<_Station> {
     );
   }
 
-  Widget _nav(_Section section, _StationGlyph icon, String label) {
+  Widget _nav(_Section section, Widget icon, String label) {
     final active = section == _section;
     return Expanded(
       child: Semantics(
@@ -947,7 +1004,10 @@ class _StationState extends State<_Station> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _StationIcon(icon, size: 20, color: active ? _cyan : _dim),
+                IconTheme(
+                  data: IconThemeData(size: 20, color: active ? _cyan : _dim),
+                  child: icon,
+                ),
                 const SizedBox(height: 4),
                 Text(
                   label,

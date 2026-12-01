@@ -725,17 +725,24 @@ void main() {
     expect(find.text('0 航点数'), findsOneWidget);
   });
 
-  testWidgets('mobile switches among map, camera, data and logs', (
+  testWidgets('mobile switches among map, camera, assistant and logs', (
     tester,
   ) async {
     await start(tester, const Size(390, 844));
     expect(find.text('车辆连接'), findsOneWidget);
     await tap(tester, find.text('视频'));
     expect(find.text('无信号输入'), findsOneWidget);
-    await tap(tester, find.text('数据'));
-    expect(find.text('暂无遥测数据'), findsOneWidget);
+    expect(find.text('数据'), findsNothing);
+    await tap(tester, find.text('AI 助手'));
+    expect(find.text('本地诊断'), findsOneWidget);
+    expect(find.text('车辆连接'), findsNothing);
+    await tap(tester, find.text('检查车辆连接'));
+    final reply = find.byTooltip('复制消息');
+    expect(reply, findsOneWidget);
     await tap(tester, find.text('日志'));
     expect(find.text('暂无日志'), findsOneWidget);
+    await tap(tester, find.text('AI 助手'));
+    expect(reply, findsOneWidget);
   });
 
   testWidgets('desktop connects and disconnects a discovered vehicle', (
@@ -1028,7 +1035,7 @@ void main() {
       );
       expect(transport.videoStarts, 1);
       expect(transport.videoStops, 0);
-      await tap(tester, find.text(mobile ? '数据' : 'Map View'));
+      await tap(tester, find.text(mobile ? 'AI 助手' : 'Map View'));
       expect(fit, findsNothing);
       expect(transport.videoStops, 0);
       await tap(tester, camera);

@@ -166,10 +166,15 @@ VehicleSelection get _boardVehicle => VehicleSelection(
 );
 
 class _DeviceSettings extends StatefulWidget {
-  const _DeviceSettings({required this.tr, required this.vehicles});
+  const _DeviceSettings({
+    required this.tr,
+    required this.vehicles,
+    required this.onDiagnose,
+  });
 
   final _Translate tr;
   final StationVehicles vehicles;
+  final VoidCallback onDiagnose;
 
   @override
   State<_DeviceSettings> createState() => _DeviceSettingsState();
@@ -371,6 +376,11 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
         ),
       ),
       actions: [
+        TextButton.icon(
+          onPressed: widget.onDiagnose,
+          icon: const Icon(Icons.support_agent_outlined),
+          label: Text(tr('诊断连接', 'Diagnose connection')),
+        ),
         ListenableBuilder(
           listenable: _vehicles.link,
           builder: (context, _) => switch (_vehicles.link.link) {

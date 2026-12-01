@@ -16,6 +16,7 @@ import 'account/account_session.dart';
 import 'account/identity_gateway.dart';
 import 'network/local_station_service.dart';
 import 'network/service_config.dart';
+import 'station/station_assistant.dart';
 import 'station/station_data.dart';
 import 'station/station_vehicles.dart';
 import 'station/vehicle_discovery.dart';
@@ -65,6 +66,7 @@ final class StationModules {
     this._preferences,
     this.updateSource,
     this.vehicleDirectory,
+    this.assistant,
   );
 
   final SettingsModule settings;
@@ -76,6 +78,7 @@ final class StationModules {
   final ModuleLifecycle lifecycle;
   final SharedPreferences _preferences;
   final VehicleDirectory vehicleDirectory;
+  final StationAssistant assistant;
   late final savedVehicles = SavedVehicles(_preferences);
   late final wifiProfiles = WifiProfiles(_preferences);
   final StationUpdates? updateSource;
@@ -243,8 +246,19 @@ final class StationModules {
             navigateToUpdate: navigateToUpdate,
           );
 
+    final assistant = StationAssistant(
+      useAccountService: useLiveAccountService && !isBoardWeb,
+      readAccount: () {
+        if (!identity.isVerified || identity.user == null) return null;
+        return (session: gateway.session, userId: identity.user!.id);
+      },
+    );
     try {
-      final lifecycle = await ModuleLifecycle.start([settings, updates]);
+      final lifecycle = await ModuleLifecycle.start([
+        settings,
+        updates,
+        assistant.module,
+      ]);
       return StationModules._(
         settings,
         identity,
@@ -259,8 +273,10 @@ final class StationModules {
           kIsWeb ? Uri.parse(Uri.base.origin) : Uri.parse(xyCarVehicleOrigin),
           client: vehicleDiscoveryClient,
         ),
+        assistant,
       );
     } catch (_) {
+      await assistant.close();
       identity.dispose();
       await gateway.dispose();
       await source?.close();
@@ -310,9 +326,13 @@ final class StationModules {
       await lifecycle.dispose();
     } finally {
       try {
-        await updateSource?.close();
+        await assistant.close();
       } finally {
-        await gateway.dispose();
+        try {
+          await updateSource?.close();
+        } finally {
+          await gateway.dispose();
+        }
       }
     }
   }
