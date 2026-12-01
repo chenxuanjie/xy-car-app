@@ -76,14 +76,6 @@ class ModuleVm {
 
   bool get hasActuator => features.contains('move');
 
-  /// 导航列里的短标签：自定义通道 -> 自定义，其余取 M+序号
-  String get navLabel {
-    if (runtime.manualChannel) return '自定义';
-    final parts = identity.split('-');
-    final tail = parts.isEmpty ? identity : parts.last;
-    return 'M$tail';
-  }
-
   static ModuleVm fromJson(Map<String, dynamic> j) {
     final rt = (j['runtime'] as Map?)?.cast<String, dynamic>() ?? const {};
     return ModuleVm(
