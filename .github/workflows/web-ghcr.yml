@@ -2,13 +2,13 @@ name: Deliver Flutter Web image
 
 on:
   push:
-    tags: ['v*', 'web-nas-v*']
+    tags: ['web-nas-v*']
   workflow_dispatch:
     inputs:
       delivery_mode:
-        description: Check a build, push an image, or also update the NAS channel
+        description: Check a build or publish the verified NAS image
         type: choice
-        options: [build, push, publish-nas]
+        options: [build, publish-nas]
         default: build
       expected_commit:
         description: Exact Git SHA supplied by the publisher
@@ -25,7 +25,7 @@ env:
   PUB_HOSTED_URL: https://pub.flutter-io.cn
   NAS_CHANNEL: nas
   DEPLOY_COMPOSE: packaging/docker/docker-compose.ghcr.yml
-  DELIVERY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery_mode || startsWith(github.ref, 'refs/tags/web-nas-v') && 'publish-nas' || 'push' }}
+  DELIVERY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery_mode || 'publish-nas' }}
 
 concurrency:
   group: web-delivery-${{ (inputs.delivery_mode == 'publish-nas' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/web-nas-v'))) && 'nas' || github.ref }}
@@ -65,8 +65,11 @@ jobs:
           test -f pubspec.lock
           version=$(awk '$1 == "version:" { print $2 }' pubspec.yaml)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "web-nas-v$version"
+          fi
           repository="ghcr.io/${IMAGE_NAME,,}"
-          printf 'repository=%s\nimage=%s:sha-%s\nversion=%s\n' "$repository" "$repository" "$revision" "$version" >> "$GITHUB_OUTPUT"
+          printf 'repository=%s\nimage=%s:build-%s\nversion=%s\n' "$repository" "$repository" "$revision" "$version" >> "$GITHUB_OUTPUT"
           python3 -m venv "$RUNNER_TEMP/web-delivery"
           python="$RUNNER_TEMP/web-delivery/bin/python"
           "$python" -m pip install --disable-pip-version-check 'PyYAML==6.0.3'
@@ -161,7 +164,7 @@ jobs:
           printf '{"passed":true,"checks":["platform","vehicle list API proxy","nginx config","healthz","SPA fallback","entry cache","content ETags","missing assets","scoped API proxy","Web artifact bytes","CCY asset bytes"]}\n' > "$RUNNER_TEMP/web-validation.json"
 
       - name: Log in to GHCR
-        if: env.DELIVERY_MODE != 'build'
+        if: env.DELIVERY_MODE == 'publish-nas'
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           registry: ghcr.io
@@ -169,38 +172,25 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish the verified image
-        if: env.DELIVERY_MODE != 'build'
+        if: env.DELIVERY_MODE == 'publish-nas'
         id: publish
         shell: bash
         env:
           WEB_IMAGE: ${{ steps.metadata.outputs.image }}
           IMAGE_REPOSITORY: ${{ steps.metadata.outputs.repository }}
-          APP_VERSION: ${{ steps.metadata.outputs.version }}
         run: |
           set -euo pipefail
-          version_tag=""
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            git_version=${GITHUB_REF_NAME#web-nas-}
-            source_version=$(sed -E 's/-rc\.[0-9]+\+/+/' <<< "${git_version#v}")
-            test "$source_version" = "$APP_VERSION"
-            version_tag=${git_version//+/-}
-            [[ "$version_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-[0-9]+$ ]]
-          fi
-          docker push "$WEB_IMAGE" | tee "$RUNNER_TEMP/web-docker-push.log"
+          channel_image="$IMAGE_REPOSITORY:$NAS_CHANNEL"
+          docker tag "$WEB_IMAGE" "$channel_image"
+          docker push "$channel_image" | tee "$RUNNER_TEMP/web-docker-push.log"
           digest=$(sed -n 's/.*digest: \(sha256:[0-9a-f]\{64\}\) .*/\1/p' "$RUNNER_TEMP/web-docker-push.log" | tail -n 1)
           test -n "$digest"
           reference="$IMAGE_REPOSITORY@$digest"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE_REPOSITORY:$version_tag" "$reference"
-          fi
-          if [[ "$DELIVERY_MODE" == publish-nas ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE_REPOSITORY:$NAS_CHANNEL" "$reference"
-          fi
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
           printf 'Published image: `%s`\n' "$reference" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify registry digest ${{ steps.publish.outputs.digest }}
-        if: env.DELIVERY_MODE != 'build'
+        if: env.DELIVERY_MODE == 'publish-nas'
         shell: bash
         env:
           IMAGE_REPOSITORY: ${{ steps.metadata.outputs.repository }}
@@ -208,12 +198,10 @@ jobs:
         run: |
           set -euo pipefail
           docker buildx imagetools inspect "$IMAGE_REPOSITORY@$PUBLISHED_DIGEST"
-          if [[ "$DELIVERY_MODE" == publish-nas ]]; then
-            channel_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE_REPOSITORY:$NAS_CHANNEL")
-            if [[ "$channel_digest" != "$PUBLISHED_DIGEST" ]]; then
-              echo "The NAS channel refers to $channel_digest instead of $PUBLISHED_DIGEST." >&2
-              exit 1
-            fi
+          channel_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE_REPOSITORY:$NAS_CHANNEL")
+          if [[ "$channel_digest" != "$PUBLISHED_DIGEST" ]]; then
+            echo "The NAS channel refers to $channel_digest instead of $PUBLISHED_DIGEST." >&2
+            exit 1
           fi
 
       - name: Write checksums and Compose files
