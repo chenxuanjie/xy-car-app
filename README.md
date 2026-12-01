@@ -54,7 +54,7 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 在 DSM 的 `https://cznas.pp.ua:8090` 到 `http://127.0.0.1:8089` 反代规则中启用 WebSocket 自定义标头。Web 容器将同源的 `GET /api/v1/vehicles`、`/api/v1/agent/ws` 和 `/api/v1/client/ws?vehicle_id=...` 去掉 `/api` 前缀后转到 `APP_SERVICE_UPSTREAM`，与账号及任务接口使用同一个后端。后端使用单实例、单 worker，在线表随重启清空，车辆重新报到后恢复。两辆车报到后，从浏览器分别连接并核对车辆 ID 和 RTT。断开网络后，从最后一次心跳起 15 秒内服务端标记离线，页面在下一次成功轮询时更新。
 
-使用公网图传待机时，将 [图传 Compose](packaging/docker/docker-compose.video.yml) 和 [观看会话代理配置](packaging/docker/video-reader-status.conf) 放在同一目录应用。Web 网关通过 `/media/readers/<画质路径>` 查询该流的观看会话，车端将列表与可见性上报比对后决定帧率。
+使用公网图传待机时，将 [图传 Compose](packaging/docker/docker-compose.video.yml) 和 [观看会话代理配置](packaging/docker/video-reader-status.conf) 放在同一目录应用。Web 网关通过 `/media/readers/vehicle-<车辆 ID>-<画质路径>` 查询该车、该画质的观看会话，车端将列表与可见性上报比对后决定帧率。
 
 公网视频使用同一 Compose 项目里的 `video-relay` 服务：
 
@@ -62,6 +62,8 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 docker compose -f docker-compose.ghcr.yml -f docker-compose.video.yml up -d
 ```
 
-在部署目录的私有 `.env` 设置 `XY_CAR_SRT_PASSPHRASE`，使用与板端相同的 10–79 位 URL 安全随机口令，板端 SRT 连接使用 `pbkeylen=16`。公网域名默认 `cznas.pp.ua`。路由器和群晖须把 `8890/UDP`（SRT 入站）及 `8189/UDP`、`8189/TCP`（WebRTC 媒体）送到群晖。Flutter 的 WHEP 信令走现有 `https://cznas.pp.ua:8090/media/`，由 Web 容器转到同网络的 `video-relay:8889`。中继一次接收一辆车的一档画质。WHEP 观看入口在推流活跃期间可公开访问，请按你的部署访问范围决定是否对外开放。
+在部署目录的私有 `.env` 设置 `XY_CAR_SRT_PASSPHRASE`，使用与板端相同的 10–79 位 URL 安全随机口令，板端 SRT 连接使用 `pbkeylen=16`。公网域名默认 `cznas.pp.ua`。路由器和群晖须把 `8890/UDP`（SRT 入站）及 `8189/UDP`、`8189/TCP`（WebRTC 媒体）送到群晖。Web 容器将 `/media/vehicle-<车辆 ID>-<画质路径>/whep` 转发到同网络的 `video-relay:8889`。各车独立发布，可同时使用同一档画质。同一辆车一次发布一档画质。
+
+升级公网图传时，一起更新地面站、车端网关、Web 镜像和观看会话代理配置，并重新创建观看会话代理容器。WHEP 观看入口在推流活跃期间可公开访问，请按你的部署访问范围决定是否对外开放。
 
 常规 `v<版本>-rc.<序号>+<构建号>` 或正式版 `v<版本>+<构建号>` 标签发布版本镜像。需要更新 NAS 渠道时，推送同格式加 `web-nas-` 前缀的附注标签，或手动运行工作流并选择 `publish-nas`。渠道发布先验证 Web 镜像，再更新并核对 `:nas`。GitHub Actions 附件中的固定摘要 Compose 可用于回退到对应版。

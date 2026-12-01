@@ -662,6 +662,34 @@ void main() {
     await tester.pump();
   });
 
+  for (final stream in [
+    'vehicle-other-car-cam_720p_25',
+    'vehicle-car-cam_480p_25',
+    'cam_720p_25',
+  ]) {
+    testWidgets('rejects remote video for $stream before opening a player', (
+      tester,
+    ) async {
+      final transport = _ProbeTransport(
+        autoReply: true,
+        whepUrl: 'https://example.test/media/$stream/whep',
+      );
+      await start(
+        tester,
+        const Size(390, 844),
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      await tap(tester, find.text('视频'));
+
+      expect(find.text('公网图传地址与所选车辆或画质不匹配'), findsOneWidget);
+      expect(transport.videoStarts, 1);
+      expect(transport.videoStops, 1);
+    });
+  }
+
   testWidgets('hidden video renews the same lease beyond 20 seconds', (
     tester,
   ) async {
@@ -674,7 +702,10 @@ void main() {
       return rendererReady.future;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final transport = _ProbeTransport(autoReply: true, replyToVideo: true);
+    final transport = _ProbeTransport(
+      autoReply: true,
+      whepUrl: 'https://example.test/media/vehicle-car-cam_720p_25/whep',
+    );
     await start(
       tester,
       const Size(390, 844),
@@ -1453,15 +1484,11 @@ Future<void> disconnectVehicle(WidgetTester tester) async {
 }
 
 class _ProbeTransport implements Transport {
-  _ProbeTransport({
-    this.openError,
-    this.autoReply = false,
-    this.replyToVideo = false,
-  });
+  _ProbeTransport({this.openError, this.autoReply = false, this.whepUrl});
 
   final Object? openError;
   final bool autoReply;
-  final bool replyToVideo;
+  final String? whepUrl;
   final _frames = StreamController<String>(sync: true);
   Uri? endpoint;
   int openCount = 0;
@@ -1492,14 +1519,14 @@ class _ProbeTransport implements Transport {
     if (probe['type'] == 'video.start') {
       videoStarts++;
       videoLeaseRequests.add(probe['payload'] as Map<String, dynamic>);
-      if (replyToVideo) {
+      if (whepUrl case final url?) {
         _frames.add(
           jsonEncode({
             'v': 1,
             'type': 'video.status',
             'id': probe['id'],
             'ok': true,
-            'payload': {'whep_url': 'https://example.test/media/video/whep'},
+            'payload': {'whep_url': url},
           }),
         );
       }
