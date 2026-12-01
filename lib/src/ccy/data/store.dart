@@ -29,10 +29,11 @@ class AlertVm {
 }
 
 class LogVm {
-  LogVm(this.dir, this.text, {this.bad = false});
+  LogVm(this.dir, this.text, {this.bad = false, this.vehicleId});
   final String dir;
   final String text;
   final bool bad;
+  final String? vehicleId;
   final DateTime at = DateTime.now();
 }
 
@@ -152,7 +153,7 @@ class Store extends ChangeNotifier {
   }
 
   void log(String dir, String text, {bool bad = false}) {
-    logs.insert(0, LogVm(dir, text, bad: bad));
+    logs.insert(0, LogVm(dir, text, bad: bad, vehicleId: _vehicleId));
     if (logs.length > 200) logs.removeRange(200, logs.length);
   }
 
@@ -188,6 +189,7 @@ class Store extends ChangeNotifier {
   }) async {
     if (_disposed || selection.routes.isEmpty) return;
     _vehicleSelectionRevision++;
+    if (selection.vehicleId != _vehicleId) _clearVehicleDiagnostics();
     _routes = selection.routes;
     _vehicleId = selection.vehicleId;
     _refreshLan = selection.refreshLan;
@@ -208,9 +210,6 @@ class Store extends ChangeNotifier {
     _t = t;
     link = Link.connecting;
     linkError = null;
-    dataStale = true;
-    lastTelemetryAt = null;
-    _lastSeq.clear();
     final timeout = _routes.length > 1 && candidate.route == VehicleRoute.lan
         ? _lanSelectionTimeout
         : _connectionTimeout;
@@ -269,7 +268,7 @@ class Store extends ChangeNotifier {
     _retry?.cancel();
     _closeTransport();
     link = Link.disconnected;
-    dataStale = true;
+    _clearVehicleDiagnostics();
     log('SYS', 'disconnected by user');
     notifyListeners();
   }
@@ -286,10 +285,6 @@ class Store extends ChangeNotifier {
     }
     if (link != Link.disconnected) log('SYS', 'link closed', bad: true);
     link = Link.disconnected;
-    dataStale = true;
-    for (final p in List.of(pending)) {
-      p.error ??= 'LINK_LOST';
-    }
     final revision = _vehicleSelectionRevision;
     notifyListeners();
     if (!_disposed &&
@@ -313,10 +308,38 @@ class Store extends ChangeNotifier {
     _activeProbe = null;
     _rttMs = null;
     _deviceTemperature = null;
+    dataStale = true;
+    motion = MotionState.empty;
+    linkState = LinkState.empty;
+    modules.clear();
+    alerts.clear();
+    selectedId = null;
+    liveTx = null;
+    liveTxAt = null;
+    lastRxAt = null;
+    lastTelemetryAt = null;
+    lastMotionAt = null;
+    lastModulesAt = null;
+    _lastSeq.clear();
+    _finishPendingCommands();
     for (final request in _requests.values) {
       request.completeError(const GatewayRequestException('not_connected'));
     }
     _requests.clear();
+  }
+
+  void _clearVehicleDiagnostics() {
+    _finishPendingCommands();
+    pending.clear();
+    rxCount = 0;
+    txCount = 0;
+    seqGaps = 0;
+  }
+
+  void _finishPendingCommands() {
+    for (final command in pending) {
+      command.error ??= 'LINK_LOST';
+    }
   }
 
   Future<Map<String, dynamic>> requestWifi(
@@ -568,11 +591,20 @@ class Store extends ChangeNotifier {
       return;
     }
     if (!isDemo && link != Link.connected) return;
+    if (!isDemo && e.vehicleId != null && e.vehicleId != connectedVehicleId) {
+      log('ERR', 'frame vehicle mismatch', bad: true);
+      return;
+    }
     if (e.type == 'device.status') {
       if (e.version == _protocolVersion &&
           connectedVehicleId != null &&
           e.vehicleId == connectedVehicleId) {
-        _updateDeviceTemperature(e.payload['temperature_c']);
+        final value = e.payload['temperature_c'];
+        if (value == null || value is num && value.isFinite) {
+          _updateDeviceTemperature(value as num?);
+        } else {
+          _logBadPayload(e);
+        }
       }
       return;
     }
@@ -590,6 +622,18 @@ class Store extends ChangeNotifier {
       }
       return;
     }
+    try {
+      _applyPayload(e);
+    } on TypeError {
+      _logBadPayload(e);
+      return;
+    } on FormatException {
+      _logBadPayload(e);
+      return;
+    } on UnsupportedError {
+      _logBadPayload(e);
+      return;
+    }
     final topic = e.topic;
     if (topic != null && topic.isNotEmpty && e.seq > 0) {
       final prev = _lastSeq[topic];
@@ -598,18 +642,30 @@ class Store extends ChangeNotifier {
     }
 
     if (e.type == 'telemetry') {
-      lastTelemetryAt = DateTime.now();
+      final now = DateTime.now();
+      lastTelemetryAt = now;
       // 首帧立刻解除陈旧，不必等 250ms 的定时器
       if (dataStale) dataStale = false;
-      if (topic == 'motion/state') lastMotionAt = DateTime.now();
-      if (topic == 'modules') lastModulesAt = DateTime.now();
+      if (topic == 'motion/state') lastMotionAt = now;
+      if (topic == 'modules') lastModulesAt = now;
     }
+    notifyListeners();
+  }
 
+  void _logBadPayload(Envelope e) =>
+      log('ERR', 'bad payload: ${e.topic ?? e.type}', bad: true);
+
+  void _applyPayload(Envelope e) {
     switch (e.type) {
       case 'telemetry':
-        if (topic == 'modules') _applyModules(e.payload);
-        if (topic == 'motion/state') motion = MotionState.fromJson(e.payload);
-        if (topic == 'system/link') linkState = LinkState.fromJson(e.payload);
+        switch (e.topic) {
+          case 'modules':
+            _applyModules(e.payload);
+          case 'motion/state':
+            motion = MotionState.fromJson(e.payload);
+          case 'system/link':
+            linkState = LinkState.fromJson(e.payload);
+        }
         break;
       case 'event':
         final a = AlertVm(
@@ -648,15 +704,12 @@ class Store extends ChangeNotifier {
         }
         break;
     }
-    notifyListeners();
   }
 
-  void _updateDeviceTemperature(Object? value) {
+  void _updateDeviceTemperature(num? value) {
     _deviceTemperatureDeadline?.cancel();
     final previous = _deviceTemperature;
-    _deviceTemperature = value is num && value.isFinite
-        ? value.toDouble()
-        : null;
+    _deviceTemperature = value?.toDouble();
     if (_deviceTemperature != null) {
       _deviceTemperatureDeadline = Timer(_deviceTemperatureTimeout, () {
         _deviceTemperature = null;
@@ -667,17 +720,15 @@ class Store extends ChangeNotifier {
   }
 
   void _applyModules(Map<String, dynamic> p) {
-    final list = p['modules'];
-    if (list is! List) return;
-    final next = <ModuleVm>[];
-    for (final raw in list) {
-      if (raw is Map) next.add(ModuleVm.fromJson(raw.cast<String, dynamic>()));
-    }
+    final next = [
+      for (final raw in p['modules'] as List)
+        ModuleVm.fromJson(raw as Map<String, dynamic>),
+    ];
     modules
       ..clear()
       ..addAll(next);
-    if (selectedId == null && modules.isNotEmpty) {
-      selectedId = modules.first.identity;
+    if (selected == null) {
+      selectedId = modules.firstOrNull?.identity;
     }
   }
 

@@ -26,7 +26,7 @@ class RuntimeVm {
   final String? conflictReason;
 
   static RuntimeVm fromJson(Map<String, dynamic> j) {
-    final conflict = j['conflict'];
+    final conflict = j['conflict'] as Map<String, dynamic>?;
     return RuntimeVm(
       bindState: j['bind_state'] as String? ?? 'UNSEEN',
       transport: j['transport'] as String? ?? 'USB',
@@ -34,11 +34,11 @@ class RuntimeVm {
       health: j['health'] as String? ?? 'ok',
       leaseTtlMs: (j['lease_ttl_ms'] as num?)?.toInt(),
       faultCode: (j['fault_code'] as num?)?.toInt(),
-      manualChannel: j['manual_channel'] == true,
-      calibrating: j['calibrating'] == true,
-      iapActive: j['iap_active'] == true,
+      manualChannel: j['manual_channel'] as bool? ?? false,
+      calibrating: j['calibrating'] as bool? ?? false,
+      iapActive: j['iap_active'] as bool? ?? false,
       lastSeenMs: (j['last_seen_ms'] as num?)?.toInt(),
-      conflictReason: conflict is Map ? conflict['reason'] as String? : null,
+      conflictReason: conflict?['reason'] as String?,
     );
   }
 }
@@ -77,7 +77,7 @@ class ModuleVm {
   bool get hasActuator => features.contains('move');
 
   static ModuleVm fromJson(Map<String, dynamic> j) {
-    final rt = (j['runtime'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final rt = j['runtime'] as Map<String, dynamic>? ?? const {};
     return ModuleVm(
       identity: j['module_identity'] as String? ?? '?',
       type: j['module_type'] as String? ?? 'custom',
@@ -90,7 +90,7 @@ class ModuleVm {
       powerProfile: j['power_profile'] as String? ?? 'need_5v',
       kinematicTag: j['kinematic_tag'] as String? ?? 'none',
       capabilityFlags: (j['capability_flags'] as num?)?.toInt() ?? 0,
-      features: (j['features'] as List?)?.cast<String>() ?? const [],
+      features: (j['features'] as List?)?.cast<String>().toList() ?? const [],
       runtime: RuntimeVm.fromJson(rt),
     );
   }

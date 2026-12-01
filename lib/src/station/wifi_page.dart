@@ -56,6 +56,7 @@ class _WifiPageState extends State<WifiPage> {
   String? _statusError;
   Object? _statusRequest;
   late Link _linkState;
+  late int _selectionRevision;
   String _mode = 'sta_ap';
   bool _busy = false;
   bool _remember = false;
@@ -69,6 +70,7 @@ class _WifiPageState extends State<WifiPage> {
     super.initState();
     _account = widget.identity.isVerified ? widget.identity.user?.id : null;
     _linkState = widget.link.link;
+    _selectionRevision = widget.link.vehicleSelectionRevision;
     widget.identity.addListener(_accountChanged);
     widget.link.addListener(_linkChanged);
     _poller = Timer.periodic(_pollInterval, (_) => unawaited(_refresh()));
@@ -91,12 +93,25 @@ class _WifiPageState extends State<WifiPage> {
 
   void _linkChanged() {
     final next = widget.link.link;
-    if (next == _linkState) return;
+    final revision = widget.link.vehicleSelectionRevision;
+    final selectionChanged = revision != _selectionRevision;
+    if (next == _linkState && !selectionChanged) return;
     setState(() {
       _linkState = next;
+      _selectionRevision = revision;
       _status = null;
       _statusError = null;
       _statusRequest = null;
+      if (selectionChanged) {
+        _vehicle = null;
+        _generation++;
+        _pendingOperation = null;
+        _busy = false;
+        _message = null;
+        _error = null;
+        _loadProfile();
+        _loadIpv4(null);
+      }
     });
     if (next == Link.connected) unawaited(_refresh());
   }
@@ -106,6 +121,41 @@ class _WifiPageState extends State<WifiPage> {
 
   Map<String, dynamic> get _operation =>
       _status?['operation'] as Map<String, dynamic>? ?? const {};
+
+  static bool _optionalStrings(
+    Map<String, dynamic> fields,
+    List<String> keys,
+  ) => keys.every((key) => fields[key] is String?);
+
+  static bool _validIpv4(Object? value) =>
+      value is Map<String, dynamic> &&
+      value['dhcp'] is bool? &&
+      value['dhcp_timeout'] is int? &&
+      _optionalStrings(value, const ['ip', 'netmask', 'gateway']);
+
+  static bool _validNetwork(Object? value) =>
+      value == null ||
+      value is Map<String, dynamic> &&
+          value['connected'] is bool? &&
+          value['acquiring_ip'] is bool? &&
+          _optionalStrings(value, const [
+            'ssid',
+            'profile_ssid',
+            'ip',
+            'ipv4_error',
+          ]) &&
+          (value['ipv4'] == null || _validIpv4(value['ipv4']));
+
+  static bool _validStatus(Map<String, dynamic> status) {
+    final mode = status['mode'];
+    final operation = status['operation'];
+    return (mode == null || const {'sta_ap', 'sta', 'ap'}.contains(mode)) &&
+        _validNetwork(status['sta']) &&
+        _validNetwork(status['ap']) &&
+        (operation == null ||
+            operation is Map<String, dynamic> &&
+                _optionalStrings(operation, const ['id', 'phase', 'error']));
+  }
 
   void _loadProfile() {
     _staPassword.clear();
@@ -140,7 +190,9 @@ class _WifiPageState extends State<WifiPage> {
       final status = await widget.link.requestWifi('get');
       if (!mounted || _statusRequest != request) return;
       final vehicle = status['vehicle_id'];
-      if (vehicle is! String) {
+      if (vehicle is! String ||
+          vehicle != widget.link.connectedVehicleId ||
+          !_validStatus(status)) {
         throw const GatewayRequestException('invalid_response');
       }
       setState(() {
@@ -235,8 +287,12 @@ class _WifiPageState extends State<WifiPage> {
           widget.serviceScope,
           account,
           vehicle,
+          expectedProfile: profile,
         );
-        if (mounted && generation == _generation) {
+        if (mounted &&
+            generation == _generation &&
+            profile.sta == _sta.text &&
+            profile.ap == _ap.text) {
           setState(() {
             _staPassword.text = passwords.sta;
             _apPassword.text = passwords.ap;
@@ -264,7 +320,7 @@ class _WifiPageState extends State<WifiPage> {
       _run((generation) async {
         final reply = await widget.link.requestWifi('save_sta_ipv4', payload);
         final ipv4 = reply['ipv4'];
-        if (ipv4 is! Map<String, dynamic>) {
+        if (ipv4 is! Map<String, dynamic> || !_validIpv4(ipv4)) {
           throw const GatewayRequestException('invalid_response');
         }
         if (mounted && generation == _generation) {

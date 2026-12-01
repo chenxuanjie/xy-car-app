@@ -16,12 +16,12 @@ class MotionState {
 
   factory MotionState.fromJson(Map<String, dynamic> j) {
     return MotionState(
-      v: (j['v'] as num?)?.toDouble() ?? 0,
-      w: (j['w'] as num?)?.toDouble() ?? 0,
+      v: _finiteDouble(j['v']),
+      w: _finiteDouble(j['w']),
       rpm:
           (j['rpm'] as List?)?.map((e) => (e as num).toInt()).toList() ??
           const [],
-      estop: j['estop'] == true,
+      estop: j['estop'] as bool? ?? false,
     );
   }
 }
@@ -45,9 +45,15 @@ class LinkState {
   factory LinkState.fromJson(Map<String, dynamic> j) {
     return LinkState(
       rttMs: (j['rtt_ms'] as num?)?.toInt() ?? 0,
-      loss: (j['loss'] as num?)?.toDouble() ?? 0,
+      loss: _finiteDouble(j['loss']),
       uptimeS: (j['uptime_s'] as num?)?.toInt() ?? 0,
       clients: (j['clients'] as num?)?.toInt() ?? 0,
     );
   }
+}
+
+double _finiteDouble(Object? value) {
+  final number = (value as num?)?.toDouble() ?? 0;
+  if (!number.isFinite) throw const FormatException('non-finite telemetry');
+  return number;
 }

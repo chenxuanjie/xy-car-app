@@ -324,6 +324,94 @@ void main() {
     },
   );
 
+  testWidgets('rejects malformed telemetry and clears live data on car switch', (
+    tester,
+  ) async {
+    final first = _ProbeTransport();
+    final second = _ProbeTransport();
+    final transports = [first, second];
+    final store = Store(newTransport: () => transports.removeAt(0));
+    final directory = VehicleDirectory(
+      Uri.parse('https://gateway.example.test'),
+    );
+    try {
+      await store.connectVehicle(
+        directory.select(DiscoveredVehicle.fromJson(_listedVehicle(id: 'a'))),
+      );
+      first.reply(vehicleId: 'a');
+      await tester.pump();
+
+      first.reportFrame('{"type":"telemetry","seq":1e999}');
+      first.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","payload":{"v":1e999}}',
+      );
+      expect(store.dataStale, isTrue);
+      expect(store.lastTelemetryAt, isNull);
+
+      first.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","seq":1,"payload":{"v":0.8}}',
+      );
+      first.reportFrame(
+        '{"type":"telemetry","topic":"modules","seq":1,"payload":{"modules":'
+        '[{"module_identity":"old-module","features":["move"]}]}}',
+      );
+      first.reportFrame(
+        '{"type":"event","payload":{"severity":"warn","code":"old-alert"}}',
+      );
+      expect(store.motion.v, 0.8);
+      expect(store.modules.single.features, ['move']);
+      expect(store.alerts.single.code, 'old-alert');
+      final lastMotion = store.lastMotionAt;
+      final lastModules = store.lastModulesAt;
+      final lastTelemetry = store.lastTelemetryAt;
+
+      first.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","seq":2,"payload":{"v":"fast"}}',
+      );
+      first.reportFrame(
+        '{"type":"telemetry","topic":"modules","seq":2,"payload":{"modules":'
+        '[{"features":[42]}]}}',
+      );
+      first.reportFrame('{"type":"event","payload":{"message":42}}');
+      expect(store.lastMotionAt, same(lastMotion));
+      expect(store.lastModulesAt, same(lastModules));
+      expect(store.lastTelemetryAt, same(lastTelemetry));
+      expect(store.motion.v, 0.8);
+      expect(store.modules.single.identity, 'old-module');
+      expect(store.alerts.single.code, 'old-alert');
+
+      await store.connectVehicle(
+        directory.select(DiscoveredVehicle.fromJson(_listedVehicle(id: 'b'))),
+      );
+      expect(store.dataStale, isTrue);
+      expect(store.lastMotionAt, isNull);
+      expect(store.lastModulesAt, isNull);
+      expect(store.lastTelemetryAt, isNull);
+      expect(store.selectedId, isNull);
+      expect(store.motion.v, 0);
+      expect(store.modules, isEmpty);
+      expect(store.alerts, isEmpty);
+      expect(store.logs.singleWhere((log) => log.dir == 'EVT').vehicleId, 'a');
+
+      second.reply(vehicleId: 'b');
+      await tester.pump();
+      second.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","vehicle_id":"a",'
+        '"payload":{"v":0.8}}',
+      );
+      expect(store.motion.v, 0);
+      second.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","vehicle_id":"b",'
+        '"payload":{"v":0.3}}',
+      );
+      expect(store.motion.v, 0.3);
+      expect(store.dataStale, isFalse);
+      expect(tester.takeException(), isNull);
+    } finally {
+      store.dispose();
+    }
+  });
+
   testWidgets('switching cars cancels the previous LAN deadline', (
     tester,
   ) async {
@@ -1124,7 +1212,7 @@ void main() {
   testWidgets('Wi-Fi shows the vehicle snapshot for each connection', (
     tester,
   ) async {
-    final first = _ProbeTransport();
+    final first = _ProbeTransport(autoReply: true);
     final second = _ProbeTransport();
     var transport = first;
     await start(
@@ -1141,7 +1229,6 @@ void main() {
 
     await tap(tester, find.text('查找车辆'));
     await tap(tester, find.text('car'));
-    first.reply();
     await tester.pump();
     expect(first.wifiRequests, 1);
     expect(find.text('正在读取 Wi-Fi 状态'), findsOneWidget);
@@ -1152,11 +1239,37 @@ void main() {
 
     await tester.pump(const Duration(seconds: 1));
     expect(first.wifiRequests, 2);
+    for (final invalid in <Map<String, Object?>>[
+      {'vehicle_id': 'car', 'sta': 'offline'},
+      {'vehicle_id': 'other-car'},
+      {
+        'vehicle_id': 'car',
+        'sta': {
+          'ipv4': {'ip': 42},
+        },
+      },
+      {
+        'vehicle_id': 'car',
+        'operation': {'phase': 42},
+      },
+    ]) {
+      first.replyWifi(status: invalid);
+      await tester.pumpAndSettle();
+      expect(find.text('车端状态报文无效'), findsOneWidget);
+      expect(find.textContaining('车辆配置模式'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 1));
+    }
     first.replyWifi(
       status: {
         'vehicle_id': 'car',
         'mode': 'sta_ap',
-        'sta': {'connected': true, 'ssid': 'router', 'ip': '192.168.1.20'},
+        'sta': {
+          'connected': true,
+          'ssid': 'router',
+          'ip': '192.168.1.20',
+          'ipv4': {'dhcp': true, 'dhcp_timeout': 30},
+        },
         'ap': {'connected': false},
       },
     );
@@ -1165,6 +1278,7 @@ void main() {
     expect(find.text('STA · 已连接 · router · 192.168.1.20'), findsOneWidget);
     expect(find.text('AP · 未开启'), findsOneWidget);
     expect(find.textContaining('App 当前连接 · 局域网'), findsOneWidget);
+    expect(find.text('网络配置'), findsOneWidget);
 
     transport = second;
     first.drop();
@@ -1173,6 +1287,7 @@ void main() {
     expect(find.textContaining('车辆配置模式'), findsNothing);
     await tap(tester, find.text('查找车辆'));
     await tap(tester, find.text('car'));
+    expect(find.text('网络配置'), findsNothing);
     second.reply();
     await tester.pump();
     expect(second.wifiRequests, 1);
@@ -1884,6 +1999,8 @@ class _ProbeTransport implements Transport {
       }),
     );
   }
+
+  void reportFrame(String frame) => _frames.add(frame);
 
   void replyWifi({
     Map<String, Object?>? status,

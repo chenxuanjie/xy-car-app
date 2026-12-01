@@ -291,7 +291,7 @@ class _GenBarState extends State<GenBar> {
               ),
               Expanded(
                 child: Text(
-                  l.text,
+                  l.vehicleId == null ? l.text : '[${l.vehicleId}] ${l.text}',
                   overflow: TextOverflow.ellipsis,
                   style: mono(9.5, l.bad ? T.danger : T.text2, ls: 0.2),
                 ),

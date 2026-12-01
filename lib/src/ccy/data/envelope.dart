@@ -50,6 +50,8 @@ class Envelope {
       return null;
     } on TypeError {
       return null;
+    } on UnsupportedError {
+      return null;
     }
   }
 }
