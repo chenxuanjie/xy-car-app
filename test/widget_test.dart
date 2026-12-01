@@ -690,6 +690,62 @@ void main() {
     });
   }
 
+  testWidgets('closing video releases a late native texture exactly once', (
+    tester,
+  ) async {
+    const channel = MethodChannel('FlutterWebRTC.Method');
+    const textureId = 19;
+    const textureEvents = MethodChannel('FlutterWebRTC/Texture19');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final rendererReady = Completer<Map<String, Object>>();
+    final disposedTextures = <int>[];
+    var createCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'initialize':
+          return null;
+        case 'createVideoRenderer':
+          createCalls++;
+          return rendererReady.future;
+        case 'videoRendererDispose':
+          disposedTextures.add(call.arguments['textureId'] as int);
+          return null;
+        default:
+          throw MissingPluginException(call.method);
+      }
+    });
+    messenger.setMockMethodCallHandler(textureEvents, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(textureEvents, null);
+    });
+
+    final transport = _ProbeTransport(
+      autoReply: true,
+      whepUrl: 'https://example.test/media/vehicle-car-cam_720p_25/whep',
+    );
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle(lanIp: null)],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await tap(tester, find.text('视频'));
+    expect(createCalls, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(transport.videoStops, 1);
+    expect(disposedTextures, isEmpty);
+
+    rendererReady.complete({'textureId': textureId});
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(disposedTextures, [textureId]);
+  }, skip: kIsWeb);
+
   testWidgets('hidden video renews the same lease beyond 20 seconds', (
     tester,
   ) async {

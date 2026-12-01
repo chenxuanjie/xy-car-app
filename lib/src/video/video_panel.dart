@@ -786,13 +786,22 @@ class _WhepVideoState extends State<_WhepVideo> {
   }
 
   Future<void> _release(_WhepSession session) async {
-    await session.opening;
     try {
+      // Opening can still return a native texture after the session is closed.
       try {
-        await session.peer?.dispose();
+        await session.opening;
       } finally {
-        if (session.initialized) await session.renderer.dispose();
+        await session.peer?.dispose();
       }
+    } catch (error) {
+      debugPrint('Close WHEP peer connection: $error');
+    }
+    try {
+      await session.renderer.dispose();
+    } catch (error) {
+      debugPrint('Dispose WHEP renderer: $error');
+    }
+    try {
       if (session.resource case final resource?) {
         await session.httpClient.delete(resource).timeout(_deleteTimeout);
       }
