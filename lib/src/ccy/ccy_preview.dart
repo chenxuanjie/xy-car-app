@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../station/station_fonts.dart';
 import 'app_shell.dart';
 import 'data/demo_transport.dart';
 import 'data/store.dart';
@@ -66,7 +67,8 @@ class _CcyPreviewState extends State<CcyPreview> {
     data: ThemeData(
       brightness: Brightness.dark,
       scaffoldBackgroundColor: T.desk,
-      fontFamily: 'Segoe UI',
+      fontFamily: 'Inter',
+      fontFamilyFallback: const [stationCjkFont, ...stationCjkFallback],
     ),
     child: Scaffold(
       body: AppShell(

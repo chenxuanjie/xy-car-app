@@ -14,7 +14,7 @@ APP_PATH = "/v1/apps/xy_car_app"
 COOKIE = "__Host-app-session-xy_car_app"
 AUTH = re.compile(rf"/api{APP_PATH}/auth/browser/(bootstrap|login|restore|logout)")
 CONFIG_PATHS = {f"/api{APP_PATH}/client-config", "/api/v1/client-config"}
-STATION_WRITES = {f"/api{APP_PATH}/station/{path}" for path in ("device", "mission")}
+STATION_WRITES = {f"/api{APP_PATH}/station/mission"}
 STATION_READS = STATION_WRITES | {f"/api{APP_PATH}/station/missions"}
 
 

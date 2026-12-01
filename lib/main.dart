@@ -16,6 +16,7 @@ import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
 import 'src/station/station_data.dart';
+import 'src/station/station_fonts.dart';
 import 'src/station/station_vehicles.dart';
 import 'src/station/vehicle_discovery.dart';
 import 'src/station/vehicle_notification_settings.dart';
@@ -35,7 +36,11 @@ part 'src/station/station_icon.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(XYCarApp(modules: await StationModules.start()));
+  final fontFallback = loadStationWebFontFallback();
+  unawaited(loadStationWebFont());
+  final modules = await StationModules.start();
+  await fontFallback;
+  runApp(XYCarApp(modules: modules));
 }
 
 const _background = Color(0xff020617);
@@ -49,6 +54,21 @@ const _cyan = Color(0xff22d3ee);
 const _teal = Color(0xff0891b2);
 const _cyanText = Color(0xffa5f3fc);
 const _yellow = Color(0xffeab308);
+
+ThemeData _stationAppTheme() {
+  final theme = createAppTheme(
+    seedColor: _cyan,
+    brightness: Brightness.dark,
+    fontFamily: kIsWeb ? stationCjkFont : null,
+  );
+  if (!kIsWeb) return theme;
+  return theme.copyWith(
+    textTheme: theme.textTheme.apply(fontFamilyFallback: stationCjkFallback),
+    primaryTextTheme: theme.primaryTextTheme.apply(
+      fontFamilyFallback: stationCjkFallback,
+    ),
+  );
+}
 
 class XYCarApp extends StatefulWidget {
   const XYCarApp({
@@ -88,7 +108,7 @@ class _XYCarAppState extends State<XYCarApp> {
           ...modules.updates.localizationsDelegates,
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
-        theme: createAppTheme(seedColor: _cyan, brightness: Brightness.dark),
+        theme: _stationAppTheme(),
         navigatorObservers: [_videoRoutes],
         home: Builder(
           builder: (routeContext) => Theme(
@@ -101,12 +121,10 @@ class _XYCarAppState extends State<XYCarApp> {
               ),
               scaffoldBackgroundColor: _background,
               dividerColor: _line,
-              fontFamily: 'monospace',
-              fontFamilyFallback: const [
-                'Noto Sans SC',
-                'Microsoft YaHei',
-                'sans-serif',
-              ],
+              fontFamily: kIsWeb ? 'JetBrainsMono' : 'monospace',
+              fontFamilyFallback: kIsWeb
+                  ? const [stationCjkFont, ...stationCjkFallback]
+                  : const ['Noto Sans SC', 'Microsoft YaHei', 'sans-serif'],
             ),
             child: _Station(
               modules: modules,
@@ -210,6 +228,7 @@ class _StationState extends State<_Station> {
   final _videoZoom = VideoZoom();
   final _videoKey = GlobalKey();
   int _videoSelectionRevision = 0;
+  CameraCaptureMode? _captureMode;
   late final _vehicles = StationVehicles(
     directory: _modules.vehicleDirectory,
     link: _vehicleLink,
@@ -293,6 +312,8 @@ class _StationState extends State<_Station> {
 
   void _observeVideoSelection() {
     final revision = _vehicleLink.vehicleSelectionRevision;
+    final mode = _vehicleLink.captureMode;
+    if (_captureMode != mode) setState(() => _captureMode = mode);
     if (_videoSelectionRevision == revision) return;
     _videoSelectionRevision = revision;
     _videoZoom.reset();
@@ -460,8 +481,13 @@ class _StationState extends State<_Station> {
                 title: (context) => localized(context, '视频', 'Video'),
                 icon: Icons.videocam_outlined,
                 entries: [
-                  _modules.settings.preferenceEntry(videoResolutionPreference),
-                  _modules.settings.preferenceEntry(videoFrameRatePreference),
+                  SettingsEntry(
+                    id: 'station.cameraSettings',
+                    builder: (context) => CameraVideoSettings(
+                      store: _vehicleLink,
+                      preferences: _modules.settings.preferences,
+                    ),
+                  ),
                   if (kIsWeb)
                     SettingsEntry(
                       id: videoLatencyPreference,
@@ -699,7 +725,9 @@ class _StationState extends State<_Station> {
     key: _videoKey,
     store: _vehicleLink,
     routes: widget.videoRoutes,
-    profile: widget.videoProfile,
+    profile: (_captureMode ?? CameraCaptureMode.fullHd).output(
+      widget.videoProfile,
+    ),
     showLatency: widget.showVideoLatency,
     zoom: _videoZoom,
     fit: widget.videoFit,

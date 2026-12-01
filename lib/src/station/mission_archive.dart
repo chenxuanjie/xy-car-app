@@ -5,11 +5,8 @@ String _stationDataError(Object error, _Translate tr) {
     if (error.status == 401) {
       return tr('请先在设置中登录账号', 'Sign in from Settings to use account storage.');
     }
-    if (error.code == 'invalid_device' || error.status == 422) {
-      return tr(
-        '请检查名称、地址、端口或航点',
-        'Check the name, address, port or waypoints.',
-      );
+    if (error.status == 422) {
+      return tr('请检查任务名称和航点', 'Check the mission name and waypoints.');
     }
     if (error.code == 'invalid_mission_name') {
       return tr(

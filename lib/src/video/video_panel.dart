@@ -602,6 +602,9 @@ class _WhepVideoState extends State<_WhepVideo> {
           if (resource.origin != endpoint.origin) {
             throw StateError('Invalid WHEP session origin');
           }
+          if (_remote && !resource.path.startsWith('${endpoint.path}/')) {
+            throw const GatewayRequestException('video_route_mismatch');
+          }
           session.resource = resource;
           if (_isCurrent(session)) {
             await peer.setRemoteDescription(
@@ -643,17 +646,22 @@ class _WhepVideoState extends State<_WhepVideo> {
 
   Future<Uri> _endpoint(_WhepSession session) async {
     if (widget.lanEndpoint case final endpoint?) return endpoint;
+    final vehicleId = widget.store.connectedVehicleId;
+    if (vehicleId == null) {
+      throw const GatewayRequestException('not_connected');
+    }
     _lease ??= widget.store.newVideoLease();
     final status = await _requestLease();
-    if (_isCurrent(session)) {
-      _scheduleLeaseRenewal(_lifecycleRevision);
-    }
     final url = status['whep_url'];
     final endpoint = url is String ? Uri.tryParse(url) : null;
     if (endpoint == null ||
         endpoint.scheme != 'https' ||
-        endpoint.host.isEmpty) {
-      throw StateError('Invalid public WHEP endpoint');
+        endpoint.host.isEmpty ||
+        !endpoint.path.endsWith('/vehicle-$vehicleId-${widget.profile}/whep')) {
+      throw const GatewayRequestException('video_route_mismatch');
+    }
+    if (_isCurrent(session)) {
+      _scheduleLeaseRenewal(_lifecycleRevision);
     }
     return endpoint;
   }
@@ -778,13 +786,22 @@ class _WhepVideoState extends State<_WhepVideo> {
   }
 
   Future<void> _release(_WhepSession session) async {
-    await session.opening;
     try {
+      // Opening can still return a native texture after the session is closed.
       try {
-        await session.peer?.dispose();
+        await session.opening;
       } finally {
-        if (session.initialized) await session.renderer.dispose();
+        await session.peer?.dispose();
       }
+    } catch (error) {
+      debugPrint('Close WHEP peer connection: $error');
+    }
+    try {
+      await session.renderer.dispose();
+    } catch (error) {
+      debugPrint('Dispose WHEP renderer: $error');
+    }
+    try {
       if (session.resource case final resource?) {
         await session.httpClient.delete(resource).timeout(_deleteTimeout);
       }
@@ -820,6 +837,11 @@ class _WhepVideoState extends State<_WhepVideo> {
           context,
           '其他观看端正在使用不同画质',
           'Another viewer is using a different profile',
+        ),
+        'video_route_mismatch' => localized(
+          context,
+          '公网图传地址与所选车辆或画质不匹配',
+          'Remote video address does not match the selected vehicle or profile',
         ),
         _ => localized(context, '视频连接失败', 'Video connection failed'),
       };

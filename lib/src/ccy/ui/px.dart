@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show Rect;
 
 /// 画布缩放与设备像素比：由 AppShell 在 build 时写入，绘制时读取。
 /// 目的只有一件事：**让 1px 线永远落在整数个物理像素上**。
@@ -48,21 +47,6 @@ double canvasWidthFor(double w, double h, {double designH = 900}) {
   final s = canvasScaleFor(w, h, designH: designH);
   if (s <= 0) return kMinCanvasWidth;
   return (w / s).clamp(kMinCanvasWidth, kMaxCanvasWidth);
-}
-
-/// 图传在 play 模式下要铺满整个窗口，可以超出画布边界。
-/// 返回设计坐标系里的矩形（相对画布左上角，可能为负）。
-Rect videoBleedRect(
-  double w,
-  double h,
-  double canvasW, {
-  double designH = 900,
-}) {
-  final s = canvasScaleFor(w, h, designH: designH);
-  if (s <= 0) return Rect.fromLTWH(0, 0, canvasW, designH);
-  final vw = w / s;
-  final vh = h / s;
-  return Rect.fromLTWH(-(vw - canvasW) / 2, -(vh - designH) / 2, vw, vh);
 }
 
 /// 画布高度（设计单位）：高度不足时用 900，窗口更高就跟着长。
