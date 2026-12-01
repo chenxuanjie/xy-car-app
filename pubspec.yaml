@@ -50,6 +50,9 @@ flutter:
     - assets/fonts/LICENSE-Roboto.txt
     - path: assets/fonts/NotoSansSC-Regular.woff2
       platforms: [web]
+    # Subset of the same face covering the station and Foundation UI strings.
+    - path: assets/fonts/NotoSansSC-UI.woff2
+      platforms: [web]
     - path: assets/fonts/OFL-NotoSansSC.txt
       platforms: [web]
   fonts:

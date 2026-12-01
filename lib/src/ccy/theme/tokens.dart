@@ -81,7 +81,7 @@ TextStyle mono(
 }) {
   return TextStyle(
     fontFamily: 'JetBrainsMono',
-    fontFamilyFallback: const [stationCjkFont],
+    fontFamilyFallback: const [stationCjkFont, ...stationCjkFallback],
     fontSize: size,
     color: c,
     letterSpacing: ls,
@@ -99,7 +99,7 @@ TextStyle sans(
 }) {
   return TextStyle(
     fontFamily: 'SpaceGrotesk',
-    fontFamilyFallback: const ['Inter', stationCjkFont],
+    fontFamilyFallback: const ['Inter', stationCjkFont, ...stationCjkFallback],
     fontSize: size,
     color: c,
     letterSpacing: ls,

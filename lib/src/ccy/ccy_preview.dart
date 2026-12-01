@@ -68,7 +68,7 @@ class _CcyPreviewState extends State<CcyPreview> {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: T.desk,
       fontFamily: 'Inter',
-      fontFamilyFallback: const [stationCjkFont],
+      fontFamilyFallback: const [stationCjkFont, ...stationCjkFallback],
     ),
     child: Scaffold(
       body: AppShell(

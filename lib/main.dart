@@ -36,8 +36,11 @@ part 'src/station/station_icon.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await loadStationWebFonts();
-  runApp(XYCarApp(modules: await StationModules.start()));
+  final fontFallback = loadStationWebFontFallback();
+  unawaited(loadStationWebFont());
+  final modules = await StationModules.start();
+  await fontFallback;
+  runApp(XYCarApp(modules: modules));
 }
 
 const _background = Color(0xff020617);
@@ -51,6 +54,21 @@ const _cyan = Color(0xff22d3ee);
 const _teal = Color(0xff0891b2);
 const _cyanText = Color(0xffa5f3fc);
 const _yellow = Color(0xffeab308);
+
+ThemeData _stationAppTheme() {
+  final theme = createAppTheme(
+    seedColor: _cyan,
+    brightness: Brightness.dark,
+    fontFamily: kIsWeb ? stationCjkFont : null,
+  );
+  if (!kIsWeb) return theme;
+  return theme.copyWith(
+    textTheme: theme.textTheme.apply(fontFamilyFallback: stationCjkFallback),
+    primaryTextTheme: theme.primaryTextTheme.apply(
+      fontFamilyFallback: stationCjkFallback,
+    ),
+  );
+}
 
 class XYCarApp extends StatefulWidget {
   const XYCarApp({
@@ -90,11 +108,7 @@ class _XYCarAppState extends State<XYCarApp> {
           ...modules.updates.localizationsDelegates,
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
-        theme: createAppTheme(
-          seedColor: _cyan,
-          brightness: Brightness.dark,
-          fontFamily: kIsWeb ? stationCjkFont : null,
-        ),
+        theme: _stationAppTheme(),
         navigatorObservers: [_videoRoutes],
         home: Builder(
           builder: (routeContext) => Theme(
@@ -109,7 +123,7 @@ class _XYCarAppState extends State<XYCarApp> {
               dividerColor: _line,
               fontFamily: kIsWeb ? 'JetBrainsMono' : 'monospace',
               fontFamilyFallback: kIsWeb
-                  ? const [stationCjkFont]
+                  ? const [stationCjkFont, ...stationCjkFallback]
                   : const ['Noto Sans SC', 'Microsoft YaHei', 'sans-serif'],
             ),
             child: _Station(
