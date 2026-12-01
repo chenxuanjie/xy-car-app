@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../../station/vehicle_discovery.dart';
+import '../../video/object_detections.dart';
 import '../../video/video_profile.dart';
 
 import 'envelope.dart';
@@ -66,6 +67,8 @@ class Store extends ChangeNotifier {
 
   final Transport Function() _newTransport;
   final bool isDemo;
+  final _detections = StreamController<VideoDetectionFrame?>.broadcast();
+  Stream<VideoDetectionFrame?> get detectionFrames => _detections.stream;
 
   Link link = Link.disconnected;
   VehicleRouteTarget? get activeTarget =>
@@ -314,6 +317,7 @@ class Store extends ChangeNotifier {
     _rttMs = null;
     _deviceTemperature = null;
     _captureMode = null;
+    _detections.add(null);
     dataStale = true;
     motion = MotionState.empty;
     linkState = LinkState.empty;
@@ -424,6 +428,7 @@ class Store extends ChangeNotifier {
   void _observeCaptureMode(CameraCaptureMode? mode) {
     if (mode == _captureMode) return;
     _captureMode = mode;
+    _detections.add(null);
     notifyListeners();
   }
 
@@ -710,6 +715,17 @@ class Store extends ChangeNotifier {
       log('ERR', 'frame vehicle mismatch', bad: true);
       return;
     }
+    if (e.type == 'ai.detections') {
+      if (_detections.hasListener &&
+          e.version == _protocolVersion &&
+          connectedVehicleId != null &&
+          e.vehicleId == connectedVehicleId &&
+          _captureMode == CameraCaptureMode.fullHd) {
+        final frame = VideoDetectionFrame.parse(e.payload);
+        if (frame != null) _detections.add(frame);
+      }
+      return;
+    }
     if (e.type == 'device.status') {
       if (e.version == _protocolVersion &&
           connectedVehicleId != null &&
@@ -857,6 +873,7 @@ class Store extends ChangeNotifier {
     _retry?.cancel();
     _ticker?.cancel();
     _closeTransport();
+    _detections.close();
     super.dispose();
   }
 }
