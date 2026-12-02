@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../app_modules.dart' show localized;
 import '../ccy/data/store.dart';
+import '../ccy/ui/settings_shell.dart';
 import 'vehicle_discovery.dart';
 import 'wifi_profiles.dart';
 
@@ -765,20 +766,17 @@ class _WifiPageState extends State<WifiPage> {
     final hotspotRunning = _network('ap')['connected'] == true;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Wi-Fi')),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 660),
+          constraints: const BoxConstraints(maxWidth: 760),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            child: CcySection(
+              title: tr('车辆当前配置', 'Vehicle configuration'),
+              tag: 'VEHICLE',
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  tr('车辆当前配置', 'Vehicle configuration'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
                 _appLink(),
                 if (_status == null) ...[
                   Text(_statusLabel()),
@@ -872,6 +870,7 @@ class _WifiPageState extends State<WifiPage> {
                 const SizedBox(height: 12),
                 _fullConfiguration(canApply: canApply, canSave: canSave),
               ],
+            ),
             ),
           ),
         ),

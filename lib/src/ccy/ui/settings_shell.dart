@@ -189,6 +189,55 @@ ThemeData ccySettingsTheme() {
   );
 }
 
+/// 通用区块：切角面板 + 标题行 + 内边距，供页面内容统一装箱。
+class CcySection extends StatelessWidget {
+  const CcySection({
+    super.key,
+    required this.title,
+    this.tag,
+    required this.child,
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 16),
+  });
+
+  final String title;
+  final String? tag;
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return CutBox(
+      cut: 12,
+      fill: T.panel,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: T.hair, width: _hair)),
+            ),
+            child: Row(
+              children: [
+                Container(width: 2, height: 12, color: T.accent),
+                const SizedBox(width: 8),
+                Text(title, style: sans(TS.caption, T.text1, w: FontWeight.w600)),
+                if (tag != null) ...[
+                  const SizedBox(width: 8),
+                  Text(tag!, style: mono(TS.micro, T.text3, ls: 1.4)),
+                ],
+              ],
+            ),
+          ),
+          Padding(padding: padding, child: child),
+        ],
+      ),
+    );
+  }
+}
+
 /// 包内/仓库内页面（账号、软件更新、Wi-Fi）统一套这层外壳：
 /// 顶部是我们自己的标题栏（含返回键），页面自带的 AppBar 由主题压成 0 高。
 class CcyPageShell extends StatelessWidget {
