@@ -378,7 +378,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
         if (isBoardWeb)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-            child: _ccyButton(
+            child: CcyButton(
               label: tr('连接本车', 'Connect to this vehicle'),
               primary: true,
               onTap: _vehicles.link.link == Link.disconnected
@@ -399,7 +399,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
                       style: sans(TS.caption, T.danger),
                     ),
                   ),
-                  _ccyButton(
+                  CcyButton(
                     label: tr('重试', 'Retry'),
                     onTap: _vehicles.loading ? null : _vehicles.refresh,
                   ),
@@ -429,7 +429,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
           const Divider(height: 1, thickness: 1, color: T.hair),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-            child: _ccyButton(
+            child: CcyButton(
               label: tr('连接车端热点', 'Connect to vehicle hotspot'),
               onTap: _connectHotspot,
             ),
@@ -656,7 +656,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
             listenable: _vehicles.link,
             builder: (context, _) => switch (_vehicles.link.link) {
               Link.disconnected => const SizedBox.shrink(),
-              final link => _ccyButton(
+              final link => CcyButton(
                 label: link == Link.connected
                     ? tr('断开连接', 'Disconnect')
                     : tr('取消连接', 'Cancel'),
@@ -665,7 +665,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
             },
           ),
           const Spacer(),
-          _ccyButton(
+          CcyButton(
             label: tr('关闭', 'Close'),
             onTap: () => Navigator.pop(context),
           ),
@@ -674,35 +674,6 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
     );
   }
 
-  Widget _ccyButton({
-    required String label,
-    required VoidCallback? onTap,
-    bool primary = false,
-  }) {
-    final enabled = onTap != null;
-    return GestureDetector(
-      onTap: onTap,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: Container(
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          decoration: BoxDecoration(
-            color: primary
-                ? T.accent.withValues(alpha: enabled ? 0.38 : 0.12)
-                : T.raised,
-            border: Border.all(
-              color: primary && enabled ? T.accentEdge : T.hair,
-              width: 1,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(label, style: sans(TS.caption, enabled ? T.text1 : T.text3)),
-        ),
-      ),
-    );
-  }
 }
 
 class _VehicleSearchStatus extends StatefulWidget {

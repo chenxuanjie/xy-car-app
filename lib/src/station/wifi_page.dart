@@ -707,7 +707,10 @@ class _WifiPageState extends State<WifiPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_account == null)
-              Text(tr('登录后可保存个人配置', 'Sign in to save a personal profile')),
+              Text(
+                tr('登录后可保存个人配置', 'Sign in to save a personal profile'),
+                style: sans(TS.micro, T.text3),
+              ),
             CcyOptionRow<String>(
               label: tr('模式', 'Mode'),
               value: _mode,
@@ -787,16 +790,17 @@ class _WifiPageState extends State<WifiPage> {
               children: [
                 _appLink(),
                 if (_status == null) ...[
-                  Text(_statusLabel()),
+                  Text(_statusLabel(), style: sans(TS.caption, T.text2)),
                   if (_statusError case final String statusError)
                     Text(_errorLabel(statusError)),
                 ] else ...[
                   Text(
                     '${tr('车辆配置模式', 'Configured mode')} · '
                     '${_modeLabel(_status?['mode'])}',
+                    style: sans(TS.caption, T.text2),
                   ),
-                  Text('STA · ${_networkLabel('sta')}'),
-                  Text('AP · ${_networkLabel('ap')}'),
+                  Text('STA · ${_networkLabel('sta')}', style: mono(TS.micro, T.text3, ls: 0.6)),
+                  Text('AP · ${_networkLabel('ap')}', style: mono(TS.micro, T.text3, ls: 0.6)),
                 ],
                 if (_linkState != Link.connected) ...[
                   Align(
