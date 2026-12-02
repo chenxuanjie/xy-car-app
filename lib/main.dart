@@ -15,6 +15,10 @@ import 'src/ccy/ccy_preview.dart';
 import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
+import 'src/ccy/theme/tokens.dart';
+import 'src/ccy/theme/type.dart';
+import 'src/ccy/ui/kit.dart';
+import 'src/ccy/ui/settings_shell.dart';
 import 'src/station/station_data.dart';
 import 'src/station/station_fonts.dart';
 import 'src/station/station_vehicles.dart';
@@ -160,17 +164,25 @@ class _XYCarAppState extends State<XYCarApp> {
           ),
         ),
         routes: {
-          accountRoute: (_) => IdentityPage(
-            controller: modules.identity,
-            savedLogins: modules.savedLogins,
-            serviceAddress: modules.canConfigureAccount
-                ? modules.accountOrigin
-                : null,
-            onSaveServiceAddress: modules.canConfigureAccount
-                ? modules.configureAccount
-                : null,
+          accountRoute: (_) => CcyPageShell(
+            title: '账号',
+            tag: 'ACCOUNT',
+            child: IdentityPage(
+              controller: modules.identity,
+              savedLogins: modules.savedLogins,
+              serviceAddress: modules.canConfigureAccount
+                  ? modules.accountOrigin
+                  : null,
+              onSaveServiceAddress: modules.canConfigureAccount
+                  ? modules.configureAccount
+                  : null,
+            ),
           ),
-          updateRoute: (_) => _UpdateScreen(modules: modules),
+          updateRoute: (_) => CcyPageShell(
+            title: '软件更新',
+            tag: 'UPDATE',
+            child: _UpdateScreen(modules: modules),
+          ),
         },
       ),
     );
@@ -454,10 +466,15 @@ class _StationState extends State<_Station> {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (context) => _modules.settings.buildPage(
-            context,
-            showTransfer: false,
-            groups: [
+          builder: (context) => Theme(
+            data: ccySettingsTheme(),
+            child: CcySettingsPage(
+              title: localized(context, '设置', 'Settings'),
+              preferences: _modules.settings.preferences,
+              options: {
+                for (final option in appSettingsOptions) option.id: option,
+              },
+              groups: [
               SettingsGroup(
                 title: (context) => localized(context, '地面站', 'Ground station'),
                 icon: Icons.settings_input_antenna,
@@ -558,7 +575,8 @@ class _StationState extends State<_Station> {
                     ..._modules.updates.settingsEntries,
                   ],
                 ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -604,12 +622,16 @@ class _StationState extends State<_Station> {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => WifiPage(
-            link: _vehicleLink,
-            identity: _modules.identity,
-            profiles: _modules.wifiProfiles,
-            serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
-            onSelectVehicle: _deviceSettings,
+          builder: (_) => CcyPageShell(
+            title: 'Wi-Fi',
+            tag: 'NETWORK',
+            child: WifiPage(
+              link: _vehicleLink,
+              identity: _modules.identity,
+              profiles: _modules.wifiProfiles,
+              serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
+              onSelectVehicle: _deviceSettings,
+            ),
           ),
         ),
       ),

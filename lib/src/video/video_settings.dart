@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../app_modules.dart';
 import '../ccy/data/store.dart';
+import '../ccy/ui/option_row.dart';
 import 'video_profile.dart';
 
 class CameraVideoSettings extends StatefulWidget {
@@ -137,65 +138,41 @@ class _CameraVideoSettingsState extends State<CameraVideoSettings> {
         final english = Localizations.localeOf(context).languageCode == 'en';
         return Column(
           children: [
-            ListTile(
-              title: Text(localized(context, '相机采集模式', 'Camera capture mode')),
-              subtitle: DropdownButton<CameraCaptureMode>(
-                key: const ValueKey('camera.captureMode'),
-                isExpanded: true,
-                value: current,
-                hint: Text(
-                  widget.store.connectedVehicleId == null
-                      ? localized(context, '连接车辆后可选', 'Connect a vehicle')
-                      : localized(context, '等待板端', 'Waiting for vehicle'),
-                ),
-                disabledHint: current == null ? null : Text(current.label),
-                items: [
-                  for (final choice in CameraCaptureMode.values)
-                    DropdownMenuItem(value: choice, child: Text(choice.label)),
-                ],
-                onChanged: current == null || _busy ? null : _changeMode,
-              ),
+            CcyOptionRow<CameraCaptureMode>(
+              label: localized(context, '相机采集模式', 'Camera capture mode'),
+              value: current,
+              hint: widget.store.connectedVehicleId == null
+                  ? localized(context, '连接车辆后可选', 'Connect a vehicle')
+                  : localized(context, '等待板端', 'Waiting for vehicle'),
+              choices: [
+                for (final choice in CameraCaptureMode.values)
+                  CcyChoice(choice, choice.label),
+              ],
+              onChanged: current == null || _busy ? null : _changeMode,
             ),
-            ListTile(
-              title: Text(localized(context, '视频分辨率', 'Video resolution')),
-              subtitle: DropdownButton<VideoResolution>(
-                key: const ValueKey(videoResolutionPreference),
-                isExpanded: true,
-                value: profile.resolution,
-                items: [
-                  for (final resolution in mode.resolutions)
-                    DropdownMenuItem(
-                      value: resolution,
-                      child: Text(resolution.label(english: english)),
-                    ),
-                ],
-                onChanged: _busy || mode.resolutions.length == 1
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          _save(videoResolutionPreference, value.value);
-                        }
-                      },
-              ),
+            CcyOptionRow<VideoResolution>(
+              label: localized(context, '视频分辨率', 'Video resolution'),
+              value: profile.resolution,
+              choices: [
+                for (final resolution in mode.resolutions)
+                  CcyChoice(
+                    resolution,
+                    resolution.label(english: english),
+                  ),
+              ],
+              onChanged: _busy || mode.resolutions.length == 1
+                  ? null
+                  : (value) => _save(videoResolutionPreference, value.value),
             ),
-            ListTile(
-              title: Text(localized(context, '视频帧率', 'Video frame rate')),
-              subtitle: DropdownButton<VideoFrameRate>(
-                key: const ValueKey(videoFrameRatePreference),
-                isExpanded: true,
-                value: profile.frameRate,
-                items: [
-                  for (final rate in mode.rates)
-                    DropdownMenuItem(value: rate, child: Text(rate.label)),
-                ],
-                onChanged: _busy || mode.rates.length == 1
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          _save(videoFrameRatePreference, value.value);
-                        }
-                      },
-              ),
+            CcyOptionRow<VideoFrameRate>(
+              label: localized(context, '视频帧率', 'Video frame rate'),
+              value: profile.frameRate,
+              choices: [
+                for (final rate in mode.rates) CcyChoice(rate, rate.label),
+              ],
+              onChanged: _busy || mode.rates.length == 1
+                  ? null
+                  : (value) => _save(videoFrameRatePreference, value.value),
             ),
             if (_busy) const LinearProgressIndicator(),
           ],
