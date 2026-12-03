@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_client/app_client.dart';
+import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -145,51 +146,42 @@ final class AccountSession {
     return authorized.request(path, body: body, get: body == null);
   }
 
+  AssistantAccountTransport assistantTransport({
+    required String expectedUser,
+    required http.Client transport,
+    Uri? sourceEndpoint,
+  }) {
+    final appId = _session.client.applicationId ?? xyCarAppId;
+    return AssistantAccountTransport(
+      endpoint: _session.client.baseUri.resolve('v1/apps/$appId/ai/agent'),
+      sourceEndpoint: sourceEndpoint,
+      applicationId: appId,
+      authorize: () => _authorization(expectedUser),
+      client: transport,
+      ownsClient: false,
+    );
+  }
+
+  AssistantRemoteRuns assistantRuns({
+    required String expectedUser,
+    required http.Client transport,
+  }) {
+    final client = assistantTransport(
+      expectedUser: expectedUser,
+      transport: transport,
+    );
+    return AssistantRemoteRuns(client: client, endpoint: client.endpoint);
+  }
+
   Future<http.StreamedResponse> runAssistant(
     http.Request input, {
     required String expectedUser,
     required http.Client transport,
-  }) async {
-    final authorized = await _authorization(expectedUser);
-    final token = await authorized.accessToken();
-    if (!authorized.active || authorized.needsLogin) {
-      throw const AppClientFailure('账号状态已变化', code: 'cancelled');
-    }
-    final appId = _session.client.applicationId ?? xyCarAppId;
-    final endpoint = _session.client.baseUri.resolve('v1/apps/$appId/ai/agent');
-    final run = jsonDecode(input.body) as Map<String, dynamic>;
-    final messages = (run['messages'] as List).reversed.take(16).toList();
-    String body;
-    do {
-      run['messages'] = messages.reversed.toList();
-      body = jsonEncode(run);
-      if (utf8.encode(body).length <= 128 * 1024 || messages.length <= 1) break;
-      messages.removeLast();
-    } while (true);
-    final request =
-        http.AbortableRequest(
-            'POST',
-            endpoint,
-            abortTrigger: input is http.AbortableRequest
-                ? input.abortTrigger
-                : null,
-          )
-          ..followRedirects = false
-          ..headers.addAll({
-            'Accept': 'text/event-stream',
-            'Content-Type': 'application/json; charset=utf-8',
-            'Authorization': 'Bearer $token',
-            'X-App-ID': appId,
-          })
-          ..body = body;
-    final response = await transport.send(request);
-    if (!authorized.active) {
-      await response.stream.listen(null).cancel();
-      throw const AppClientFailure('账号状态已变化', code: 'cancelled');
-    }
-    if (response.statusCode == 401) authorized.rejectAccess();
-    return response;
-  }
+  }) => assistantTransport(
+    expectedUser: expectedUser,
+    transport: transport,
+    sourceEndpoint: input.url,
+  ).send(input);
 
   Future<AuthorizedService> _authorization(String? expectedUser) async {
     if (_authorized == null || _authorized!.needsLogin) await restore();

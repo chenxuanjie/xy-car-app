@@ -5,6 +5,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AgUiClient,
         AgUiRunInput,
+        AgUiRunControl,
         AssistantConversation,
         AssistantLocalizations,
         AssistantMessage,
@@ -68,6 +69,7 @@ final class StationAssistant {
     _client = AgUiClient(
       client: _http,
       endpoint: _endpoint ?? Uri.https('diagnostics.invalid', '/agent'),
+      runControl: _http.remoteRuns,
       idleTimeout: const Duration(seconds: 130),
       maxMessages: 16,
       maxMessageCharacters: 16000,
@@ -1253,6 +1255,20 @@ final class _AssistantTransport extends http.BaseClient {
       serviceRequired: serviceRequired,
     );
     return key;
+  }
+
+  AgUiRunControl? remoteRuns(AgUiRunInput input) {
+    if (customEndpoint) return null;
+    final captured = _contexts[input.forwardedProps['_serviceContext']];
+    if ((captured?.serviceRequired ?? requiresCustomService()) ||
+        (captured == null ? readCustomService() : captured.service) != null) {
+      return null;
+    }
+    final account = captured == null ? readAccount() : captured.account;
+    return account?.session.assistantRuns(
+      expectedUser: account.userId,
+      transport: _network,
+    );
   }
 
   @override

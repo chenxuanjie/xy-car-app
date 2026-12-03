@@ -26,6 +26,9 @@ class Source(BaseHTTPRequestHandler):
     def do_POST(self):
         self.reply()
 
+    def do_DELETE(self):
+        self.reply()
+
     def reply(self):
         body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
         self.seen.append((self.path, dict(self.headers), body))
@@ -81,6 +84,20 @@ class PreviewSyncTest(unittest.TestCase):
                 self.assertEqual(forwarded['authorization'],'Token sync-fixture')
                 self.assertEqual(forwarded['accept-encoding'],'identity')
                 self.assertNotIn('cookie',forwarded)
+                for method, suffix in (
+                    ('GET', '/health'), ('GET', '/thread/runs/run'),
+                    ('POST', '/thread/runs/run/cancel'), ('DELETE', '/thread'),
+                ):
+                    route = f'/api/v1/apps/xy_car_app/ai/agent{suffix}'
+                    headers = {'Authorization':'Bearer fixture','Origin':base,
+                               'Cookie':'private=fixture','Content-Type':'application/json'}
+                    with urlopen(Request(base + route, method=method,
+                                         data=b'{}' if method == 'POST' else None,
+                                         headers=headers), timeout=5) as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertIsNone(response.headers.get('Set-Cookie'))
+                    self.assertEqual(Source.seen[-1][0], route.removeprefix('/api'))
+                    self.assertNotIn('Cookie', Source.seen[-1][1])
             finally:
                 server.shutdown(); server.server_close(); thread.join(timeout=5)
         source.shutdown(); source.server_close(); source_thread.join(timeout=5)

@@ -117,6 +117,10 @@ void main() {
               ? null
               : (session: session, userId: currentUser),
           transport: MockClient.streaming((request, body) async {
+            if (request.method == 'GET') {
+              expect(request.url.path, startsWith('$base/ai/agent/'));
+              return http.StreamedResponse(const Stream.empty(), 404);
+            }
             expect(request.url.path, '$base/ai/agent');
             expect(request.headers['Authorization'], 'Bearer $token');
             final run = jsonDecode(await body.bytesToString()) as Map;

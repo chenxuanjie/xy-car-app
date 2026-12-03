@@ -48,6 +48,8 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 语音输入使用系统或浏览器识别，需用户授予麦克风权限；回答可朗读并停止。Windows 识别使用 Foundation 中迁入的桌游助手插件，Windows 朗读沿用桌游助手的现有限制。浏览器是否支持识别及可用的朗读语音取决于运行环境。
 
+账号助手使用公共运行接口回查已完成答案、显式取消生成，并在断线后恢复已提交结果。运行 checkpoint 可复用桌游助手的专用 PostgreSQL 数据库，通过 `APP_DATA_AI_CHECKPOINT_DSN` 配置，兼容原 `APP_DATA_BOARD_AGENT_CHECKPOINT_DSN`。健康接口显示 `postgres` 才表示已启用重启恢复；未配置时为 `memory`。公共接入规范见同级 `app_data_service/docs/shared-ai-assistant.md`。
+
 Web 依赖变化后先运行 `dart run app_ai_assistant_services:prepare_web`，再构建。生成的 `web/powersync` 资源需要与锁文件一起更新；CI 用 `--check` 核对。Web 网关及本地预览已配置 `/api/powersync/`、同步上传路由和浏览器隔离标头。启用 NAS 会话同步需要后端迁移到 `0023_xy_car_assistant_sync`，应用新的 PowerSync 同步规则，并更新 Web。该迁移会为已有 XY-CAR 账号补齐个人数据域，无需重新登录。现有账号、凭据、上传网关及默认模型密钥继续使用共用服务的配置。
 
 构建时仍可用 `--dart-define=XY_CAR_ASSISTANT_ENDPOINT=https://<服务地址>/<AG-UI 路径>` 选择其他 AG-UI 服务。服务接收 AG-UI POST 请求，响应为 `text/event-stream`。请求的 `forwardedProps` 包含 `locale`、`topic` 和 `diagnostics`。Web 跨域访问需要服务端配置 CORS。模型密钥在服务端配置。

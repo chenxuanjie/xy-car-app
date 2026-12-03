@@ -19,6 +19,9 @@ STATION_READS = STATION_WRITES | {f"/api{APP_PATH}/station/missions", f"/api{APP
 SYNC_WRITES = {f"/api{APP_PATH}/sync/credentials", f"/api{APP_PATH}/sync/upload"}
 ASSISTANT_PATH = f"/api{APP_PATH}/ai/agent"
 ASSISTANT_MODELS = f"{ASSISTANT_PATH}/models"
+ASSISTANT_READ = re.compile(rf"{ASSISTANT_PATH}/(?:health|[A-Za-z0-9_-]{{1,100}}(?:/runs/[A-Za-z0-9_-]{{1,100}})?)")
+ASSISTANT_CANCEL = re.compile(rf"{ASSISTANT_PATH}/[A-Za-z0-9_-]{{1,100}}/runs/[A-Za-z0-9_-]{{1,100}}/cancel")
+ASSISTANT_DELETE = re.compile(rf"{ASSISTANT_PATH}/[A-Za-z0-9_-]{{1,100}}")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -72,12 +75,13 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         if sync:
             headers['Accept'] = self.headers.get('Accept', 'application/json')
             headers['Accept-Encoding'] = 'identity'
-        if data is not None:
+        if data is not None or self.command == "DELETE":
             host = self.headers.get("Host")
             allowed = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
             if host not in allowed or self.headers.get("Origin") != f"http://{host}":
                 return self._reject(403, "invalid_origin")
-            headers["Content-Type"] = "application/json"
+            if data is not None:
+                headers["Content-Type"] = "application/json"
             headers["Origin"] = self.headers["Origin"]
             if not station:
                 if csrf := self.headers.get("X-CSRF-Token"):
@@ -86,7 +90,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     if field.strip().startswith(f"{COOKIE}="):
                         headers["Cookie"] = field.strip()
                         break
-        request = Request(f"{self.api_upstream}{target}", data=data, headers=headers)
+        request = Request(f"{self.api_upstream}{target}", data=data, headers=headers, method=self.command)
         opener = build_opener(NoRedirect())
         try:
             try:
@@ -102,8 +106,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     return self._stream_assistant(response)
                 if sync and response.status == 200:
                     return self._stream_assistant(response, sync=True)
-                body = response.read(128 * 1024 + 1)
-                if len(body) > 128 * 1024:
+                limit = (512 if ASSISTANT_READ.fullmatch(self.path) else 128) * 1024
+                body = response.read(limit + 1)
+                if len(body) > limit:
                     return self._reject(502, "upstream_response_too_large")
                 forwarded = [("Content-Type", response.headers.get("Content-Type", "application/json"))]
                 forwarded.extend(
@@ -140,7 +145,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self._proxy("/v1/vehicles")
         if self.path in CONFIG_PATHS:
             return self._proxy(f"{APP_PATH}/client-config")
-        if self.path == ASSISTANT_MODELS or self.path.partition("?")[0] in STATION_READS:
+        if (self.path == ASSISTANT_MODELS or ASSISTANT_READ.fullmatch(self.path)
+                or self.path.partition("?")[0] in STATION_READS):
             return self._proxy(self.path.removeprefix("/api"), station=True)
         if self.path.startswith("/api/"):
             return self._reject(404, "unknown_api_route")
@@ -149,7 +155,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         sync = self.path.startswith('/api/powersync/')
         assistant = self.path == ASSISTANT_PATH
-        station = assistant or sync or self.path in STATION_WRITES or self.path in SYNC_WRITES
+        station = (assistant or sync or ASSISTANT_CANCEL.fullmatch(self.path)
+                   or self.path in STATION_WRITES or self.path in SYNC_WRITES)
         if not station and not AUTH.fullmatch(self.path):
             return self._reject(404, "unknown_api_route")
         if self.headers.get_content_type() != "application/json":
@@ -167,6 +174,11 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         return self._proxy(
             self.path.removeprefix("/api"), body, station=station, assistant=assistant, sync=sync
         )
+
+    def do_DELETE(self):
+        if not ASSISTANT_DELETE.fullmatch(self.path):
+            return self._reject(404, "unknown_api_route")
+        return self._proxy(self.path.removeprefix('/api'), station=True)
 
 
 def main():

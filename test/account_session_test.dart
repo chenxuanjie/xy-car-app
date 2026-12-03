@@ -67,8 +67,8 @@ void main() {
           expect(request.headers['Authorization'], 'Bearer $token');
           expect(request.headers['X-App-ID'], 'xy_car_app');
           final payload = jsonDecode(await body.bytesToString()) as Map;
-          expect(payload['messages'], hasLength(16));
-          expect((payload['messages'] as List).first['content'], '5');
+          expect(payload['messages'], hasLength(21));
+          expect((payload['messages'] as List).first['content'], '0');
           expect((payload['messages'] as List).last['content'], '20');
           return http.StreamedResponse(
             Stream.value(utf8.encode('data: {"type":"RUN_FINISHED"}\n\n')),

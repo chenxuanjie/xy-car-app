@@ -92,7 +92,7 @@ server {
         proxy_pass ${APP_SERVICE_UPSTREAM};
     }
 
-    location ~ ^/api/v1/apps/xy_car_app/(station/(mission|missions)|ai/agent/models|capabilities|datasets|sync/(credentials|upload))$ {
+    location ~ "^/api/v1/apps/xy_car_app/(station/(mission|missions)|ai/agent/(models|health|[A-Za-z0-9_-]{1,100}(/runs/[A-Za-z0-9_-]{1,100}(/cancel)?)?)|capabilities|datasets|sync/(credentials|upload))$" {
         client_max_body_size 512k;
         client_body_timeout 10s;
         proxy_connect_timeout 8s;
