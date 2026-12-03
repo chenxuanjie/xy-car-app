@@ -9,7 +9,7 @@ import re
 import yaml
 
 
-MODES = ("build", "push", "publish-nas")
+MODES = ("build", "publish-nas")
 DIGEST = r"sha256:[0-9a-f]{64}"
 COMMIT = r"[0-9a-f]{40}"
 
@@ -55,8 +55,7 @@ def write_delivery(args):
     compose = read_channel_compose(args)
     if not re.fullmatch(COMMIT, args.commit) or not re.fullmatch(DIGEST, args.image_id):
         raise ValueError("A Git commit and a Docker image ID are required.")
-    published = args.mode != "build"
-    nas = args.mode == "publish-nas"
+    published = args.mode == "publish-nas"
     if published != bool(args.digest) or (args.digest and not re.fullmatch(DIGEST, args.digest)):
         raise ValueError("A registry digest is required only for published images.")
     validation = json.loads(args.validation.read_text(encoding="utf-8"))
@@ -65,15 +64,14 @@ def write_delivery(args):
 
     args.output.mkdir(parents=True, exist_ok=False)
     image = {
-        "tag": f"{args.repository}:sha-{args.commit}",
+        "tag": f"{args.repository}:{args.channel if published else f'build-{args.commit}'}",
         "imageId": args.image_id,
         "sourceRevision": args.commit,
     }
-    if nas:
+    if published:
         (args.output / "docker-compose.nas.yml").write_text(
             yaml.safe_dump(compose, sort_keys=False), encoding="utf-8"
         )
-    if published:
         reference = f"{args.repository}@{args.digest}"
         image["reference"] = reference
         compose["services"]["xy-car-web"]["image"] = reference
@@ -87,7 +85,7 @@ def write_delivery(args):
         "dirtySource": False,
         "platform": args.platform,
         "published": published,
-        "nasChannelPublished": nas,
+        "nasChannelPublished": published,
         "foundationSnapshot": {
             "archiveSha256": foundation["archiveSha256"],
             "packages": foundation["packages"],

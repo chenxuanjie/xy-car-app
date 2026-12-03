@@ -90,4 +90,4 @@ docker compose -f docker-compose.ghcr.yml -f docker-compose.video.yml up -d
 
 升级公网图传时，一起更新地面站、车端网关、Web 镜像和观看会话代理配置，并重新创建观看会话代理容器。WHEP 观看入口在推流活跃期间可公开访问，请按你的部署访问范围决定是否对外开放。
 
-GHCR 永远只发布 `:nas`，不发布 RC、候选、版本或其他渠道标签。通过 `web-nas-v<版本>+<构建号>` 或手动 `publish-nas` 发起，先验证再更新渠道，使用镜像摘要和 Git 提交追溯。GitHub Actions 附件中的固定摘要 Compose 可用于回退。
+XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。发布须显式选择 GitHub Actions 的 `publish-nas`，或推送匹配 `pubspec.yaml` 的 `web-nas-v<版本>+<构建号>` 附注标签。工作流先验证 Web 镜像，再推送并核对 `:nas` 摘要。日常验证使用 `build` 模式。GHCR 永远只发布 `:nas`，不发布 RC、候选、版本或其他渠道标签。Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。
