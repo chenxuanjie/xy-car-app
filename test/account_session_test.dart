@@ -11,6 +11,94 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final origin = Uri.parse('https://xy-car.test');
 
+  for (final browser in [true, false]) {
+    test(
+      'assistant uses the verified account API with browser=$browser',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final claims = base64Url
+            .encode(
+              utf8.encode(
+                jsonEncode({
+                  'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300,
+                  'sub': 'alice',
+                  'app_id': 'xy_car_app',
+                }),
+              ),
+            )
+            .replaceAll('=', '');
+        final token = 'fixture.$claims.fixture';
+        final session = AccountSession(
+          ServiceSession(
+            AppJsonClient(
+              origin,
+              baseUri: origin.resolve(browser ? '/api/' : '/'),
+              applicationId: 'xy_car_app',
+              client: MockClient((request) async {
+                if (request.url.path.endsWith('/bootstrap')) {
+                  return http.Response('{"csrf_token":"fixture"}', 200);
+                }
+                return http.Response(
+                  jsonEncode({
+                    'app_id': 'xy_car_app',
+                    'user_id': 'alice',
+                    'access_token': token,
+                  }),
+                  200,
+                );
+              }),
+            ),
+            browser: browser,
+          ),
+          nativeStore: browser
+              ? null
+              : (_MemorySession()..value = 'native-fixture'),
+          preferences: SharedPreferences.getInstance,
+        );
+        addTearDown(session.dispose);
+        final endpoint = origin.resolve(
+          '${browser ? '/api' : ''}/v1/apps/xy_car_app/ai/agent',
+        );
+        var forwarded = 0;
+        final transport = MockClient.streaming((request, body) async {
+          forwarded++;
+          expect(request.url, endpoint);
+          expect(request.followRedirects, isFalse);
+          expect(request.headers['Authorization'], 'Bearer $token');
+          expect(request.headers['X-App-ID'], 'xy_car_app');
+          final payload = jsonDecode(await body.bytesToString()) as Map;
+          expect(payload['messages'], hasLength(16));
+          expect((payload['messages'] as List).first['content'], '5');
+          expect((payload['messages'] as List).last['content'], '20');
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('data: {"type":"RUN_FINISHED"}\n\n')),
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        });
+        addTearDown(transport.close);
+        final run = http.Request('POST', Uri.https('unused.test', '/'))
+          ..body = jsonEncode({
+            'messages': [
+              for (var index = 0; index <= 20; index++) {'content': '$index'},
+            ],
+          });
+        await expectLater(
+          session.runAssistant(run, expectedUser: 'bob', transport: transport),
+          throwsA(isA<AppClientFailure>()),
+        );
+        expect(forwarded, 0);
+        final response = await session.runAssistant(
+          run,
+          expectedUser: 'alice',
+          transport: transport,
+        );
+        expect(await response.stream.bytesToString(), contains('RUN_FINISHED'));
+        expect(forwarded, 1);
+      },
+    );
+  }
+
   test(
     'station requests attach the scoped access token and pin the account',
     () async {

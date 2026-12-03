@@ -16,6 +16,8 @@ import 'account/account_session.dart';
 import 'account/identity_gateway.dart';
 import 'network/local_station_service.dart';
 import 'network/service_config.dart';
+import 'station/station_assistant.dart';
+import 'station/custom_ai_service.dart';
 import 'station/station_data.dart';
 import 'station/station_vehicles.dart';
 import 'station/vehicle_discovery.dart';
@@ -65,6 +67,7 @@ final class StationModules {
     this._preferences,
     this.updateSource,
     this.vehicleDirectory,
+    this.assistant,
   );
 
   final SettingsModule settings;
@@ -76,6 +79,7 @@ final class StationModules {
   final ModuleLifecycle lifecycle;
   final SharedPreferences _preferences;
   final VehicleDirectory vehicleDirectory;
+  final StationAssistant assistant;
   late final savedVehicles = SavedVehicles(_preferences);
   late final wifiProfiles = WifiProfiles(_preferences);
   final StationUpdates? updateSource;
@@ -85,6 +89,7 @@ final class StationModules {
     SharedPreferences? preferences,
     PackageInfo? package,
     http.Client? vehicleDiscoveryClient,
+    http.Client? assistantClient,
     http.Client? updateClient,
     UpdateInstaller? apkInstaller,
   }) async {
@@ -196,9 +201,12 @@ final class StationModules {
               offline: isBoardWeb,
             ).connect(browser: kIsWeb),
     );
+    StationAssistant? pendingAssistant;
     final identity = IdentityController(
       gateway: gateway,
       requestTimeout: const Duration(seconds: 40),
+      beforeSessionChange: () async =>
+          await pendingAssistant?.prepareAccountChange(),
     );
     final savedLogins = IdentityLoginHistory(
       appId: xyCarAppId,
@@ -243,6 +251,19 @@ final class StationModules {
             navigateToUpdate: navigateToUpdate,
           );
 
+    final assistant = StationAssistant(
+      useAccountService: useLiveAccountService && !isBoardWeb,
+      historyPreferences: storage,
+      transport: assistantClient,
+      servicePreferences: await AiServicePreferences.restore(
+        webStorage: kIsWeb ? storage : null,
+      ),
+      readAccount: () {
+        if (!identity.isVerified || identity.user == null) return null;
+        return (session: gateway.session, userId: identity.user!.id);
+      },
+    );
+    pendingAssistant = assistant;
     try {
       final lifecycle = await ModuleLifecycle.start([settings, updates]);
       return StationModules._(
@@ -259,8 +280,10 @@ final class StationModules {
           kIsWeb ? Uri.parse(Uri.base.origin) : Uri.parse(xyCarVehicleOrigin),
           client: vehicleDiscoveryClient,
         ),
+        assistant,
       );
     } catch (_) {
+      await assistant.close();
       identity.dispose();
       await gateway.dispose();
       await source?.close();
@@ -310,9 +333,13 @@ final class StationModules {
       await lifecycle.dispose();
     } finally {
       try {
-        await updateSource?.close();
+        await assistant.close();
       } finally {
-        await gateway.dispose();
+        try {
+          await updateSource?.close();
+        } finally {
+          await gateway.dispose();
+        }
       }
     }
   }

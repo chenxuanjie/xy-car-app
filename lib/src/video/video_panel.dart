@@ -40,10 +40,10 @@ class VehicleVideo extends StatefulWidget {
   final bool shown;
 
   @override
-  State<VehicleVideo> createState() => _VehicleVideoState();
+  VehicleVideoState createState() => VehicleVideoState();
 }
 
-class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
+class VehicleVideoState extends State<VehicleVideo> with RouteAware {
   int _attempt = 0;
   bool _foreground = true;
   int _selectionRevision = 0;
@@ -52,6 +52,22 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
   PageRoute<dynamic>? _route;
   bool _routeVisible = true;
   bool get _visible => widget.shown && _routeVisible;
+  Object? _playbackIdentity;
+  GlobalKey<_WhepVideoState>? _playbackKey;
+
+  Map<String, Object?> get diagnosticSnapshot {
+    final active = widget.store.activeTarget;
+    final playback = active != null && active == _playbackTarget
+        ? _playbackKey?.currentState?.diagnosticSnapshot
+        : null;
+    return {
+      'resolution': widget.profile.resolution.value,
+      'frameRate': widget.profile.frameRate.fps,
+      'latencyEnabled': widget.showLatency,
+      if (playback == null) 'playback': active == null ? 'noSignal' : 'idle',
+      ...?playback,
+    };
+  }
 
   @override
   void initState() {
@@ -162,14 +178,19 @@ class _VehicleVideoState extends State<VehicleVideo> with RouteAware {
             port: 8889,
             path: path,
           );
+    final identity = (
+      target,
+      _selectionRevision,
+      widget.profile.path,
+      _attempt,
+      widget.showLatency,
+    );
+    if (identity != _playbackIdentity) {
+      _playbackIdentity = identity;
+      _playbackKey = GlobalKey<_WhepVideoState>();
+    }
     return _WhepVideo(
-      key: ValueKey((
-        target,
-        _selectionRevision,
-        widget.profile.path,
-        _attempt,
-        widget.showLatency,
-      )),
+      key: _playbackKey,
       lanEndpoint: endpoint,
       store: widget.store,
       target: target,
@@ -311,6 +332,38 @@ class _WhepVideoState extends State<_WhepVideo> {
   bool get _linkReady =>
       widget.store.vehicleSelectionRevision == widget.selectionRevision &&
       widget.store.activeTarget == widget.target;
+
+  Map<String, Object?> get diagnosticSnapshot {
+    final session = _session;
+    final latency = _previousPicture == null ? session?.latency : null;
+    final error = _error;
+    final playback = switch ((error, _reconnectHint, session?.picture)) {
+      (final Object _, _, _) => 'failed',
+      (_, true, _) => 'reconnecting',
+      (_, _, null) => 'waitingForFrame',
+      _ => 'playing',
+    };
+    final errorCode = switch (error) {
+      GatewayRequestException(code: final code) => switch (code) {
+        'video_relay_unconfigured' ||
+        'video_profile_busy' ||
+        'video_route_mismatch' => code,
+        _ => 'connectionFailed',
+      },
+      TimeoutException() => 'timeout',
+      _ => 'connectionFailed',
+    };
+    return {
+      'playback': playback,
+      if (error != null) 'error': errorCode,
+      if (latency != null) 'latencyStatus': latency.status.name,
+      if (playback == 'playing' &&
+          latency?.status == VideoLatencyStatus.ready) ...{
+        'latencyMs': latency?.milliseconds?.round(),
+        'clockUncertaintyMs': latency?.uncertaintyMs?.ceil(),
+      },
+    };
+  }
 
   bool _isCurrent(_WhepSession session) =>
       !_disposed && !session.closed && identical(_session, session);

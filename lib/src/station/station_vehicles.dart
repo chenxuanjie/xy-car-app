@@ -100,6 +100,7 @@ final class StationVehicles extends ChangeNotifier {
   final SavedVehicles saved;
   final VehicleOnlineMonitor? onlineMonitor;
   List<DiscoveredVehicle>? discovered;
+  DateTime? discoveryCheckedAt;
   bool loading = false;
   bool failed = false;
   bool historySaveFailed = false;
@@ -157,6 +158,7 @@ final class StationVehicles extends ChangeNotifier {
     }
     if (_disposed) return;
     discovered = vehicles;
+    discoveryCheckedAt = DateTime.now();
     loading = failed = false;
     if (_monitorOnline) onlineMonitor!.observe(vehicles);
     _tryStartupConnection(vehicles);

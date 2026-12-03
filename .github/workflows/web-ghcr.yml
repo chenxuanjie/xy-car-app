@@ -85,6 +85,7 @@ jobs:
       - name: Build the Flutter site
         run: |
           flutter pub get --enforce-lockfile
+          dart run app_ai_assistant_services:prepare_web --check
           flutter build web --release --no-pub --no-wasm-dry-run
           test -s build/web/index.html
           test -z "$(git status --porcelain)"

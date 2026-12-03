@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_client/app_client.dart';
 import 'package:app_update/app_update.dart';
 import 'package:app_update/installer.dart' as native;
 import 'package:crypto/crypto.dart';
@@ -16,6 +17,7 @@ import 'package:http/testing.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/main.dart';
+import 'package:xy_car_app/src/account/account_session.dart';
 import 'package:xy_car_app/src/app_modules.dart';
 import 'package:xy_car_app/src/ccy/ccy_preview.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
@@ -307,8 +309,35 @@ void main() {
   testWidgets(
     'desktop keeps the offline station and opens the Foundation settings',
     (tester) async {
-      await start(tester, const Size(1280, 720));
+      final assistantRequests = <String>[];
+      await start(
+        tester,
+        const Size(1280, 720),
+        assistantClient: MockClient((request) async {
+          expect(request.url.host, 'provider.invalid');
+          expect(request.headers['Authorization'], 'Bearer fixture-key');
+          expect(request.followRedirects, isFalse);
+          assistantRequests.add(request.url.path);
+          return switch (request.url.path) {
+            '/v1/models' => http.Response(
+              '{"object":"list","data":[{"id":"gpt-6.1-sol","object":"model","created":0,"owned_by":"demo"}]}',
+              200,
+            ),
+            '/v1/chat/completions' => http.Response(
+              '{"id":"probe","object":"chat.completion","created":0,"model":"gpt-6.1-sol","choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}',
+              200,
+            ),
+            _ => throw StateError('Unexpected request'),
+          };
+        }),
+      );
       expect(find.text('状态监控'), findsOneWidget);
+      expect(find.text('无信号输入'), findsOneWidget);
+      expect(find.text('WAITING FOR GPS FIX...'), findsNothing);
+      final camera = find.text('Main Camera');
+      final map = find.text('Map View');
+      expect(tester.getCenter(camera).dx, lessThan(tester.getCenter(map).dx));
+      await tap(tester, map);
       expect(find.text('WAITING FOR GPS FIX...'), findsOneWidget);
       expect(find.text('FRONT CAM / LIVE'), findsNothing);
       await tap(tester, find.text('日志'));
@@ -331,6 +360,123 @@ void main() {
           'assets/icons/station/accountCircle.svg',
         ]),
       );
+      expect(find.text('AI 助手设置'), findsNothing);
+      expect(find.text('AI 服务'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('供应商'), findsOneWidget);
+      expect(find.text('模型'), findsOneWidget);
+      expect(find.text('推理强度'), findsOneWidget);
+      expect(find.text('服务等级'), findsOneWidget);
+      final provider = find.byKey(
+        const ValueKey('desktop-settings-ai-provider'),
+      );
+      final model = find.byKey(const ValueKey('desktop-settings-ai-model'));
+      final transfer = find.byTooltip('导入 / 导出');
+      expect(find.text('导入 / 导出'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(transfer).dy,
+        lessThan(tester.getTopLeft(provider).dy),
+      );
+      expect(tester.getTopLeft(provider).dy, tester.getTopLeft(model).dy);
+      expect(
+        tester.getSize(model).width,
+        greaterThan(tester.getSize(provider).width),
+      );
+      expect(tester.getSize(provider).height, greaterThanOrEqualTo(48));
+      await tester.ensureVisible(provider);
+      await tap(tester, provider);
+      expect(find.text('OpenAI'), findsOneWidget);
+      expect(find.text('DeepSeek'), findsOneWidget);
+      final options = find.byType(MenuItemButton);
+      expect(
+        tester.getTopLeft(options.first).dy,
+        greaterThan(tester.getBottomLeft(provider).dy),
+      );
+      expect(
+        tester.getTopLeft(options.first).dx,
+        closeTo(tester.getTopLeft(provider).dx + 4, 1),
+      );
+      final optionList = find.ancestor(
+        of: options.first,
+        matching: find.byType(Scrollbar),
+      );
+      expect(tester.getSize(optionList.first).height, lessThan(200));
+      expect(
+        find.descendant(
+          of: options.first,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('自定义服务商(仅openai)'));
+      expect(options, findsNothing);
+      expect(find.text('接口地址'), findsOneWidget);
+      expect(find.text('API Key'), findsOneWidget);
+      final save = find.text('保存并检测');
+      final key = find.byKey(const ValueKey('desktop-settings-ai-api-key'));
+      await tester.ensureVisible(save);
+      await tap(tester, save);
+      expect(find.textContaining('请输入供应商名称'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('desktop-settings-ai-custom-provider')),
+        'Fixture',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('desktop-settings-ai-base-url')),
+        'https://provider.invalid/v1',
+      );
+      await tester.enterText(key, 'fixture-key');
+      expect(tester.widget<TextField>(key).obscureText, isTrue);
+      final revealApiKey = find.byTooltip('显示 API Key');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(revealApiKey);
+      await tap(tester, revealApiKey);
+      expect(tester.widget<TextField>(key).obscureText, isFalse);
+      await tester.ensureVisible(save);
+      await tap(tester, save);
+      expect(find.textContaining('获取 1 个模型'), findsOneWidget);
+      expect(assistantRequests, ['/v1/models']);
+      await tester.ensureVisible(model);
+      await tap(tester, model);
+      await tap(tester, find.text('gpt-6.1-sol'));
+      await tester.ensureVisible(save);
+      await tap(tester, save);
+      expect(find.textContaining('Chat Completions 探测通过'), findsOneWidget);
+      expect(assistantRequests, [
+        '/v1/models',
+        '/v1/models',
+        '/v1/chat/completions',
+      ]);
+      await tester.ensureVisible(transfer);
+      await tap(tester, transfer);
+      await tap(tester, find.text('复制配置'));
+      final exported = find.byType(SelectableText);
+      final code = tester.widget<SelectableText>(exported).data!;
+      expect(code, startsWith('BGA1:'));
+      await tap(tester, find.text('可读文本'));
+      expect(
+        tester.widget<SelectableText>(exported).data,
+        contains('gpt-6.1-sol'),
+      );
+      expect(
+        tester.widget<SelectableText>(exported).data,
+        isNot(contains('fixture-key')),
+      );
+      await tap(tester, find.byType(BackButton));
+      await tester.ensureVisible(provider);
+      await tap(tester, provider);
+      await tap(tester, find.text('Loomex'));
+      await tester.ensureVisible(save);
+      await tap(tester, save);
+      expect(find.textContaining('已恢复默认服务'), findsOneWidget);
+      await tester.ensureVisible(transfer);
+      await tap(tester, transfer);
+      await tap(tester, find.text('粘贴导入'));
+      await tester.enterText(find.byType(TextField), code);
+      await tap(tester, find.text('填入设置'));
+      expect(tester.widget<TextField>(key).controller!.text, isEmpty);
+      expect(find.text('gpt-6.1-sol'), findsOneWidget);
+      await tester.ensureVisible(find.text('设备连接'));
       await tap(tester, find.text('设备连接'));
       expect(find.text('暂无车辆报到'), findsOneWidget);
       expect(find.text('从账号读取'), findsNothing);
@@ -343,6 +489,7 @@ void main() {
     tester,
   ) async {
     var vehicles = [
+      {'vehicle_id': 'broken', 'status': 'online'},
       _listedVehicle(),
       _listedVehicle(id: 'other', online: false),
     ];
@@ -365,6 +512,8 @@ void main() {
     expect(find.byIcon(Icons.radar), findsOneWidget);
     expect(find.text('car'), findsOneWidget);
     expect(find.text('other'), findsOneWidget);
+    expect(find.text('broken'), findsNothing);
+    expect(find.text('搜索暂时中断'), findsNothing);
     expect(find.textContaining('云端在线'), findsOneWidget);
     expect(find.textContaining('云端离线'), findsOneWidget);
     expect(find.textContaining('192.168.1.20'), findsNWidgets(2));
@@ -376,6 +525,17 @@ void main() {
     expect(find.textContaining('192.168.1.41'), findsOneWidget);
     expect(find.text('other'), findsNothing);
 
+    final lastValidVehicles = vehicles;
+    vehicles = [
+      {'vehicle_id': 'broken', 'status': 'online'},
+    ];
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text('搜索暂时中断'), findsOneWidget);
+    expect(find.text('car'), findsOneWidget);
+    expect(find.text('broken'), findsNothing);
+
+    vehicles = lastValidVehicles;
     failed = true;
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
@@ -555,9 +715,7 @@ void main() {
   });
 
   for (final initialIp in ['192.168.1.42', null]) {
-    testWidgets('reconnecting discovers the new LAN address from $initialIp', (
-      tester,
-    ) async {
+    testWidgets('reconnect refreshes LAN from $initialIp', (tester) async {
       final first = _ProbeTransport(autoReply: true);
       final second = _ProbeTransport(autoReply: true);
       final transports = [first, second];
@@ -582,6 +740,7 @@ void main() {
       }
       final queriesBeforeLoss = queries;
       listed = [
+        {'vehicle_id': 'broken', 'status': 'online'},
         _listedVehicle(id: 'other', lanIp: '192.168.1.68'),
         _listedVehicle(lanIp: '192.168.1.67'),
       ];
@@ -717,6 +876,7 @@ void main() {
 
   testWidgets('waypoints can be added and cleared locally', (tester) async {
     await start(tester, const Size(1280, 720));
+    await tap(tester, find.text('Map View'));
     await tap(tester, find.text('添加航点'));
     await tester.tapAt(const Offset(600, 300));
     await tester.pumpAndSettle();
@@ -725,17 +885,54 @@ void main() {
     expect(find.text('0 航点数'), findsOneWidget);
   });
 
-  testWidgets('mobile switches among map, camera, data and logs', (
+  testWidgets('mobile switches among map, camera, assistant and logs', (
     tester,
   ) async {
-    await start(tester, const Size(390, 844));
+    const phoneSize = Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = phoneSize;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await start(tester, phoneSize);
     expect(find.text('车辆连接'), findsOneWidget);
+    expect(find.text('WAITING FOR GPS FIX...'), findsOneWidget);
+    await tap(tester, find.byTooltip('系统设置'));
+    expect(find.text('AI 助手设置'), findsNothing);
+    final provider = find.byKey(const ValueKey('desktop-settings-ai-provider'));
+    final model = find.byKey(const ValueKey('desktop-settings-ai-model'));
+    await tester.ensureVisible(provider);
+    expect(provider.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(provider).dx, tester.getTopLeft(model).dx);
+    expect(
+      tester.getTopLeft(model).dy,
+      greaterThan(tester.getTopLeft(provider).dy),
+    );
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('接口地址'), findsOneWidget);
+    expect(find.text('供应商'), findsOneWidget);
+    expect(find.text('模型'), findsOneWidget);
+    await tap(tester, provider);
+    final option = find.widgetWithText(MenuItemButton, 'OpenAI');
+    expect(option.hitTestable(), findsOneWidget);
+    expect(tester.getSize(option).height, greaterThanOrEqualTo(44));
+    expect(tester.getBottomRight(option).dx, lessThan(phoneSize.width));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(option, findsNothing);
+    await tap(tester, find.byType(BackButton));
     await tap(tester, find.text('视频'));
     expect(find.text('无信号输入'), findsOneWidget);
-    await tap(tester, find.text('数据'));
-    expect(find.text('暂无遥测数据'), findsOneWidget);
+    expect(find.text('数据'), findsNothing);
+    await tap(tester, find.text('AI 助手'));
+    expect(find.text('本地诊断'), findsOneWidget);
+    expect(find.text('车辆连接'), findsNothing);
+    await tap(tester, find.text('检查车辆连接'));
+    final reply = find.byTooltip('复制消息');
+    expect(reply, findsOneWidget);
     await tap(tester, find.text('日志'));
     expect(find.text('暂无日志'), findsOneWidget);
+    await tap(tester, find.text('AI 助手'));
+    expect(reply, findsOneWidget);
   });
 
   testWidgets('desktop connects and disconnects a discovered vehicle', (
@@ -1006,10 +1203,12 @@ void main() {
       );
       await openVehicleDialog(tester);
       await tap(tester, find.text('car'));
-      expect(transport.videoStarts, 0);
       final mobile = size.width < 960;
       final camera = find.text(mobile ? '视频' : 'Main Camera');
-      await tap(tester, camera);
+      if (mobile) {
+        expect(transport.videoStarts, 0);
+        await tap(tester, camera);
+      }
       expect(transport.videoStarts, 1);
       expect(find.text('正在连接视频…'), findsOneWidget);
       final fit = find.byKey(const ValueKey('video.fit'));
@@ -1028,7 +1227,31 @@ void main() {
       );
       expect(transport.videoStarts, 1);
       expect(transport.videoStops, 0);
-      await tap(tester, find.text(mobile ? '数据' : 'Map View'));
+      if (!mobile) {
+        final video = find.byType(VehicleVideo);
+        final player = tester.state(video);
+        final normalSize = tester.getSize(video);
+        final enter = find.byTooltip('全屏查看相机');
+        final exit = find.byTooltip('退出全屏');
+
+        await tester.tapAt(tester.getCenter(video));
+        await tester.pumpAndSettle();
+        expect(exit, findsOneWidget);
+        expect(tester.getSize(video), size);
+        expect(tester.state(video), same(player));
+        expect(find.byTooltip('系统设置'), findsNothing);
+        expect(fit, findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(video), normalSize);
+        await tap(tester, enter);
+        await tap(tester, exit);
+        expect(tester.getSize(video), normalSize);
+        expect(tester.state(video), same(player));
+        expect(transport.videoStarts, 1);
+        expect(transport.videoStops, 0);
+      }
+      await tap(tester, find.text(mobile ? 'AI 助手' : 'Map View'));
       expect(fit, findsNothing);
       expect(transport.videoStops, 0);
       await tap(tester, camera);
@@ -1714,6 +1937,7 @@ void main() {
     await tap(tester, find.byType(BackButton));
     await tap(tester, find.byType(BackButton));
 
+    await tap(tester, find.text('Map View'));
     await tap(tester, find.text('添加航点'));
     await tester.tapAt(const Offset(700, 360));
     await tester.pumpAndSettle();
@@ -1745,6 +1969,131 @@ void main() {
     expect(await modules.savedLogins.accounts(), ['demo']);
     expect(await modules.savedLogins.passwordFor('demo'), isNull);
     await expectLater(modules.data.listMissions(), throwsException);
+  });
+
+  testWidgets('mission save stays open until a delayed response is shown', (
+    tester,
+  ) async {
+    final modules = await start(tester, const Size(1440, 900));
+    final origin = Uri.https('mission-test.invalid');
+    final claims = base64Url.encode(
+      utf8.encode(
+        jsonEncode({
+          'sub': 'mission-test-user',
+          'app_id': 'xy_car_app',
+          'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300,
+        }),
+      ),
+    );
+    var saves = 0;
+    var response = Completer<http.Response>();
+    final account = AccountSession(
+      ServiceSession(
+        AppJsonClient(
+          origin,
+          applicationId: 'xy_car_app',
+          client: MockClient((request) async {
+            final resource = request.url.path.split('/').last;
+            switch (resource) {
+              case 'bootstrap':
+                return http.Response(
+                  '{"csrf_token":"fixture","authenticated":true}',
+                  200,
+                );
+              case 'restore':
+                return http.Response(
+                  jsonEncode({
+                    'app_id': 'xy_car_app',
+                    'user_id': 'mission-test-user',
+                    'access_token': 'fixture.$claims.fixture',
+                  }),
+                  200,
+                );
+              case 'missions':
+                return http.Response('{"names":[],"next":null}', 200);
+              case 'mission':
+                expect(request.method, 'POST');
+                expect(jsonDecode(request.body), {
+                  'name': '延迟存档',
+                  'waypoints': [isA<Map>()],
+                });
+                saves++;
+                return response.future;
+            }
+            throw StateError('Unexpected request: ${request.url}');
+          }),
+        ),
+        browser: true,
+      ),
+      nativeStore: null,
+      preferences: SharedPreferences.getInstance,
+    );
+    modules.gateway.selectSession(account);
+    await modules.identity.restore();
+    await tester.pumpAndSettle();
+    expect(modules.identity.isVerified, isTrue);
+
+    await tap(tester, find.text('Map View'));
+    await tap(tester, find.text('添加航点'));
+    await tester.tapAt(const Offset(700, 360));
+    await tester.pumpAndSettle();
+    final archive = find.text('任务存档');
+    final dialog = find.byType(AlertDialog);
+    await tester.ensureVisible(archive);
+    await tap(tester, archive);
+    final name = find.descendant(of: dialog, matching: find.byType(TextField));
+    await tester.enterText(name, '延迟存档');
+    final save = find.widgetWithText(FilledButton, '保存当前航点');
+    final close = find.widgetWithText(TextButton, '关闭');
+    await tester.tap(save);
+    await tester.pump();
+    expect(saves, 1);
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(tester.widget<TextButton>(close).onPressed, isNull);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.byType(LinearProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pump();
+    expect(dialog, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(dialog, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(dialog, findsOneWidget);
+    expect(saves, 1);
+
+    response.complete(http.Response('{"detail":"unavailable"}', 503));
+    await tester.pumpAndSettle();
+    expect(dialog, findsOneWidget);
+    expect(find.text('账号存档暂不可用，请重试'), findsOneWidget);
+    expect(tester.widget<TextField>(name).controller!.text, '延迟存档');
+    expect(tester.widget<TextButton>(close).onPressed, isNotNull);
+
+    response = Completer<http.Response>();
+    await tester.tap(save);
+    await tester.pump();
+    expect(saves, 2);
+    response.complete(
+      http.Response(
+        '{"mission":{"name":"延迟存档","waypoints":[{"x":0.2,"y":0.4}]}}',
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(find.text('任务已保存'), findsOneWidget);
+    expect(find.text('1 航点数'), findsOneWidget);
+    await tap(tester, archive);
+    expect(tester.widget<TextField>(name).controller!.text, '延迟存档');
+    await tap(tester, close);
   });
 
   testWidgets(
@@ -1966,6 +2315,7 @@ Future<StationModules> start(
   Object? initialVehicleHistory,
   List<Map<String, Object?>> Function()? listedVehicles,
   http.Client? updateClient,
+  http.Client? assistantClient,
   native.UpdateInstaller? apkInstaller,
 }) async {
   await tester.binding.setSurfaceSize(size);
@@ -1982,6 +2332,7 @@ Future<StationModules> start(
   final modules = (await tester.runAsync(() async {
     final modules = await StationModules.start(
       updateClient: updateClient,
+      assistantClient: assistantClient,
       apkInstaller: apkInstaller,
       vehicleDiscoveryClient: MockClient((request) async {
         expect(request.url.path, '/api/v1/vehicles');

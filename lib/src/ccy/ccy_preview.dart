@@ -20,6 +20,7 @@ class CcyPreview extends StatefulWidget {
     required this.onStationSettings,
     required this.onThemeSettings,
     required this.onVehicleSettings,
+    this.onAssistant,
   });
 
   final Store store;
@@ -28,6 +29,7 @@ class CcyPreview extends StatefulWidget {
   final VoidCallback onStationSettings;
   final VoidCallback onThemeSettings;
   final VoidCallback onVehicleSettings;
+  final VoidCallback? onAssistant;
 
   @override
   State<CcyPreview> createState() => _CcyPreviewState();
@@ -78,6 +80,7 @@ class _CcyPreviewState extends State<CcyPreview> {
         onStationSettings: widget.onStationSettings,
         onThemeSettings: widget.onThemeSettings,
         onVehicleSettings: widget.onVehicleSettings,
+        onAssistant: widget.onAssistant,
         onToggleDemo: _toggleDemo,
       ),
     ),

@@ -6,11 +6,14 @@ class _Workspace extends StatelessWidget {
     required this.mobile,
     required this.compact,
     required this.camera,
+    required this.fullscreen,
     required this.video,
+    required this.fullscreenVideoActions,
     required this.foreground,
     required this.adding,
     required this.waypoints,
     required this.onSelectView,
+    required this.onToggleFullscreen,
     required this.onChangeMode,
     required this.onAdd,
     required this.onRemove,
@@ -19,24 +22,57 @@ class _Workspace extends StatelessWidget {
   });
 
   final _Translate tr;
-  final bool mobile, compact, camera, adding;
+  final bool mobile, compact, camera, fullscreen, adding;
   final Widget video;
-  final Widget? foreground;
+  final Widget? foreground, fullscreenVideoActions;
   final List<Offset> waypoints;
   final ValueChanged<bool> onSelectView, onChangeMode;
   final ValueChanged<Offset> onAdd;
   final ValueChanged<int> onRemove;
   final VoidCallback onClear, onOpenChart;
+  final VoidCallback? onToggleFullscreen;
 
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      video,
+      MouseRegion(
+        cursor: onToggleFullscreen == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onToggleFullscreen,
+          child: video,
+        ),
+      ),
       // Keep the browser video element in the compositor under an opaque view.
       if (!camera)
         ColoredBox(color: _background, child: foreground ?? _map(context)),
-      if (!mobile && camera) Positioned(top: 16, left: 16, child: _views()),
+      if (!mobile && !fullscreen)
+        Positioned(top: 16, left: 16, child: _views()),
+      if (onToggleFullscreen != null)
+        Positioned(
+          top: 12,
+          right: 16,
+          child: Row(
+            children: [
+              ?fullscreenVideoActions,
+              _Control(
+                icon: Icon(
+                  fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                ),
+                tooltip: fullscreen
+                    ? tr('退出全屏', 'Exit full screen')
+                    : tr('全屏查看相机', 'View camera in full screen'),
+                onPressed: onToggleFullscreen,
+                width: 40,
+                height: 40,
+              ),
+            ],
+          ),
+        ),
     ],
   );
 
@@ -79,7 +115,6 @@ class _Workspace extends StatelessWidget {
             ),
           ),
         ),
-        if (!mobile) Positioned(top: 16, left: 16, child: _views()),
         Positioned(
           top: compact && !mobile ? 52 : 16,
           right: 16,
@@ -249,23 +284,26 @@ class _Workspace extends StatelessWidget {
   Widget _views() {
     return Row(
       children: [
-        _Control(
-          label: 'Map View',
-          selected: !camera,
-          background: const Color(0xff0b2330),
-          foreground: camera ? _muted : _cyan,
-          border: const Color(0xff164e63),
-          onPressed: () => onSelectView(false),
-          height: 26,
+        Semantics(
+          selected: camera,
+          child: _Control(
+            label: 'Main Camera',
+            selected: camera,
+            foreground: camera ? _cyan : _muted,
+            onPressed: () => onSelectView(true),
+            height: 26,
+          ),
         ),
         const SizedBox(width: 8),
-        _Control(
-          label: 'Main Camera',
-          selected: camera,
-          background: const Color(0xff11212e),
-          foreground: camera ? _cyan : _muted,
-          onPressed: () => onSelectView(true),
-          height: 26,
+        Semantics(
+          selected: !camera,
+          child: _Control(
+            label: 'Map View',
+            selected: !camera,
+            foreground: camera ? _muted : _cyan,
+            onPressed: () => onSelectView(false),
+            height: 26,
+          ),
         ),
       ],
     );

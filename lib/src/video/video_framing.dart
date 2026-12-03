@@ -252,12 +252,14 @@ class VideoToolbarActions extends StatelessWidget {
     required this.zoom,
     required this.fit,
     required this.onToggleFit,
+    this.onDiagnose,
     this.dense = false,
   });
 
   final VideoZoom zoom;
   final VideoFit fit;
   final VoidCallback onToggleFit;
+  final VoidCallback? onDiagnose;
   final bool dense;
 
   @override
@@ -272,6 +274,13 @@ class VideoToolbarActions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (onDiagnose case final diagnose?)
+          IconButton(
+            style: style,
+            tooltip: localized(context, '诊断画面', 'Diagnose video'),
+            icon: const Icon(Icons.support_agent_outlined, size: 20),
+            onPressed: diagnose,
+          ),
         IconButton(
           key: const ValueKey('video.fit'),
           style: style,

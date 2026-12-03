@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:app_client/app_client.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/service_config.dart';
@@ -48,6 +49,9 @@ final class AccountSession {
   bool _disposed = false;
 
   Uri get origin => _session.client.origin;
+  Uri? get syncProxyEndpoint => _session.client.baseUri.path == '/api/'
+      ? _session.client.baseUri.resolve('powersync/')
+      : null;
 
   String get _signedOutKey =>
       'xy_car_app.signed_out.${_session.client.origin.origin}';
@@ -137,6 +141,57 @@ final class AccountSession {
     Map<String, dynamic>? body,
     String? expectedUser,
   }) async {
+    final authorized = await _authorization(expectedUser);
+    return authorized.request(path, body: body, get: body == null);
+  }
+
+  Future<http.StreamedResponse> runAssistant(
+    http.Request input, {
+    required String expectedUser,
+    required http.Client transport,
+  }) async {
+    final authorized = await _authorization(expectedUser);
+    final token = await authorized.accessToken();
+    if (!authorized.active || authorized.needsLogin) {
+      throw const AppClientFailure('账号状态已变化', code: 'cancelled');
+    }
+    final appId = _session.client.applicationId ?? xyCarAppId;
+    final endpoint = _session.client.baseUri.resolve('v1/apps/$appId/ai/agent');
+    final run = jsonDecode(input.body) as Map<String, dynamic>;
+    final messages = (run['messages'] as List).reversed.take(16).toList();
+    String body;
+    do {
+      run['messages'] = messages.reversed.toList();
+      body = jsonEncode(run);
+      if (utf8.encode(body).length <= 128 * 1024 || messages.length <= 1) break;
+      messages.removeLast();
+    } while (true);
+    final request =
+        http.AbortableRequest(
+            'POST',
+            endpoint,
+            abortTrigger: input is http.AbortableRequest
+                ? input.abortTrigger
+                : null,
+          )
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'text/event-stream',
+            'Content-Type': 'application/json; charset=utf-8',
+            'Authorization': 'Bearer $token',
+            'X-App-ID': appId,
+          })
+          ..body = body;
+    final response = await transport.send(request);
+    if (!authorized.active) {
+      await response.stream.listen(null).cancel();
+      throw const AppClientFailure('账号状态已变化', code: 'cancelled');
+    }
+    if (response.statusCode == 401) authorized.rejectAccess();
+    return response;
+  }
+
+  Future<AuthorizedService> _authorization(String? expectedUser) async {
     if (_authorized == null || _authorized!.needsLogin) await restore();
     final authorized = _authorized;
     if (authorized == null || authorized.needsLogin) {
@@ -147,7 +202,7 @@ final class AccountSession {
       throw const AppClientFailure('账号状态已变化，请重新登录', status: 401);
     }
     _requestUser = authorized.userId;
-    return authorized.request(path, body: body, get: body == null);
+    return authorized;
   }
 
   AccountIdentity _authorize(

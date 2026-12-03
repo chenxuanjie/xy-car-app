@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 enum VehicleRoute { lan, remote, hotspot }
@@ -41,16 +42,36 @@ final class DiscoveredVehicle {
   final String? lanIp;
   final DateTime lastSeen;
 
-  factory DiscoveredVehicle.fromJson(Map<String, dynamic> vehicle) =>
-      DiscoveredVehicle(
-        id: vehicle['vehicle_id'] as String,
-        online: vehicle['status'] == 'online',
-        networkMode: vehicle['network_mode'] as String?,
-        lanIp: vehicle['lan_ip'] as String?,
-        lastSeen: DateTime.fromMillisecondsSinceEpoch(
-          (vehicle['last_seen'] as int) * 1000,
-        ),
-      );
+  // DateTime supports 100 million days either side of the epoch.
+  static const _maxEpochSeconds = 8640000000000;
+
+  factory DiscoveredVehicle.fromJson(Object? value) {
+    if (value is! Map<String, dynamic>) {
+      throw const FormatException('Vehicle entry is not an object');
+    }
+    final id = value['vehicle_id'];
+    final status = value['status'];
+    final mode = value['network_mode'];
+    final ip = value['lan_ip'];
+    final lastSeen = value['last_seen'];
+    if (id is! String ||
+        id.trim().isEmpty ||
+        status is! String ||
+        mode is! String? ||
+        ip is! String? ||
+        lastSeen is! int ||
+        lastSeen < -_maxEpochSeconds ||
+        lastSeen > _maxEpochSeconds) {
+      throw const FormatException('Invalid vehicle entry fields');
+    }
+    return DiscoveredVehicle(
+      id: id,
+      online: status == 'online',
+      networkMode: mode,
+      lanIp: ip,
+      lastSeen: DateTime.fromMillisecondsSinceEpoch(lastSeen * 1000),
+    );
+  }
 }
 
 final class VehicleDirectory {
@@ -111,12 +132,31 @@ final class VehicleDirectory {
       if (response.statusCode != 200) {
         throw http.ClientException('Vehicle list HTTP ${response.statusCode}');
       }
-      final body =
-          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return [
-        for (final item in body['vehicles'] as List<dynamic>)
-          DiscoveredVehicle.fromJson(item as Map<String, dynamic>),
-      ];
+      final body = jsonDecode(utf8.decode(response.bodyBytes));
+      if (body case {'vehicles': final List<dynamic> entries}) {
+        final vehicles = <DiscoveredVehicle>[];
+        var skipped = 0;
+        int? firstInvalidIndex;
+        for (var index = 0; index < entries.length; index++) {
+          try {
+            vehicles.add(DiscoveredVehicle.fromJson(entries[index]));
+          } on FormatException {
+            firstInvalidIndex ??= index;
+            skipped++;
+          }
+        }
+        if (firstInvalidIndex != null) {
+          debugPrint(
+            'Vehicle discovery skipped $skipped of ${entries.length} malformed records '
+            '(first at index $firstInvalidIndex)',
+          );
+          if (vehicles.isEmpty) {
+            throw const FormatException('No valid records in vehicle list');
+          }
+        }
+        return vehicles;
+      }
+      throw const FormatException('Invalid vehicle list response');
     } finally {
       timeout.cancel();
     }

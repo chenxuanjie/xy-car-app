@@ -48,6 +48,7 @@ class _MissionArchiveState extends State<_MissionArchive> {
   String? _next;
   String? _notice;
   bool _working = false;
+  bool _saving = false;
   bool _listed = false;
 
   @override
@@ -62,10 +63,14 @@ class _MissionArchiveState extends State<_MissionArchive> {
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool saving = false,
+  }) async {
     if (_working) return;
     setState(() {
       _working = true;
+      _saving = saving;
       _notice = null;
     });
     try {
@@ -75,7 +80,12 @@ class _MissionArchiveState extends State<_MissionArchive> {
         setState(() => _notice = _stationDataError(error, widget.tr));
       }
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) {
+        setState(() {
+          _working = false;
+          _saving = false;
+        });
+      }
     }
   }
 
@@ -107,12 +117,12 @@ class _MissionArchiveState extends State<_MissionArchive> {
       SnackBar(content: Text(widget.tr('任务已保存', 'Mission saved'))),
     );
     Navigator.pop(context, mission);
-  });
+  }, saving: true);
 
   @override
   Widget build(BuildContext context) {
     final tr = widget.tr;
-    return AlertDialog(
+    final dialog = AlertDialog(
       backgroundColor: _surface,
       title: Text(tr('任务存档', 'Saved missions')),
       content: SizedBox(
@@ -170,7 +180,11 @@ class _MissionArchiveState extends State<_MissionArchive> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _saving
+              ? null
+              : () {
+                  if (!_saving) Navigator.pop(context);
+                },
           child: Text(tr('关闭', 'Close')),
         ),
         FilledButton(
@@ -179,5 +193,6 @@ class _MissionArchiveState extends State<_MissionArchive> {
         ),
       ],
     );
+    return PopScope<StationMission>(canPop: !_saving, child: dialog);
   }
 }
