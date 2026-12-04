@@ -151,6 +151,7 @@ class _CameraVideoSettingsState extends State<CameraVideoSettings> {
               onChanged: current == null || _busy ? null : _changeMode,
             ),
             CcyOptionRow<VideoResolution>(
+              key: const ValueKey(videoResolutionPreference),
               label: localized(context, '视频分辨率', 'Video resolution'),
               value: profile.resolution,
               choices: [
@@ -165,6 +166,7 @@ class _CameraVideoSettingsState extends State<CameraVideoSettings> {
                   : (value) => _save(videoResolutionPreference, value.value),
             ),
             CcyOptionRow<VideoFrameRate>(
+              key: const ValueKey(videoFrameRatePreference),
               label: localized(context, '视频帧率', 'Video frame rate'),
               value: profile.frameRate,
               choices: [

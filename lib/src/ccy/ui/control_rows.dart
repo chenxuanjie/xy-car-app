@@ -798,10 +798,10 @@ class _CcyHoldActionState extends State<CcyHoldAction>
   @override
   Widget build(BuildContext context) {
     final color = widget.danger ? T.danger : T.accent;
-    return GestureDetector(
-      onTapDown: (_) => _controller.forward(),
-      onTapUp: (_) => _controller.stop(),
-      onTapCancel: () => _controller.stop(),
+    return Listener(
+      onPointerDown: (_) => _controller.forward(),
+      onPointerUp: (_) => _controller.stop(),
+      onPointerCancel: (_) => _controller.stop(),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: Container(
