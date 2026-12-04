@@ -1,4 +1,7 @@
 import 'package:app_module_api/app_module_api.dart';
+
+import 'settings_theme.dart';
+export 'settings_theme.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -6,188 +9,6 @@ import 'package:flutter/material.dart';
 import '../theme/tokens.dart';
 import '../theme/type.dart';
 import 'kit.dart';
-
-/// 两档视觉强度：
-///   lite  —— 只换配色/字体/直角（控件保持 Material 形状）
-///   heavy —— 再叠加自绘分段器与切角开关，行高更紧凑
-enum CcyUiStyle { lite, heavy }
-
-const String _styleName = String.fromEnvironment(
-  'CCY_UI_STYLE',
-  defaultValue: 'lite',
-);
-
-CcyUiStyle get ccyUiStyle =>
-    _styleName == 'heavy' ? CcyUiStyle.heavy : CcyUiStyle.lite;
-
-const double _hair = 1;
-
-/// 把设置页里的 Material 控件压到 CCY 的色板与字体上。
-ThemeData ccySettingsTheme() {
-  final heavy = ccyUiStyle == CcyUiStyle.heavy;
-  final base = ThemeData.dark(useMaterial3: true);
-  return base.copyWith(
-    scaffoldBackgroundColor: T.bg,
-    canvasColor: T.bg,
-    colorScheme: const ColorScheme.dark(
-      primary: T.accent,
-      onPrimary: T.onAccent,
-      surface: T.panel,
-      onSurface: T.text1,
-      surfaceContainerHighest: T.raised,
-      outline: T.hair,
-      error: T.danger,
-      errorContainer: Color(0x2EDE5B5B),
-      onErrorContainer: T.danger,
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: T.slot,
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      hintStyle: sans(TS.caption, T.text3),
-      labelStyle: sans(TS.caption, T.text3),
-      border: const OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
-        borderSide: BorderSide(color: T.hair, width: _hair),
-      ),
-      enabledBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
-        borderSide: BorderSide(color: T.hair, width: _hair),
-      ),
-      focusedBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
-        borderSide: BorderSide(color: T.accentEdge, width: _hair),
-      ),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: ButtonStyle(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: WidgetStateProperty.all(const Size(0, 32)),
-        padding: WidgetStateProperty.all(
-          const EdgeInsets.symmetric(horizontal: 14),
-        ),
-        shape: WidgetStateProperty.all(
-          const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-        ),
-        textStyle: WidgetStateProperty.all(sans(TS.caption, T.text1)),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.disabled)
-              ? T.raised
-              : T.accent.withValues(alpha: 0.38),
-        ),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.disabled) ? T.text3 : T.text1,
-        ),
-        side: WidgetStateProperty.all(
-          const BorderSide(color: T.accentEdge, width: _hair),
-        ),
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: ButtonStyle(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: WidgetStateProperty.all(const Size(0, 30)),
-        padding: WidgetStateProperty.all(
-          const EdgeInsets.symmetric(horizontal: 12),
-        ),
-        shape: WidgetStateProperty.all(
-          const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-        ),
-        textStyle: WidgetStateProperty.all(sans(TS.caption, T.text1)),
-        side: WidgetStateProperty.all(
-          const BorderSide(color: T.hair, width: _hair),
-        ),
-      ),
-    ),
-    checkboxTheme: CheckboxThemeData(
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-      side: const BorderSide(color: T.hair, width: _hair),
-      fillColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? T.accent : Colors.transparent,
-      ),
-      checkColor: WidgetStateProperty.all(T.bg),
-    ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: T.bg,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      titleTextStyle: sans(TS.title, T.text1, w: FontWeight.w600),
-      iconTheme: const IconThemeData(color: T.text2, size: 18),
-    ),
-    cardTheme: CardThemeData(
-      color: T.panel,
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.zero,
-        side: const BorderSide(color: T.hair, width: _hair),
-      ),
-    ),
-    listTileTheme: ListTileThemeData(
-      dense: heavy,
-      iconColor: T.text2,
-      textColor: T.text1,
-      titleTextStyle: sans(TS.body, T.text1),
-      subtitleTextStyle: sans(TS.caption, T.text3),
-      minVerticalPadding: heavy ? 2 : 8,
-      horizontalTitleGap: 10,
-      minLeadingWidth: 18,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-    ),
-    dividerTheme: const DividerThemeData(
-      color: T.hair,
-      thickness: _hair,
-      space: _hair,
-    ),
-    switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? T.onAccent : T.text3,
-      ),
-      trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? T.accent : T.slot,
-      ),
-      trackOutlineColor: WidgetStateProperty.all(T.hair),
-    ),
-    segmentedButtonTheme: SegmentedButtonThemeData(
-      style: ButtonStyle(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: WidgetStateProperty.all(const Size(0, 26)),
-        maximumSize: WidgetStateProperty.all(const Size(260, 30)),
-        padding: WidgetStateProperty.all(
-          const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        ),
-        textStyle: WidgetStateProperty.all(sans(TS.caption, T.text1)),
-        shape: WidgetStateProperty.all(
-          const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-        ),
-        side: WidgetStateProperty.all(
-          const BorderSide(color: T.hair, width: _hair),
-        ),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected)
-              ? T.accent.withValues(alpha: 0.38)
-              : T.panel,
-        ),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? T.text1 : T.text2,
-        ),
-      ),
-    ),
-    snackBarTheme: SnackBarThemeData(
-      backgroundColor: T.raised,
-      contentTextStyle: sans(TS.caption, T.text1),
-      behavior: SnackBarBehavior.floating,
-    ),
-    textTheme: base.textTheme.apply(
-      bodyColor: T.text1,
-      displayColor: T.text1,
-    ),
-    splashFactory: NoSplash.splashFactory,
-    highlightColor: Colors.transparent,
-  );
-}
 
 /// 通用区块：切角面板 + 标题行 + 内边距，供页面内容统一装箱。
 class CcySection extends StatelessWidget {
@@ -217,7 +38,7 @@ class CcySection extends StatelessWidget {
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: T.hair, width: _hair)),
+              border: Border(bottom: BorderSide(color: T.hair, width: ccyHair)),
             ),
             child: Row(
               children: [
@@ -290,8 +111,8 @@ ThemeData ccyPageTheme() {
     ),
     dividerTheme: const DividerThemeData(
       color: T.hair,
-      thickness: _hair,
-      space: _hair,
+      thickness: ccyHair,
+      space: ccyHair,
     ),
   );
 }
@@ -370,7 +191,7 @@ class _Head extends StatelessWidget {
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: T.hair, width: _hair)),
+        border: Border(bottom: BorderSide(color: T.hair, width: ccyHair)),
       ),
       child: Row(
         children: [
@@ -424,7 +245,7 @@ class _Group extends StatelessWidget {
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: T.hair, width: _hair)),
+              border: Border(bottom: BorderSide(color: T.hair, width: ccyHair)),
             ),
             child: Row(
               children: [
@@ -444,7 +265,7 @@ class _Group extends StatelessWidget {
               options: options,
             ),
             if (i != rows.length - 1)
-              const Divider(height: _hair, thickness: _hair, color: T.hair),
+              const Divider(height: ccyHair, thickness: ccyHair, color: T.hair),
           ],
         ],
       ),
@@ -684,7 +505,7 @@ class _SelectButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: T.slot,
-        border: Border.all(color: T.hair, width: _hair),
+        border: Border.all(color: T.hair, width: ccyHair),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -761,12 +582,12 @@ class _Segmented extends StatelessWidget {
     final keys = choices.keys.toList();
     return Container(
       height: 26,
-      decoration: BoxDecoration(border: Border.all(color: T.hair, width: _hair)),
+      decoration: BoxDecoration(border: Border.all(color: T.hair, width: ccyHair)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           for (var i = 0; i < keys.length; i++) ...[
-            if (i != 0) const VerticalDivider(width: _hair, color: T.hair),
+            if (i != 0) const VerticalDivider(width: ccyHair, color: T.hair),
             GestureDetector(
               onTap: () => onChanged(keys[i]),
               child: Container(
@@ -809,7 +630,7 @@ class _Switch extends StatelessWidget {
           alignment: on ? Alignment.centerRight : Alignment.centerLeft,
           decoration: BoxDecoration(
             color: on ? T.accent.withValues(alpha: 0.38) : T.slot,
-            border: Border.all(color: on ? T.accentEdge : T.hair, width: _hair),
+            border: Border.all(color: on ? T.accentEdge : T.hair, width: ccyHair),
           ),
           child: Container(
             width: 14,
