@@ -185,7 +185,13 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
 
   Widget _preview(LayoutDraft draft) {
     final layout = parseLayout(draft.toJson());
-    return SingleChildScrollView(
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(width: 64, child: _blockStrip(draft)),
+        const VerticalDivider(width: 1, color: T.hair),
+        Expanded(
+          child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       child: Center(
         child: ConstrainedBox(
@@ -200,6 +206,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
                   card: layout.cards.first,
                   capabilities: draft.capabilities,
                   runtime: _runtime!,
+                  highlightIndex: draft.selectedIndex,
                 ),
               ),
               const SizedBox(height: 12),
@@ -239,8 +246,77 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
           ),
         ),
       ),
+          ),
+        ),
+      ],
     );
   }
+
+  /// 卡片左侧的拖拽块：点选高亮、拖动排序。
+  Widget _blockStrip(LayoutDraft draft) {
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 16),
+      buildDefaultDragHandles: false,
+      itemCount: draft.controls.length,
+      onReorder: (oldIndex, newIndex) {
+        var target = newIndex;
+        if (target > oldIndex) target -= 1;
+        final delta = target - oldIndex;
+        if (delta != 0) draft.move(oldIndex, delta);
+      },
+      itemBuilder: (context, index) {
+        final control = draft.controls[index];
+        final selected = draft.selectedIndex == index;
+        return Padding(
+          key: ValueKey('block-${index}-${control.kind}'),
+          padding: const EdgeInsets.only(bottom: 6),
+          child: ReorderableDragStartListener(
+            index: index,
+            child: GestureDetector(
+            onTap: () => draft.select(index),
+            child: Container(
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? T.accent.withValues(alpha: 0.28) : T.panel,
+                border: Border.all(
+                  color: selected ? T.accent : T.hair,
+                  width: 1,
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    '${(index + 1).toString().padLeft(2, '0')}',
+                    style: mono(8, T.text3, ls: 0.6),
+                  ),
+                  Text(
+                    _shortKind(control.kind),
+                    style: mono(8.5, selected ? T.text1 : T.text2, ls: 0.4),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _shortKind(String kind) => switch (kind) {
+    'slider' => 'SLD',
+    'slider_bipolar' => 'BIP',
+    'vector2' => 'VEC',
+    'segmented' => 'SEG',
+    'toggle' => 'TOG',
+    'readout' => 'OUT',
+    'channels' => 'CH',
+    'threshold' => 'THR',
+    'action' => 'ACT',
+    _ => kind,
+  };
 
   Widget _inspector(LayoutDraft draft) {
     final control = draft.selected;

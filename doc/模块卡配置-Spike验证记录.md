@@ -225,3 +225,16 @@ V4-shape-mismatch     开关只能绑布尔参数，「velocity」是 number
 草稿模型 `LayoutDraft` 是纯数据（不含 Widget），7 条单测覆盖：初始化、添加、删除、排序、形状不匹配、绑定过滤、导出结构。
 
 修的一个显示问题：检查器的标签输入框用 `TextFormField(initialValue:)`，换选中项时不会重建，必须给 key（`ValueKey('label-<index>')`）。
+---
+
+## 10. 设计器：块列表 + 高亮 + 拖拽排序（2026-12-04）
+
+![块列表与高亮](spike/designer-blocks.png)
+
+卡片左侧新增一条**块列表**（每块 44 高，显示序号 + 控件缩写）：
+
+- **点击**块 → 选中该控件，卡片里对应控件的外边缘出现**天蓝色 1px 描边**（用 `foregroundDecoration`，不占布局、不引起位移）
+- **拖动**块 → 重排控件顺序，卡片实时跟随
+- 块上用 `ReorderableDragStartListener` 显式作为拖拽起点（默认句柄在桌面端不可靠）
+
+截图里：第 06 块被选中（SLD），卡片中「输出 / PWM」整行被蓝框标出；顺序已从上到下重排，原来的第 1 个控件现在排在第 6 位。

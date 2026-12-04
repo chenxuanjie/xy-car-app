@@ -15,12 +15,16 @@ class ModuleCardView extends StatelessWidget {
     required this.card,
     required this.capabilities,
     required this.runtime,
+    this.highlightIndex,
   });
 
   final ModuleLayout layout;
   final ModuleCard card;
   final Capabilities capabilities;
   final ModuleRuntime runtime;
+
+  /// 设计器用：高亮第 N 个控件的外边缘（不占布局）。
+  final int? highlightIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +57,15 @@ class ModuleCardView extends StatelessWidget {
               ],
             ),
           ),
-          for (final control in card.controls) _control(control),
+          for (var i = 0; i < card.controls.length; i++)
+            Container(
+              foregroundDecoration: i == highlightIndex
+                  ? BoxDecoration(
+                      border: Border.all(color: T.accent, width: 1),
+                    )
+                  : null,
+              child: _control(card.controls[i]),
+            ),
         ],
       ),
     );
