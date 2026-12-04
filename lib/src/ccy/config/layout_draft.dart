@@ -109,6 +109,9 @@ class LayoutDraft extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 拖动时用对象本身定位，避免列表重排后索引漂移。
+  int indexOfControl(ModuleControl control) => _controls.indexOf(control);
+
   void select(int? index) {
     _selectedIndex = index;
     notifyListeners();

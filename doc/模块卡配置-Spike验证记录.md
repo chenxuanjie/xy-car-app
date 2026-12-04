@@ -250,3 +250,18 @@ V4-shape-mismatch     开关只能绑布尔参数，「velocity」是 number
    换成 `Draggable + DragTarget`：拖到哪一块上就立即 `draft.move`，卡片在手里还没放下时已经重排好了。
 
 截图是**拖动未松手**的一帧：第 01 块浮在卡片上方，卡片里「运动构型」已排到第一位。
+### 10.2 修一个拖拽顺序 bug（2026-12-04）
+
+**现象**：A、B、C 三块，按住 A 往下拖。跨过 B 后顺序正常（B、A、C）；继续跨过 C，期望 B、C、A，实际得到 A、C、B。
+
+**根因**：`Draggable<int>(data: index)` 的 `data` 在拖动开始那一刻就固定成起始索引 0。落点回调里用 `details.data` 当移动源，第二次移动时源仍是 0，把已经排到第一位的 B 挪走了。
+
+**修法**：不再用索引，改为跟踪被拖动的控件对象本身：
+
+    ModuleControl? _draggingControl;
+    final from = draft.indexOfControl(_draggingControl!);
+    draft.move(from, i - from);
+
+对象在重排中身份不变（`move` 只做 remove/insert），所以无论列表怎么变都能定位到它。
+
+**回归测试**：`test/layout_draft_test.dart` 新增「连续下移两次得到 B、C、A」，8 条全绿。

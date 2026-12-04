@@ -26,7 +26,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
   LayoutDraft? _draft;
   ModuleRuntime? _runtime;
   Timer? _ticker;
-  int? _dragging;
+  ModuleControl? _draggingControl;
 
   @override
   void initState() {
@@ -261,10 +261,11 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
           DragTarget<int>(
             key: ValueKey('slot-${i}'),
             onWillAcceptWithDetails: (details) {
-              final from = details.data;
-              if (_dragging == null || from == i) return false;
+              final control = _draggingControl;
+              if (control == null) return false;
+              final from = draft.indexOfControl(control);
+              if (from < 0 || from == i) return false;
               draft.move(from, i - from);
-              setState(() => _dragging = i);
               return true;
             },
             builder: (context, candidates, rejected) => _block(draft, i),
@@ -276,7 +277,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
   Widget _block(LayoutDraft draft, int index) {
     final control = draft.controls[index];
     final selected = draft.selectedIndex == index;
-    final isDragging = _dragging == index;
+    final isDragging = _draggingControl == control;
     Widget face({double opacity = 1}) => Opacity(
       opacity: opacity,
       child: Container(
@@ -308,9 +309,10 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
       child: Draggable<int>(
         data: index,
         dragAnchorStrategy: pointerDragAnchorStrategy,
-        onDragStarted: () => setState(() => _dragging = index),
-        onDragEnd: (_) => setState(() => _dragging = null),
-        onDraggableCanceled: (_, __) => setState(() => _dragging = null),
+        onDragStarted: () => setState(() => _draggingControl = control),
+        onDragEnd: (_) => setState(() => _draggingControl = null),
+        onDraggableCanceled: (_, __) =>
+            setState(() => _draggingControl = null),
         feedback: Material(color: Colors.transparent, child: face(opacity: 0.9)),
         childWhenDragging: face(opacity: 0.25),
         child: GestureDetector(

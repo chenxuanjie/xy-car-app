@@ -101,6 +101,30 @@ void main() {
     expect(draft.bindingsFor('slider'), isNot(contains('heading_hold')));
   });
 
+  test('拖动用对象定位：连续下移两次得到 B、C、A', () {
+    final draft = _draft();
+    draft.add('toggle'); // B
+    draft.add('segmented'); // C
+    final a = draft.controls.first;
+    expect(a.kind, 'slider');
+
+    // 第一次：A 与 B 互换
+    draft.move(draft.indexOfControl(a), 1);
+    expect(draft.controls.map((c) => c.kind).toList(), [
+      'toggle',
+      'slider',
+      'segmented',
+    ]);
+
+    // 第二次：再用对象定位 A，应该继续下移一位
+    draft.move(draft.indexOfControl(a), 1);
+    expect(draft.controls.map((c) => c.kind).toList(), [
+      'toggle',
+      'segmented',
+      'slider',
+    ]);
+  });
+
   test('导出 JSON 结构正确', () {
     final draft = _draft();
     final json = draft.toJson();
