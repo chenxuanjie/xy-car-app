@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'card_runtime.dart';
 
 /// 能力清单（capabilities.json）：设备「能做什么」。
 class Capabilities {
@@ -206,8 +206,8 @@ ModuleLayout parseLayout(Map<String, Object?> json) {
   );
 }
 
-/// 极小的演示运行时：真实项目里由 Store 提供。
-class ModuleRuntime extends ChangeNotifier {
+/// 极小的演示运行时：真实项目里由 StoreCardRuntime 替代。
+class ModuleRuntime extends CardRuntime {
   ModuleRuntime(this.capabilities) {
     for (final entry in capabilities.properties.entries) {
       values[entry.key] = switch (entry.value.type) {
@@ -233,44 +233,56 @@ class ModuleRuntime extends ChangeNotifier {
   final Map<String, Object?> values = {};
   String? lastAction;
 
+  @override
   double number(String id) => (values[id] as num?)?.toDouble() ?? 0;
+  @override
   bool flag(String id) => values[id] == true;
+  @override
   String text(String id) => '${values[id] ?? ''}';
 
+  @override
   void setNumber(String id, double value) {
     values[id] = value;
     notifyListeners();
   }
 
+  @override
   void setFlag(String id, bool value) {
     values[id] = value;
     notifyListeners();
   }
 
+  @override
   void setText(String id, String value) {
     values[id] = value;
     notifyListeners();
   }
 
+  @override
   Map<String, double> vector(String id) =>
       (values[id] as Map?)?.cast<String, double>() ?? {'x': 0.0, 'y': 0.0};
 
+  @override
   List<Map<String, Object?>> channels(String id) =>
       (values[id] as List?)?.cast<Map<String, Object?>>() ?? const [];
 
+  @override
   Map<String, double> pair(String id) =>
       (values[id] as Map?)?.cast<String, double>() ?? {'low': 0.0, 'high': 1.0};
 
+  @override
   void setVector(String id, double x, double y) {
     values[id] = {'x': x, 'y': y};
     notifyListeners();
   }
 
+  @override
   void setPair(String id, double low, double high) {
     values[id] = {'low': low, 'high': high};
     notifyListeners();
   }
 
+  @override
   void run(String actionId) {
     lastAction = actionId;
     notifyListeners();

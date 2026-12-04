@@ -37,6 +37,9 @@ class ConfigLoader {
   static const String demoCapabilitiesPath =
       'assets/config/demo_all.capabilities.json';
   static const String demoLayoutPath = 'assets/config/demo_all.layout.json';
+  static const String liveCapabilitiesPath =
+      'assets/config/live.capabilities.json';
+  static const String liveLayoutPath = 'assets/config/live.layout.json';
 
   Future<ConfigBundle> load({
     String capabilitiesAsset = capabilitiesPath,

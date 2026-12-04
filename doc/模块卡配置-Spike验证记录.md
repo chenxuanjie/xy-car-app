@@ -265,3 +265,28 @@ V4-shape-mismatch     开关只能绑布尔参数，「velocity」是 number
 对象在重排中身份不变（`move` 只做 remove/insert），所以无论列表怎么变都能定位到它。
 
 **回归测试**：`test/layout_draft_test.dart` 新增「连续下移两次得到 B、C、A」，8 条全绿。
+---
+
+## 11. 配置卡接真实 Store（2026-12-04）
+
+![实时配置卡](spike/live-card.png)
+
+新增一层抽象 `CardRuntime`，渲染器只认它，不关心数据来自演示还是真实链路：
+
+| 实现 | 数据来源 | 用途 |
+| --- | --- | --- |
+| `ModuleRuntime` | 内存 + 定时器 | 预览、设计器 |
+| `StoreCardRuntime` | CCY `Store`（motion/state、system/link） | 真实链路 |
+
+映射关系：
+
+| 卡片 id | Store 字段 |
+| --- | --- |
+| `v` / `w` | `motion.v` / `motion.w` |
+| `rtt` / `loss` | `system/link` 的 `rttMs` / `loss` |
+| `rpm` | `motion.rpm`（前 4 个）→ 通道表 A–D |
+| 急停 / 解除 | `store.eStop()` / `store.clearEStop()` |
+
+**当前截图里全是 0**：本机没有连接车辆，`Store` 里没有遥测。接上车后数值会实时刷新（`Store` 变化 → `notifyListeners` → 卡片重建）。
+
+写路径（`setNumber` 等）目前发 `set_param` / `set_cmd`，属于**临时约定**，等后端确定命令协议再改。

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "minRuntime": "1.0.0",
+  "module": "urn:xycar:live",
+  "title": "实时链路",
+  "cards": [
+    {
+      "id": "main",
+      "controls": [
+        {
+          "kind": "readout",
+          "binding": "v",
+          "label": "速度 / V"
+        },
+        {
+          "kind": "readout",
+          "binding": "w",
+          "label": "角速度 / W"
+        },
+        {
+          "kind": "readout",
+          "binding": "rtt",
+          "label": "往返延迟 / RTT"
+        },
+        {
+          "kind": "readout",
+          "binding": "loss",
+          "label": "丢包 / LOSS"
+        },
+        {
+          "kind": "channels",
+          "binding": "rpm",
+          "label": "轮速 / RPM"
+        },
+        {
+          "kind": "action",
+          "action": "estop",
+          "label": "急停 / E-STOP"
+        },
+        {
+          "kind": "action",
+          "action": "clear_estop",
+          "label": "解除急停 / CLEAR"
+        }
+      ]
+    }
+  ]
+}

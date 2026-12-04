@@ -18,6 +18,7 @@ import 'src/ccy/data/web_socket_transport.dart';
 import 'src/ccy/theme/tokens.dart';
 import 'src/ccy/theme/type.dart';
 import 'src/ccy/config/config_designer_page.dart';
+import 'src/ccy/config/config_live_page.dart';
 import 'src/ccy/config/config_preview_page.dart';
 import 'src/ccy/ui/ccy_button.dart';
 import 'src/ccy/ui/kit.dart';
@@ -587,6 +588,20 @@ class _StationState extends State<_Station> {
                           MaterialPageRoute<void>(
                             builder: (_) =>
                                 const ConfigPreviewPage(scenario: 'demo'),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
+                      id: 'dev.config.live',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.sensors_outlined),
+                        title: const Text('实时配置卡'),
+                        subtitle: const Text('用真实遥测驱动同一套渲染器'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ConfigLivePage(store: _vehicleLink),
                           ),
                         ),
                       ),

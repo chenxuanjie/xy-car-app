@@ -1,0 +1,45 @@
+{
+  "id": "urn:xycar:live",
+  "title": "实时链路",
+  "version": 1,
+  "properties": {
+    "v": {
+      "type": "number",
+      "title": "速度 / V",
+      "unit": "m/s",
+      "readOnly": true
+    },
+    "w": {
+      "type": "number",
+      "title": "角速度 / W",
+      "unit": "rad/s",
+      "readOnly": true
+    },
+    "rtt": {
+      "type": "number",
+      "title": "往返延迟 / RTT",
+      "unit": "ms",
+      "readOnly": true
+    },
+    "loss": {
+      "type": "number",
+      "title": "丢包 / LOSS",
+      "unit": "%",
+      "readOnly": true
+    },
+    "rpm": {
+      "type": "array",
+      "title": "轮速 / RPM"
+    }
+  },
+  "actions": {
+    "estop": {
+      "title": "急停 / E-STOP",
+      "danger": true,
+      "hold": true
+    },
+    "clear_estop": {
+      "title": "解除急停 / CLEAR"
+    }
+  }
+}

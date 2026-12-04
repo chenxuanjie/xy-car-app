@@ -4,6 +4,7 @@ import '../theme/tokens.dart';
 import '../theme/type.dart';
 import '../ui/control_rows.dart';
 import '../ui/kit.dart';
+import 'card_runtime.dart';
 import 'module_config.dart';
 
 /// 把一份 layout 渲染成 CCY 卡片。
@@ -21,7 +22,7 @@ class ModuleCardView extends StatelessWidget {
   final ModuleLayout layout;
   final ModuleCard card;
   final Capabilities capabilities;
-  final ModuleRuntime runtime;
+  final CardRuntime runtime;
 
   /// 设计器用：高亮第 N 个控件的外边缘（不占布局）。
   final int? highlightIndex;
