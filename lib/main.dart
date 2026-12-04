@@ -17,6 +17,7 @@ import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
 import 'src/ccy/theme/tokens.dart';
 import 'src/ccy/theme/type.dart';
+import 'src/ccy/config/config_designer_page.dart';
 import 'src/ccy/config/config_preview_page.dart';
 import 'src/ccy/ui/ccy_button.dart';
 import 'src/ccy/ui/kit.dart';
@@ -586,6 +587,20 @@ class _StationState extends State<_Station> {
                           MaterialPageRoute<void>(
                             builder: (_) =>
                                 const ConfigPreviewPage(scenario: 'demo'),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
+                      id: 'dev.config.designer',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.design_services_outlined),
+                        title: const Text('布局设计器'),
+                        subtitle: const Text('增删排序 + 实时校验 + 导出 JSON'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ConfigDesignerPage(),
                           ),
                         ),
                       ),
