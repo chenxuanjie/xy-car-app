@@ -119,3 +119,34 @@ V4-shape-mismatch     开关只能绑布尔参数，「velocity」是 number
 | 预览页 | `lib/src/ccy/config/config_preview_page.dart` |
 | 单测 | `test/config_validator_test.dart` |
 | 方案书 | `doc/模块卡配置-Spike方案书.md` |
+---
+
+## 6. 追加：渲染层与生产卡共用（2026-12-04 晚）
+
+### 做了什么
+
+新增 `lib/src/ccy/ui/control_rows.dart`，把控件外观收成一份，**生产卡与配置卡都调它**：
+
+| 组件 | 对应设计 | 说明 |
+| --- | --- | --- |
+| `CcyValueRow` | S1 / S6 | 标签 + 读数 + 单位，可选状态点与陈旧标记 |
+| `CcySlider` | S1 | 轨道 3px，**手柄改成 21px 方块**（旧圆环 14 的 1.5 倍） |
+| `CcyPillSwitch` | S4 | 38×21 胶囊 + 15px 圆钮 |
+| `CcySegmentedRow` | S3 | 整组描边、等分格、选中填强调色 |
+| `CcyActionButton` | S5 | 整行按钮，destructive 红描边 + PRESS / DESTRUCTIVE 提示 |
+
+`controls.dart` 的 `ScalarControl` 与 `ToggleControl` 改为复用这些组件（逻辑与节流、乐观锁都不动），
+`module_card_view.dart` 也全部改用它，从此两边不会再漂。
+
+### 为什么手柄改成方块
+
+设计稿是 14px 空心圆环，鼠标不好点。改成 **21px 方框**（边长 1.5 倍），命中面积是原来的 2.25 倍；
+方块形态也和 S2 的二维游标、S8 的阈值手柄一致。
+
+### 验证
+
+![共用组件后的卡片](spike/card-ok.png)
+
+- 滑杆、分段器、开关、遥测行、触发按钮的视觉全部来自设计稿
+- `flutter test` 10 条仍全绿，`flutter analyze` 无 error / warning
+- 生产卡与配置卡共用同一批组件（生产卡在当前演示态下没有模块数据，未截到卡；组件层已确认复用）
