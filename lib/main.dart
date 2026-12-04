@@ -17,6 +17,7 @@ import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
 import 'src/ccy/theme/tokens.dart';
 import 'src/ccy/theme/type.dart';
+import 'src/ccy/config/config_preview_page.dart';
 import 'src/ccy/ui/ccy_button.dart';
 import 'src/ccy/ui/kit.dart';
 import 'src/ccy/ui/settings_shell.dart';
@@ -551,6 +552,41 @@ class _StationState extends State<_Station> {
                       id: vehicleOnlineNotificationPreference,
                       builder: (context) => VehicleNotificationSettings(
                         preferences: _modules.settings.preferences,
+                      ),
+                    ),
+                  ],
+                ),
+              if (const bool.fromEnvironment('CCY_CONFIG_SPIKE'))
+                SettingsGroup(
+                  title: (context) => localized(context, '开发', 'Developer'),
+                  icon: Icons.science_outlined,
+                  entries: [
+                    SettingsEntry(
+                      id: 'dev.config.normal',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.dashboard_customize_outlined),
+                        title: const Text('模块卡配置预览'),
+                        subtitle: const Text('由 capabilities.json + layout.json 生成'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ConfigPreviewPage(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
+                      id: 'dev.config.broken',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.bug_report_outlined),
+                        title: const Text('校验失败示例'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const ConfigPreviewPage(scenario: 'broken'),
+                          ),
+                        ),
                       ),
                     ),
                   ],
