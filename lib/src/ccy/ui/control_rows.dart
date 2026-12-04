@@ -176,7 +176,7 @@ class CcyPillSwitch extends StatelessWidget {
   }
 }
 
-/// 枚举（S3）：整组描边、等分格子、选中格填强调色。
+/// 枚举（S3）：每个选项独立成键，键间留 4px，右上角切角。
 class CcySegmentedRow extends StatelessWidget {
   const CcySegmentedRow({
     super.key,
@@ -200,47 +200,129 @@ class CcySegmentedRow extends StatelessWidget {
       children: [
         Text(label, style: mono(8.5, T.text3, ls: 1.0)),
         const SizedBox(height: 6),
-        Container(
-          height: 28,
-          decoration: BoxDecoration(
-            border: Border.all(color: T.hair, width: 1),
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < options.length; i++)
-                Expanded(
-                  child: GestureDetector(
-                    onTap: enabled && onChanged != null
-                        ? () => onChanged!(i)
-                        : null,
-                    child: Container(
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: i == selectedIndex
-                            ? (enabled ? T.accent : T.text3)
-                            : Colors.transparent,
-                        border: i == 0
-                            ? null
-                            : const Border(
-                                left: BorderSide(color: T.hair, width: 1),
-                              ),
-                      ),
-                      child: Text(
-                        options[i],
-                        style: sans(
-                          11,
-                          i == selectedIndex ? T.text1 : T.text2,
-                        ),
-                      ),
-                    ),
-                  ),
+        Row(
+          children: [
+            for (var i = 0; i < options.length; i++) ...[
+              if (i != 0) const SizedBox(width: 4),
+              Expanded(
+                child: _CutKey(
+                  label: options[i],
+                  selected: i == selectedIndex,
+                  enabled: enabled,
+                  onTap: enabled && onChanged != null
+                      ? () => onChanged!(i)
+                      : null,
                 ),
+              ),
             ],
-          ),
+          ],
         ),
       ],
     );
   }
+}
+
+/// 右上角切角的按键。
+class _CutKey extends StatelessWidget {
+  const _CutKey({
+    required this.label,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = selected ? (enabled ? T.accent : T.text3) : Colors.transparent;
+    final stroke = selected ? (enabled ? T.accent : T.text3) : T.hair;
+    return GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        child: CustomPaint(
+          painter: _CutKeyPainter(fill: fill, stroke: stroke),
+          child: ClipPath(
+            clipper: const _CutTopRight(7),
+            child: SizedBox(
+              height: 28,
+              child: Center(
+                child: Text(
+                  label,
+                  style: sans(
+                    11,
+                    selected ? T.text1 : (enabled ? T.text2 : T.text3),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CutTopRight extends CustomClipper<Path> {
+  const _CutTopRight(this.cut);
+  final double cut;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..moveTo(0, 0)
+    ..lineTo(size.width - cut, 0)
+    ..lineTo(size.width, cut)
+    ..lineTo(size.width, size.height)
+    ..lineTo(0, size.height)
+    ..close();
+
+  @override
+  bool shouldReclip(covariant _CutTopRight oldDelegate) =>
+      oldDelegate.cut != cut;
+}
+
+class _CutKeyPainter extends CustomPainter {
+  const _CutKeyPainter({required this.fill, required this.stroke});
+  final Color fill;
+  final Color stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const cut = 7.0;
+    Path path(double inset) {
+      final l = inset, t = inset;
+      final r = size.width - inset, b = size.height - inset;
+      final c = cut - inset * 0.2929;
+      return Path()
+        ..moveTo(l, t)
+        ..lineTo(r - c, t)
+        ..lineTo(r, t + c)
+        ..lineTo(r, b)
+        ..lineTo(l, b)
+        ..close();
+    }
+
+    if (fill.a > 0) {
+      canvas.drawPath(path(0), Paint()..color = fill);
+    }
+    canvas.drawPath(
+      path(0.5),
+      Paint()
+        ..color = stroke
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CutKeyPainter old) =>
+      old.fill != fill || old.stroke != stroke;
 }
 
 /// 瞬时触发（S5）：整行按钮；destructive 用红描边 + 红字。
@@ -553,8 +635,8 @@ class CcyChannelTable extends StatelessWidget {
   }
 }
 
-/// 阈值对（S8）：双方形手柄，中间区间高亮。
-class CcyThresholdBar extends StatelessWidget {
+/// 阈值对（S8）：两个方形手柄，可分别拖动；中间区间高亮。
+class CcyThresholdBar extends StatefulWidget {
   const CcyThresholdBar({
     super.key,
     required this.low,
@@ -571,48 +653,102 @@ class CcyThresholdBar extends StatelessWidget {
   final void Function(double low, double high) onChanged;
 
   @override
+  State<CcyThresholdBar> createState() => _CcyThresholdBarState();
+}
+
+class _CcyThresholdBarState extends State<CcyThresholdBar> {
+  int? _active;
+  double _width = 0;
+
+  double _ratio(double v) {
+    final span = widget.max - widget.min;
+    return span <= 0 ? 0 : ((v - widget.min) / span).clamp(0.0, 1.0);
+  }
+
+  void _start(Offset local) {
+    final t = (local.dx / _width).clamp(0.0, 1.0);
+    final dl = (t - _ratio(widget.low)).abs();
+    final dh = (t - _ratio(widget.high)).abs();
+    setState(() => _active = dl <= dh ? 0 : 1);
+    _move(t);
+  }
+
+  void _move(double t) {
+    final span = widget.max - widget.min;
+    final value = widget.min + span * t;
+    final gap = span * 0.02;
+    if (_active == 0) {
+      final next = value.clamp(widget.min, widget.high - gap);
+      widget.onChanged(next, widget.high);
+    } else if (_active == 1) {
+      final next = value.clamp(widget.low + gap, widget.max);
+      widget.onChanged(widget.low, next);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     const handle = 12.0;
     return LayoutBuilder(
       builder: (context, box) {
-        final width = box.maxWidth;
-        final span = max - min;
-        double r(double v) => span <= 0 ? 0 : ((v - min) / span).clamp(0.0, 1.0);
+        _width = box.maxWidth;
+        final width = _width;
+        final lowX = width * _ratio(widget.low);
+        final highX = width * _ratio(widget.high);
 
-        Widget h(double v, Color c) => Positioned(
-          left: (width * r(v) - handle / 2).clamp(0.0, width - handle),
+        Widget h(double x, Color c) => Positioned(
+          left: (x - handle / 2).clamp(0.0, width - handle),
           child: Container(
             width: handle,
             height: 16,
-            decoration: BoxDecoration(color: T.panel, border: Border.all(color: c, width: 2)),
+            decoration: BoxDecoration(
+              color: T.panel,
+              border: Border.all(color: c, width: 2),
+            ),
           ),
         );
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 22,
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  Container(height: 3, color: T.grid),
-                  Positioned(
-                    left: width * r(low),
-                    child: Container(width: width * (r(high) - r(low)), height: 3, color: T.warn),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => _start(d.localPosition),
+              onHorizontalDragStart: (d) => _start(d.localPosition),
+              onHorizontalDragUpdate: (d) =>
+                  _move((d.localPosition.dx / width).clamp(0.0, 1.0)),
+              onHorizontalDragEnd: (_) => setState(() => _active = null),
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: SizedBox(
+                  height: 24,
+                  child: Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      Container(height: 3, color: T.grid),
+                      Positioned(
+                        left: lowX,
+                        child: Container(
+                          width: (highX - lowX).clamp(0.0, width),
+                          height: 3,
+                          color: T.warn,
+                        ),
+                      ),
+                      h(lowX, T.text1),
+                      h(highX, T.danger),
+                    ],
                   ),
-                  h(low, T.text1),
-                  h(high, T.danger),
-                ],
+                ),
               ),
             ),
+            const SizedBox(height: 2),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(min.toStringAsFixed(0), style: mono(8, T.text3, ls: 0.6)),
-                Text('告警 ${low.toStringAsFixed(1)}', style: mono(8, T.warn, ls: 0.6)),
-                Text('停机 ${high.toStringAsFixed(1)}', style: mono(8, T.danger, ls: 0.6)),
-                Text(max.toStringAsFixed(0), style: mono(8, T.text3, ls: 0.6)),
+                Text(widget.min.toStringAsFixed(0), style: mono(8, T.text3, ls: 0.6)),
+                Text('告警 ${widget.low.toStringAsFixed(1)}', style: mono(8, T.warn, ls: 0.6)),
+                Text('停机 ${widget.high.toStringAsFixed(1)}', style: mono(8, T.danger, ls: 0.6)),
+                Text(widget.max.toStringAsFixed(0), style: mono(8, T.text3, ls: 0.6)),
               ],
             ),
           ],
@@ -682,9 +818,11 @@ class _CcyHoldActionState extends State<CcyHoldAction>
                   child: Container(color: color.withValues(alpha: 0.28)),
                 ),
               ),
-              Padding(
+              Positioned.fill(
+                child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: Text(
@@ -698,6 +836,7 @@ class _CcyHoldActionState extends State<CcyHoldAction>
                     ),
                   ],
                 ),
+              ),
               ),
             ],
           ),
