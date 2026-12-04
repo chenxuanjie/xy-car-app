@@ -1,0 +1,30 @@
+{
+  "id": "urn:xycar:role:chassis_drive",
+  "title": "麦轮驱动",
+  "version": 1,
+  "properties": {
+    "v": {
+      "type": "number",
+      "title": "线速度 / V",
+      "unit": "m/s",
+      "readOnly": true
+    },
+    "w": {
+      "type": "number",
+      "title": "角速度 / W",
+      "unit": "rad/s",
+      "readOnly": true
+    },
+    "rpm": {
+      "type": "array",
+      "title": "轮速 / RPM"
+    }
+  },
+  "actions": {
+    "estop": {
+      "title": "急停 / E-STOP",
+      "danger": true,
+      "hold": true
+    }
+  }
+}

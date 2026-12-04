@@ -290,3 +290,28 @@ V4-shape-mismatch     开关只能绑布尔参数，「velocity」是 number
 **当前截图里全是 0**：本机没有连接车辆，`Store` 里没有遥测。接上车后数值会实时刷新（`Store` 变化 → `notifyListeners` → 卡片重建）。
 
 写路径（`setNumber` 等）目前发 `set_param` / `set_cmd`，属于**临时约定**，等后端确定命令协议再改。
+---
+
+## 12. 生产模块卡接入配置（2026-12-04）
+
+做法是**按角色灰度**，不是一次性替换：
+
+```
+ModuleCard.build
+  ├─ registry.forRole(m.role) 命中 → ModuleCardBody（配置卡，保留原卡外壳）
+  └─ 未命中                    → 原来的 _controls(...)（手写卡）
+```
+
+| 文件 | 作用 |
+| --- | --- |
+| `assets/config/roles.json` | 角色 → 配置文件清单 |
+| `assets/config/chassis.capabilities.json` | `chassis_drive` 能做什么 |
+| `assets/config/chassis.layout.json` | 该角色的卡长什么样 |
+
+`ModuleCardView` 新增 `frameless` 模式：只出控件、不出切角外壳，供生产卡内嵌，避免「卡中卡」。
+
+`ModuleConfigRegistry.runtimeFor(store)` 对每个 Store 复用同一个 `StoreCardRuntime`，避免每次 rebuild 都挂监听。
+
+**未命中角色时一行代码都没变**，所以迁移可以一个角色一个角色来。
+
+测试：`test/config_registry_test.dart` 验证清单能加载、`chassis_drive` 命中 4 个控件、未登记角色返回 null。

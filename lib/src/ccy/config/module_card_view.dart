@@ -17,6 +17,7 @@ class ModuleCardView extends StatelessWidget {
     required this.capabilities,
     required this.runtime,
     this.highlightIndex,
+    this.frameless = false,
   });
 
   final ModuleLayout layout;
@@ -27,8 +28,27 @@ class ModuleCardView extends StatelessWidget {
   /// 设计器用：高亮第 N 个控件的外边缘（不占布局）。
   final int? highlightIndex;
 
+  /// true 时只出控件列表，不带切角外壳与标题（生产卡内嵌用）。
+  final bool frameless;
+
   @override
   Widget build(BuildContext context) {
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < card.controls.length; i++)
+          Container(
+            foregroundDecoration: i == highlightIndex
+                ? BoxDecoration(
+                    border: Border.all(color: T.accent, width: 1),
+                  )
+                : null,
+            child: _control(card.controls[i]),
+          ),
+      ],
+    );
+    if (frameless) return body;
     return CutBox(
       cut: 14,
       fill: T.panel,
@@ -58,15 +78,7 @@ class ModuleCardView extends StatelessWidget {
               ],
             ),
           ),
-          for (var i = 0; i < card.controls.length; i++)
-            Container(
-              foregroundDecoration: i == highlightIndex
-                  ? BoxDecoration(
-                      border: Border.all(color: T.accent, width: 1),
-                    )
-                  : null,
-              child: _control(card.controls[i]),
-            ),
+          body,
         ],
       ),
     );
@@ -257,4 +269,30 @@ class ModuleCardView extends StatelessWidget {
     final fixed = value.toStringAsFixed(2);
     return fixed.endsWith('0') ? fixed.substring(0, fixed.length - 1) : fixed;
   }
+}
+
+
+/// 内嵌到生产模块卡里的控件列表（无外壳）。
+class ModuleCardBody extends StatelessWidget {
+  const ModuleCardBody({
+    super.key,
+    required this.layout,
+    required this.card,
+    required this.capabilities,
+    required this.runtime,
+  });
+
+  final ModuleLayout layout;
+  final ModuleCard card;
+  final Capabilities capabilities;
+  final CardRuntime runtime;
+
+  @override
+  Widget build(BuildContext context) => ModuleCardView(
+    layout: layout,
+    card: card,
+    capabilities: capabilities,
+    runtime: runtime,
+    frameless: true,
+  );
 }
