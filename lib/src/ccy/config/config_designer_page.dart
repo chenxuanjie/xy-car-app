@@ -26,6 +26,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
   LayoutDraft? _draft;
   ModuleRuntime? _runtime;
   Timer? _ticker;
+  int? _dragging;
 
   @override
   void initState() {
@@ -185,123 +186,138 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
 
   Widget _preview(LayoutDraft draft) {
     final layout = parseLayout(draft.toJson());
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(width: 64, child: _blockStrip(draft)),
-        const VerticalDivider(width: 1, color: T.hair),
-        Expanded(
-          child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListenableBuilder(
-                listenable: _runtime!,
-                builder: (context, _) => ModuleCardView(
-                  layout: layout,
-                  card: layout.cards.first,
-                  capabilities: draft.capabilities,
-                  runtime: _runtime!,
-                  highlightIndex: draft.selectedIndex,
-                ),
-              ),
-              const SizedBox(height: 12),
-              CcySection(
-                title: '校验结果',
-                tag: draft.validation.ok ? 'PASS' : 'FAIL',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      draft.validation.ok
-                          ? '通过 · L1 结构 / L2 绑定 / L3 策略'
-                          : '${draft.validation.issues.length} 个问题',
-                      style: sans(
-                        TS.caption,
-                        draft.validation.ok ? T.ok : T.danger,
-                      ),
-                    ),
-                    for (final issue in draft.validation.issues)
-                      Text(
-                        '${issue.code}  ${issue.message}',
-                        style: sans(TS.micro, T.text2),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: CcyButton(
-                  label: '导出 JSON',
-                  primary: true,
-                  onTap: () => _export(draft),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 卡片左侧的拖拽块：点选高亮、拖动排序。
-  Widget _blockStrip(LayoutDraft draft) {
-    return ReorderableListView.builder(
-      padding: const EdgeInsets.fromLTRB(8, 16, 8, 16),
-      buildDefaultDragHandles: false,
-      itemCount: draft.controls.length,
-      onReorder: (oldIndex, newIndex) {
-        var target = newIndex;
-        if (target > oldIndex) target -= 1;
-        final delta = target - oldIndex;
-        if (delta != 0) draft.move(oldIndex, delta);
-      },
-      itemBuilder: (context, index) {
-        final control = draft.controls[index];
-        final selected = draft.selectedIndex == index;
-        return Padding(
-          key: ValueKey('block-${index}-${control.kind}'),
-          padding: const EdgeInsets.only(bottom: 6),
-          child: ReorderableDragStartListener(
-            index: index,
-            child: GestureDetector(
-            onTap: () => draft.select(index),
-            child: Container(
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? T.accent.withValues(alpha: 0.28) : T.panel,
-                border: Border.all(
-                  color: selected ? T.accent : T.hair,
-                  width: 1,
-                ),
-              ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 64, child: _blockStrip(draft)),
+            const SizedBox(width: 14),
+            SizedBox(
+              width: 420,
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '${(index + 1).toString().padLeft(2, '0')}',
-                    style: mono(8, T.text3, ls: 0.6),
+                  ListenableBuilder(
+                    listenable: _runtime!,
+                    builder: (context, _) => ModuleCardView(
+                      layout: layout,
+                      card: layout.cards.first,
+                      capabilities: draft.capabilities,
+                      runtime: _runtime!,
+                      highlightIndex: draft.selectedIndex,
+                    ),
                   ),
-                  Text(
-                    _shortKind(control.kind),
-                    style: mono(8.5, selected ? T.text1 : T.text2, ls: 0.4),
+                  const SizedBox(height: 12),
+                  CcySection(
+                    title: '校验结果',
+                    tag: draft.validation.ok ? 'PASS' : 'FAIL',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          draft.validation.ok
+                              ? '通过 · L1 结构 / L2 绑定 / L3 策略'
+                              : '${draft.validation.issues.length} 个问题',
+                          style: sans(
+                            TS.caption,
+                            draft.validation.ok ? T.ok : T.danger,
+                          ),
+                        ),
+                        for (final issue in draft.validation.issues)
+                          Text(
+                            '${issue.code}  ${issue.message}',
+                            style: sans(TS.micro, T.text2),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: CcyButton(
+                      label: '导出 JSON',
+                      primary: true,
+                      onTap: () => _export(draft),
+                    ),
                   ),
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 卡片左侧的块：点选高亮；拖到别的块上即时重排（预览同步）。
+  Widget _blockStrip(LayoutDraft draft) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < draft.controls.length; i++)
+          DragTarget<int>(
+            key: ValueKey('slot-${i}'),
+            onWillAcceptWithDetails: (details) {
+              final from = details.data;
+              if (_dragging == null || from == i) return false;
+              draft.move(from, i - from);
+              setState(() => _dragging = i);
+              return true;
+            },
+            builder: (context, candidates, rejected) => _block(draft, i),
           ),
-          ),
-        );
-      },
+      ],
+    );
+  }
+
+  Widget _block(LayoutDraft draft, int index) {
+    final control = draft.controls[index];
+    final selected = draft.selectedIndex == index;
+    final isDragging = _dragging == index;
+    Widget face({double opacity = 1}) => Opacity(
+      opacity: opacity,
+      child: Container(
+        height: 44,
+        width: 64,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? T.accent.withValues(alpha: 0.28) : T.panel,
+          border: Border.all(color: selected ? T.accent : T.hair, width: 1),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              '${(index + 1).toString().padLeft(2, '0')}',
+              style: mono(8, T.text3, ls: 0.6),
+            ),
+            Text(
+              _shortKind(control.kind),
+              style: mono(8.5, selected ? T.text1 : T.text2, ls: 0.4),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Draggable<int>(
+        data: index,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: () => setState(() => _dragging = index),
+        onDragEnd: (_) => setState(() => _dragging = null),
+        onDraggableCanceled: (_, __) => setState(() => _dragging = null),
+        feedback: Material(color: Colors.transparent, child: face(opacity: 0.9)),
+        childWhenDragging: face(opacity: 0.25),
+        child: GestureDetector(
+          onTap: () => draft.select(index),
+          child: face(opacity: isDragging ? 0.25 : 1),
+        ),
+      ),
     );
   }
 

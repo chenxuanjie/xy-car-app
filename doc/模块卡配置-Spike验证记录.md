@@ -238,3 +238,15 @@ V4-shape-mismatch     开关只能绑布尔参数，「velocity」是 number
 - 块上用 `ReorderableDragStartListener` 显式作为拖拽起点（默认句柄在桌面端不可靠）
 
 截图里：第 06 块被选中（SLD），卡片中「输出 / PWM」整行被蓝框标出；顺序已从上到下重排，原来的第 1 个控件现在排在第 6 位。
+### 10.1 块列表贴紧卡片 + 拖动过程实时重排（2026-12-04）
+
+![拖动中实时重排](spike/designer-drag.png)
+
+两处体验修正：
+
+1. **块列表贴紧预览**：原来是 `Row[块(64) | 分隔 | Expanded(居中卡片)]`，窗口一宽，块和卡片之间就空出一大块。
+   改成整组居中：`Center(Row(mainAxisSize.min, [块, 14 间距, 卡片(420)]))`。
+2. **拖动过程实时重排**：原来用 `ReorderableListView`，只在**松手**时才回调 `onReorder`；
+   换成 `Draggable + DragTarget`：拖到哪一块上就立即 `draft.move`，卡片在手里还没放下时已经重排好了。
+
+截图是**拖动未松手**的一帧：第 01 块浮在卡片上方，卡片里「运动构型」已排到第一位。
