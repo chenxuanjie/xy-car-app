@@ -576,6 +576,21 @@ class _StationState extends State<_Station> {
                       ),
                     ),
                     SettingsEntry(
+                      id: 'dev.config.demo',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.widgets_outlined),
+                        title: const Text('全形状演示'),
+                        subtitle: const Text('9 种控件 + 假模块数据'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const ConfigPreviewPage(scenario: 'demo'),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
                       id: 'dev.config.broken',
                       builder: (context) => ListTile(
                         leading: const Icon(Icons.bug_report_outlined),

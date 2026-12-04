@@ -64,9 +64,8 @@ class ModuleCardView extends StatelessWidget {
     switch (control.kind) {
       case 'slider':
         final cap = capabilities.properties[control.binding]!;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: Column(
+        return _padded(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               CcyValueRow(
@@ -80,6 +79,48 @@ class ModuleCardView extends StatelessWidget {
                 min: cap.minimum ?? 0,
                 max: cap.maximum ?? 1,
                 onChanged: (v) => runtime.setNumber(cap.id, v),
+              ),
+            ],
+          ),
+        );
+      case 'slider_bipolar':
+        final cap = capabilities.properties[control.binding]!;
+        final v = runtime.number(cap.id);
+        return _padded(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CcyValueRow(
+                label: label.isEmpty ? cap.title : label,
+                value: (v >= 0 ? '+' : '') + _fmt(v),
+                unit: cap.unit,
+              ),
+              const SizedBox(height: 6),
+              CcyBipolarSlider(
+                value: v,
+                min: cap.minimum ?? -1,
+                max: cap.maximum ?? 1,
+                onChanged: (nv) => runtime.setNumber(cap.id, nv),
+              ),
+            ],
+          ),
+        );
+      case 'vector2':
+        final cap = capabilities.properties[control.binding]!;
+        final v = runtime.vector(cap.id);
+        return _padded(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                label.isEmpty ? cap.title : label,
+                style: mono(8.5, T.text3, ls: 1.0),
+              ),
+              const SizedBox(height: 6),
+              CcyVectorPad(
+                x: v['x']!,
+                y: v['y']!,
+                onChanged: (x, y) => runtime.setVector(cap.id, x, y),
               ),
             ],
           ),
@@ -113,9 +154,8 @@ class ModuleCardView extends StatelessWidget {
             i < cap.enumNames.length ? cap.enumNames[i] : cap.enumValues[i],
         ];
         final current = cap.enumValues.indexOf(runtime.text(cap.id));
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: CcySegmentedRow(
+        return _padded(
+          CcySegmentedRow(
             label: label.isEmpty ? cap.title : label,
             options: names,
             selectedIndex: current,
@@ -133,22 +173,72 @@ class ModuleCardView extends StatelessWidget {
             tone: T.ok,
           ),
         );
+      case 'channels':
+        final cap = capabilities.properties[control.binding]!;
+        return _padded(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                label.isEmpty ? cap.title : label,
+                style: mono(8.5, T.text3, ls: 1.0),
+              ),
+              const SizedBox(height: 6),
+              CcyChannelTable(rows: runtime.channels(cap.id)),
+            ],
+          ),
+        );
+      case 'threshold':
+        final cap = capabilities.properties[control.binding]!;
+        final pair = runtime.pair(cap.id);
+        return _padded(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                label.isEmpty ? cap.title : label,
+                style: mono(8.5, T.text3, ls: 1.0),
+              ),
+              const SizedBox(height: 6),
+              CcyThresholdBar(
+                low: pair['low']!,
+                high: pair['high']!,
+                min: cap.minimum ?? 0,
+                max: cap.maximum ?? 1,
+                onChanged: (low, high) => runtime.setPair(cap.id, low, high),
+              ),
+            ],
+          ),
+        );
       case 'action':
         final action = capabilities.actions[control.action];
         if (action == null) return const SizedBox.shrink();
+        final title = label.isEmpty ? action.title : label;
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-          child: CcyActionButton(
-            label: label.isEmpty ? action.title : label,
-            hint: action.danger ? 'DESTRUCTIVE' : 'PRESS',
-            danger: action.danger,
-            onTap: () => runtime.run(action.id),
-          ),
+          child: action.hold
+              ? CcyHoldAction(
+                  label: title,
+                  holdMs: 800,
+                  danger: action.danger,
+                  onPressed: () => runtime.run(action.id),
+                )
+              : CcyActionButton(
+                  label: title,
+                  hint: action.danger ? 'DESTRUCTIVE' : 'PRESS',
+                  danger: action.danger,
+                  onTap: () => runtime.run(action.id),
+                ),
         );
       default:
         return const SizedBox.shrink();
     }
   }
+
+  Widget _padded(Widget child) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+    child: child,
+  );
 
   static String _fmt(double value) {
     final fixed = value.toStringAsFixed(2);

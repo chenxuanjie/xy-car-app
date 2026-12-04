@@ -133,21 +133,58 @@ class LayoutValidator {
         // 形状
         switch (control.kind) {
           case 'slider':
+          case 'slider_bipolar':
             if (!capability.isNumeric) {
               issues.add(
-                LayoutIssue(v4ShapeMismatch, '滑杆只能绑数值参数，「$binding」是 ${capability.type}'),
+                LayoutIssue(
+                  v4ShapeMismatch,
+                  '滑杆只能绑数值参数，「$binding」是 ${capability.type}',
+                ),
+              );
+            }
+          case 'vector2':
+            if (!capability.isVector2) {
+              issues.add(
+                LayoutIssue(
+                  v4ShapeMismatch,
+                  '二维向量只能绑 vector2 参数，「$binding」是 ${capability.type}',
+                ),
+              );
+            }
+          case 'channels':
+            if (!capability.isChannels) {
+              issues.add(
+                LayoutIssue(
+                  v4ShapeMismatch,
+                  '通道表只能绑 array 参数，「$binding」是 ${capability.type}',
+                ),
+              );
+            }
+          case 'threshold':
+            if (!capability.isRangePair) {
+              issues.add(
+                LayoutIssue(
+                  v4ShapeMismatch,
+                  '阈值对只能绑 range_pair 参数，「$binding」是 ${capability.type}',
+                ),
               );
             }
           case 'toggle':
             if (!capability.isBoolean) {
               issues.add(
-                LayoutIssue(v4ShapeMismatch, '开关只能绑布尔参数，「$binding」是 ${capability.type}'),
+                LayoutIssue(
+                  v4ShapeMismatch,
+                  '开关只能绑布尔参数，「$binding」是 ${capability.type}',
+                ),
               );
             }
           case 'segmented':
             if (!capability.isEnum) {
               issues.add(
-                LayoutIssue(v4ShapeMismatch, '分段器只能绑带枚举的字符串参数，「$binding」是 ${capability.type}'),
+                LayoutIssue(
+                  v4ShapeMismatch,
+                  '分段器只能绑带枚举的字符串参数，「$binding」是 ${capability.type}',
+                ),
               );
             }
         }

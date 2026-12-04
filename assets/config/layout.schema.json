@@ -50,9 +50,13 @@
                 "kind": {
                   "enum": [
                     "slider",
-                    "toggle",
+                    "slider_bipolar",
+                    "vector2",
                     "segmented",
+                    "toggle",
                     "readout",
+                    "channels",
+                    "threshold",
                     "action"
                   ]
                 },

@@ -38,19 +38,36 @@ class _ConfigPreviewPageState extends State<ConfigPreviewPage> {
 
   Future<void> _load() async {
     try {
+      final demo = widget.scenario == 'demo';
       final bundle = await const ConfigLoader().load(
+        capabilitiesAsset: demo
+            ? ConfigLoader.demoCapabilitiesPath
+            : ConfigLoader.capabilitiesPath,
         layoutAsset: widget.scenario == 'broken'
             ? ConfigLoader.brokenLayoutPath
+            : demo
+            ? ConfigLoader.demoLayoutPath
             : ConfigLoader.layoutPath,
       );
       if (!mounted) return;
       final runtime = ModuleRuntime(bundle.capabilities);
       _ticker?.cancel();
       _ticker = Timer.periodic(const Duration(milliseconds: 400), (_) {
-        final velocity = runtime.number('velocity');
+        final phase = DateTime.now().millisecondsSinceEpoch / 400;
         runtime.updateTelemetry(
-          speed: velocity.abs(),
-          battery: 22.4 + velocity * 0.3,
+          speed: 0.42 + (phase % 10) * 0.01,
+          battery: 22.4,
+          extras: {
+            'distance': 0.83 + (phase % 7) * 0.01,
+            'current': 12.4,
+            'temp': 36.5,
+          },
+          channelRows: [
+            {'id': 'A', 'target': '1280', 'actual': '1274', 'state': 'RUN'},
+            {'id': 'B', 'target': '1280', 'actual': '1281', 'state': 'RUN'},
+            {'id': 'C', 'target': '0900', 'actual': '0855', 'state': 'DERATE'},
+            {'id': 'D', 'target': '—', 'actual': '—', 'state': 'STALE'},
+          ],
         );
       });
       setState(() {
@@ -94,7 +111,7 @@ class _ConfigPreviewPageState extends State<ConfigPreviewPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        width: 380,
+                        width: 420,
                         child: ListenableBuilder(
                           listenable: _runtime!,
                           builder: (context, _) => ModuleCardView(
@@ -170,9 +187,15 @@ class _ConfigPreviewPageState extends State<ConfigPreviewPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final path in const [
-            ConfigLoader.capabilitiesPath,
-            ConfigLoader.layoutPath,
+          for (final path in [
+            widget.scenario == 'demo'
+                ? ConfigLoader.demoCapabilitiesPath
+                : ConfigLoader.capabilitiesPath,
+            widget.scenario == 'broken'
+                ? ConfigLoader.brokenLayoutPath
+                : widget.scenario == 'demo'
+                ? ConfigLoader.demoLayoutPath
+                : ConfigLoader.layoutPath,
             ConfigLoader.schemaPath,
           ])
             Padding(

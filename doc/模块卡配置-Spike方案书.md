@@ -305,3 +305,43 @@ layout.json ────────┘        │                   │        
 - agent 生成 + 自动校验闭环
 - 把 5 个 kind 扩到 15 个
 - 接真实 Store，替换 `ModuleRuntime`
+---
+
+## 8. 全形状词表（2026-12-04 追加）
+
+对照 `03-screenshots/ctl` 的 9 个形状，控件词表扩到 9 个 kind：
+
+| kind | 对应形状 | 绑定类型 | 呈现 |
+| --- | --- | --- | --- |
+| `slider` | S1 单极标量 | number / integer | 标签+读数+单位，方块手柄滑杆 |
+| `slider_bipolar` | S1b 双极标量 | number（含负区间） | 以 0 为中心的填充 + −1/0/1 刻度 |
+| `vector2` | S2 二维向量 | vector2 | 方形操作区 + 方形游标 + X/Y 读数 + 回中 |
+| `segmented` | S3 枚举 | string + enum | 整组描边、选中填色 |
+| `toggle` | S4 布尔 | boolean | 胶囊开关 |
+| `action` | S5 瞬时触发 | 命令 | 整行按钮；`hold:true` 时变成按住 800ms 进度条 |
+| `readout` | S6 只读遥测 | 任意（只读） | 色点 + 标签 + 读数 |
+| `channels` | S7 通道数组 | array | CH / 目标 / 实际 / 状态 表格 |
+| `threshold` | S8 阈值对 | range_pair | 双方形手柄 + 告警区间 + 三处刻度 |
+
+新增数据类型：`vector2`（{x,y}）、`array`（通道行列表）、`range_pair`（{low,high}）。
+
+---
+
+## 9. 假模块：测试台 · 全形状
+
+`assets/config/demo_all.capabilities.json` + `demo_all.layout.json` 定义了一个覆盖全部 9 个形状的模块：
+
+```
+PWM 滑杆 1000–2000 US          → S1
+横滚 −1..1（双极）              → S1b
+平移 TRACK（二维）              → S2
+运动构型（麦轮/差速/轮腿/双足）  → S3
+航向保持                        → S4
+执行 / 标定（PRESS）            → S5
+A–D 四通道（RUN/DERATE/STALE）  → S7
+距离 / 电流 / 温度（只读）       → S6
+避障阈值 0–30（告警/停机）       → S8
+急停（HOLD 800ms，危险）        → S5 保压
+```
+
+入口：设置 → 开发 → 全形状演示。

@@ -75,6 +75,9 @@ class Capability {
   bool get isNumeric => type == 'number' || type == 'integer';
   bool get isBoolean => type == 'boolean';
   bool get isEnum => type == 'string' && enumValues.isNotEmpty;
+  bool get isVector2 => type == 'vector2';
+  bool get isChannels => type == 'array';
+  bool get isRangePair => type == 'range_pair';
 
   static Capability parse(String id, Map<String, Object?> json) {
     final rawEnum = json['enum'];
@@ -157,9 +160,13 @@ class ModuleControl {
 
 const Set<String> kControlKinds = {
   'slider',
-  'toggle',
+  'slider_bipolar',
+  'vector2',
   'segmented',
+  'toggle',
   'readout',
+  'channels',
+  'threshold',
   'action',
 };
 
@@ -205,7 +212,18 @@ class ModuleRuntime extends ChangeNotifier {
     for (final entry in capabilities.properties.entries) {
       values[entry.key] = switch (entry.value.type) {
         'boolean' => false,
-        'number' || 'integer' => 0.0,
+        'number' || 'integer' =>
+          ((entry.value.minimum ?? 0) + (entry.value.maximum ?? 0)) / 2,
+        'vector2' => <String, double>{'x': 0, 'y': 0},
+        'array' => <Map<String, Object?>>[],
+        'range_pair' => () {
+          final lo = entry.value.minimum ?? 0;
+          final hi = entry.value.maximum ?? 1;
+          return <String, double>{
+            'low': lo + (hi - lo) * 0.4,
+            'high': lo + (hi - lo) * 0.6,
+          };
+        }(),
         _ => entry.value.enumValues.isEmpty ? '' : entry.value.enumValues.first,
       };
     }
@@ -234,15 +252,45 @@ class ModuleRuntime extends ChangeNotifier {
     notifyListeners();
   }
 
+  Map<String, double> vector(String id) =>
+      (values[id] as Map?)?.cast<String, double>() ?? {'x': 0.0, 'y': 0.0};
+
+  List<Map<String, Object?>> channels(String id) =>
+      (values[id] as List?)?.cast<Map<String, Object?>>() ?? const [];
+
+  Map<String, double> pair(String id) =>
+      (values[id] as Map?)?.cast<String, double>() ?? {'low': 0.0, 'high': 1.0};
+
+  void setVector(String id, double x, double y) {
+    values[id] = {'x': x, 'y': y};
+    notifyListeners();
+  }
+
+  void setPair(String id, double low, double high) {
+    values[id] = {'low': low, 'high': high};
+    notifyListeners();
+  }
+
   void run(String actionId) {
     lastAction = actionId;
     notifyListeners();
   }
 
-  /// 演示用：由外部定时器推进两个只读遥测量。
-  void updateTelemetry({required double speed, required double battery}) {
-    values['speed_actual'] = speed;
-    values['battery'] = battery;
+  /// 演示用：由外部定时器推进只读遥测与通道表。
+  void updateTelemetry({
+    required double speed,
+    required double battery,
+    List<Map<String, Object?>>? channelRows,
+    Map<String, double>? extras,
+  }) {
+    if (values.containsKey('speed_actual')) values['speed_actual'] = speed;
+    if (values.containsKey('battery')) values['battery'] = battery;
+    if (channelRows != null && values.containsKey('channels')) {
+      values['channels'] = channelRows;
+    }
+    extras?.forEach((key, value) {
+      if (values.containsKey(key)) values[key] = value;
+    });
     notifyListeners();
   }
 }

@@ -34,12 +34,17 @@ class ConfigLoader {
   static const String schemaPath = 'assets/config/layout.schema.json';
   static const String brokenLayoutPath = 'assets/config/broken.layout.json';
 
+  static const String demoCapabilitiesPath =
+      'assets/config/demo_all.capabilities.json';
+  static const String demoLayoutPath = 'assets/config/demo_all.layout.json';
+
   Future<ConfigBundle> load({
+    String capabilitiesAsset = capabilitiesPath,
     String layoutAsset = layoutPath,
     String runtimeVersion = '1.0.0',
   }) async {
     final capabilitiesJson =
-        jsonDecode(await rootBundle.loadString(capabilitiesPath))
+        jsonDecode(await rootBundle.loadString(capabilitiesAsset))
             as Map<String, Object?>;
     final layoutJson =
         jsonDecode(await rootBundle.loadString(layoutAsset))
