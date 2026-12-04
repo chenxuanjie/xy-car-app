@@ -922,17 +922,22 @@ void main() {
     await tap(tester, find.byType(BackButton));
     await tap(tester, find.text('视频'));
     expect(find.text('无信号输入'), findsOneWidget);
+    expect(find.byTooltip('诊断画面'), findsNothing);
     expect(find.text('数据'), findsNothing);
     await tap(tester, find.text('AI 助手'));
-    expect(find.text('本地诊断'), findsOneWidget);
+    expect(find.text('有什么想问的？'), findsOneWidget);
+    expect(find.text('请登录账号或配置可用的 AI 服务。'), findsOneWidget);
     expect(find.text('车辆连接'), findsNothing);
-    await tap(tester, find.text('检查车辆连接'));
+    expect(find.text('检查车辆连接'), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('assistant-draft')), '你好');
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('发送'));
     final reply = find.byTooltip('复制消息');
-    expect(reply, findsOneWidget);
+    expect(reply, findsNothing);
     await tap(tester, find.text('日志'));
     expect(find.text('暂无日志'), findsOneWidget);
     await tap(tester, find.text('AI 助手'));
-    expect(reply, findsOneWidget);
+    expect(reply, findsNothing);
   });
 
   testWidgets('desktop connects and disconnects a discovered vehicle', (

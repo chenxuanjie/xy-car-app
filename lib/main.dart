@@ -18,7 +18,6 @@ import 'src/ccy/ccy_preview.dart';
 import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
-import 'src/station/station_assistant.dart';
 import 'src/station/station_data.dart';
 import 'src/station/station_fonts.dart';
 import 'src/station/station_vehicles.dart';
@@ -169,6 +168,7 @@ class _XYCarAppState extends State<XYCarApp> {
           accountRoute: (_) => IdentityPage(
             controller: modules.identity,
             savedLogins: modules.savedLogins,
+            signedInStatus: modules.assistant.buildAccountSyncStatus(),
             serviceAddress: modules.canConfigureAccount
                 ? modules.accountOrigin
                 : null,
@@ -687,10 +687,6 @@ class _StationState extends State<_Station> {
       builder: (context) => _DeviceSettings(
         tr: (zh, en) => localized(context, zh, en),
         vehicles: _vehicles,
-        onDiagnose: () {
-          Navigator.of(context).pop();
-          _openAssistant(AssistantTopic.connection);
-        },
       ),
     );
     if (mounted && selection != null) {
@@ -698,16 +694,11 @@ class _StationState extends State<_Station> {
     }
   }
 
-  void _openAssistant(AssistantTopic topic) {
+  void _openAssistant() {
     unawaited(
       _modules.assistant.open(
         context,
-        topic: topic,
-        vehicles: _vehicles,
         onConfigureModels: _openAssistantSettings,
-        video: topic == AssistantTopic.video
-            ? _videoKey.currentState?.diagnosticSnapshot
-            : null,
       ),
     );
   }
@@ -725,7 +716,7 @@ class _StationState extends State<_Station> {
           onStationSettings: _settings,
           onThemeSettings: _showThemeSettings,
           onVehicleSettings: () => unawaited(_deviceSettings(context)),
-          onAssistant: () => _openAssistant(AssistantTopic.connection),
+          onAssistant: _openAssistant,
         );
       }
       return _classicStation();
@@ -851,7 +842,6 @@ class _StationState extends State<_Station> {
     zoom: _videoZoom,
     fit: widget.videoFit,
     onToggleFit: _toggleVideoFit,
-    onDiagnose: () => _openAssistant(AssistantTopic.video),
     dense: dense,
   );
 
@@ -947,7 +937,7 @@ class _StationState extends State<_Station> {
           _Control(
             icon: const Icon(Icons.support_agent_outlined),
             tooltip: tr('AI 助手', 'AI assistant'),
-            onPressed: () => _openAssistant(AssistantTopic.connection),
+            onPressed: _openAssistant,
             width: 40,
             height: 40,
           ),
@@ -1056,7 +1046,6 @@ class _StationState extends State<_Station> {
                 child: Theme(
                   data: _stationAppTheme(),
                   child: _modules.assistant.buildTab(
-                    _vehicles,
                     onConfigureModels: _openAssistantSettings,
                   ),
                 ),

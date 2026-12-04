@@ -14,7 +14,6 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantPage,
         AssistantPageOptions,
         AssistantPageOptionsBuilder,
-        AssistantPrompt,
         AssistantRole,
         AssistantWorkspace;
 import 'package:app_ai_client/app_ai_client.dart' show AiClientException;
@@ -28,14 +27,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
 
 import '../account/account_session.dart';
-import '../ccy/data/store.dart';
 import '../network/service_http_client.dart';
 import 'ai_service_settings.dart';
 import 'assistant_history_store.dart';
 import 'custom_ai_service.dart';
-import 'station_vehicles.dart';
-
-enum AssistantTopic { connection, video }
 
 typedef AssistantAccount = ({AccountSession session, String userId});
 typedef _ModelCatalog = ({
@@ -68,7 +63,7 @@ final class StationAssistant {
     );
     _client = AgUiClient(
       client: _http,
-      endpoint: _endpoint ?? Uri.https('diagnostics.invalid', '/agent'),
+      endpoint: _endpoint ?? Uri.https('assistant.invalid', '/agent'),
       runControl: _http.remoteRuns,
       idleTimeout: const Duration(seconds: 130),
       maxMessages: 16,
@@ -112,7 +107,6 @@ final class StationAssistant {
   bool _closed = false;
   Future<void>? _closing;
   bool _open = false;
-  Map<String, Object?>? _snapshot;
 
   AiServiceSettingsDraft get _active => _servicePreferences.value.active;
   static const _defaultEffort = 'low';
@@ -229,63 +223,49 @@ final class StationAssistant {
 
   Future<void> open(
     BuildContext context, {
-    required AssistantTopic topic,
-    required StationVehicles vehicles,
     ValueChanged<BuildContext>? onConfigureModels,
-    Map<String, Object?>? video,
   }) async {
     if (_open) return;
     _open = true;
-    _snapshot = _capture(vehicles, video);
     unawaited(loadModels());
     try {
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (context) {
             final page = _buildPage(
-              (strings) => _options(
-                strings,
-                topic: topic,
-                readSnapshot: () => _snapshot,
-                onConfigureModels: onConfigureModels,
-              ),
+              (strings) =>
+                  _options(strings, onConfigureModels: onConfigureModels),
             );
             return page;
           },
         ),
       );
     } finally {
-      _snapshot = null;
       _open = false;
     }
   }
 
-  Widget buildTab(
-    StationVehicles vehicles, {
-    ValueChanged<BuildContext>? onConfigureModels,
-  }) => _buildPage(
-    (strings) => _options(
-      strings,
-      topic: AssistantTopic.connection,
-      readSnapshot: () => _capture(vehicles, null),
-      onConfigureModels: onConfigureModels,
-      live: true,
-    ),
-  );
+  Widget buildTab({ValueChanged<BuildContext>? onConfigureModels}) =>
+      _buildPage(
+        (strings) => _options(strings, onConfigureModels: onConfigureModels),
+      );
 
   Widget _buildPage(AssistantPageOptionsBuilder options) => ListenableBuilder(
     listenable: _serviceChanges,
     builder: (context, _) => Column(
       children: [
-        if (_active.provider != accountAiProvider && _customService == null)
+        if ((_active.provider != accountAiProvider && _customService == null) ||
+            (_active.provider == accountAiProvider &&
+                _currentAccount() == null &&
+                _endpoint == null))
           Builder(
             builder: (context) {
               final strings = AssistantLocalizations.of(context);
               return MaterialBanner(
                 content: Text(
                   strings.localized(
-                    '请补全自定义 AI 服务配置。',
-                    'Complete the custom AI service configuration.',
+                    '请登录账号或配置可用的 AI 服务。',
+                    'Sign in or configure an available AI service.',
                   ),
                 ),
                 actions: [
@@ -295,34 +275,6 @@ final class StationAssistant {
                     child: Text(
                       strings.localized('AI 服务设置', 'AI service settings'),
                     ),
-                  ),
-                ],
-              );
-            },
-          ),
-        if (const {'offline', 'updateRequired'}.contains(_syncStatus.value))
-          Builder(
-            builder: (context) {
-              final text = AssistantLocalizations.of(context).localized;
-              return MaterialBanner(
-                content: Text(
-                  _syncStatus.value == 'updateRequired'
-                      ? text(
-                          'NAS 尚未启用会话同步，历史保存在本机。',
-                          'NAS chat sync is not enabled. History is saved on this device.',
-                        )
-                      : text(
-                          '会话已保存在本机，正在等待 NAS 同步。',
-                          'Saved on this device. Waiting for NAS sync.',
-                        ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () {
-                      final account = _readAccount();
-                      if (account != null) unawaited(_openSync(account));
-                    },
-                    child: Text(text('重试', 'Retry')),
                   ),
                 ],
               );
@@ -353,6 +305,44 @@ final class StationAssistant {
         ),
       ],
     ),
+  );
+
+  Widget buildAccountSyncStatus() => ValueListenableBuilder(
+    valueListenable: _syncStatus,
+    builder: (context, status, _) {
+      if (!const {'offline', 'updateRequired'}.contains(status)) {
+        return const SizedBox.shrink();
+      }
+      final text = AssistantLocalizations.of(context).localized;
+      return Column(
+        key: const ValueKey('assistant-account-sync-status'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            status == 'updateRequired'
+                ? text(
+                    'NAS 尚未启用会话同步，历史保存在本机。',
+                    'NAS chat sync is not enabled. History is saved on this device.',
+                  )
+                : text(
+                    '个人数据已保存在本机，同步未完成',
+                    'Personal data is saved on this device. Sync is incomplete.',
+                  ),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              final account = _readAccount();
+              if (account != null) unawaited(_openSync(account));
+            },
+            child: Text(text('重试同步', 'Retry sync')),
+          ),
+        ],
+      );
+    },
   );
 
   void _cacheLocalHistory() => _history.save(
@@ -449,7 +439,11 @@ final class StationAssistant {
       _sync = binding;
       owned.addListener(() {
         if (active()) {
-          _syncStatus.value = owned.connected ? 'synced' : 'offline';
+          _syncStatus.value = owned.syncError != null
+              ? 'offline'
+              : owned.connected
+              ? 'synced'
+              : 'connecting';
         }
       });
       await owned.connect(
@@ -468,9 +462,11 @@ final class StationAssistant {
         httpClient: createServiceHttpClient,
       );
       if (active()) {
-        _syncStatus.value = owned.connected && owned.syncError == null
+        _syncStatus.value = owned.syncError != null
+            ? 'offline'
+            : owned.connected
             ? 'synced'
-            : 'offline';
+            : 'connecting';
       }
     } catch (_) {
       if (active()) _syncStatus.value = 'offline';
@@ -510,7 +506,6 @@ final class StationAssistant {
     _modelLoadRevision++;
     _modelLoading = null;
     _models.value = const AsyncSnapshot.nothing();
-    _snapshot = null;
     _restoreHistory();
   }
 
@@ -540,20 +535,11 @@ final class StationAssistant {
 
   AssistantPageOptions _options(
     AssistantLocalizations strings, {
-    required AssistantTopic topic,
-    required Map<String, Object?>? Function() readSnapshot,
     required ValueChanged<BuildContext>? onConfigureModels,
-    bool live = false,
   }) {
     final text = strings.localized;
-    final video = topic == AssistantTopic.video;
     final account = _currentAccount();
     final custom = _customService;
-    final local =
-        _active.provider == accountAiProvider &&
-        custom == null &&
-        _endpoint == null &&
-        account == null;
     final models = _chatModels(strings);
     final canRefresh = account != null || custom != null;
     final catalog = _models.value.data;
@@ -565,51 +551,19 @@ final class StationAssistant {
     return AssistantPageOptions(
       useHostTheme: true,
       title: text('XY-CAR 助手', 'XY-CAR Assistant'),
-      heading: local
-          ? text('本地诊断', 'Local diagnostics')
-          : text('XY-CAR 助手', 'XY-CAR Assistant'),
-      subtitle: account != null
-          ? text(
-              '发送问题时会附上诊断状态。',
-              'Sending a question includes the diagnostic status.',
-            )
-          : live
-          ? local
-                ? text(
-                    '根据当前车辆连接状态提供检查建议。',
-                    'Get troubleshooting steps from the current vehicle link status.',
-                  )
-                : text(
-                    '发送问题时会附上当前连接状态。',
-                    'Sending a question includes the current link status.',
-                  )
-          : local
-          ? text(
-              '根据打开时的地面站状态提供检查建议。',
-              'Get troubleshooting steps from the station status at opening.',
-            )
-          : text(
-              '发送问题时会附上打开时的诊断状态。',
-              'Sending a question includes the diagnostics captured at opening.',
-            ),
-      prompts: [
-        if (video)
-          AssistantPrompt(
-            Icons.videocam_outlined,
-            text('检查图传', 'Check video'),
-            text('请检查当前图传状态。', 'Check the current video playback.'),
-          )
-        else
-          AssistantPrompt(
-            Icons.link,
-            text('检查车辆连接', 'Check connection'),
-            text('请检查当前车辆连接。', 'Check the current vehicle connection.'),
-          ),
-      ],
+      heading: text('有什么想问的？', 'What would you like to ask?'),
+      subtitle: '',
+      prompts: const [],
       models: models,
       preferredModel: _active.model.isNotEmpty
           ? _active.model
+          : _currentAccount() != null
+          ? _models.value.data?.defaultModel ?? models.firstOrNull?.id
           : models.firstOrNull?.id,
+      modelsLoading: _models.value.connectionState == ConnectionState.waiting,
+      modelsError: _models.value.hasError
+          ? text('获取模型失败，请重试。', 'Could not load models. Try again.')
+          : null,
       refreshModels: canRefresh ? () => _refreshChatModels(strings) : null,
       saveModel: canRefresh ? _saveChatModel : null,
       modelSettings: _chatSettings(strings),
@@ -632,6 +586,8 @@ final class StationAssistant {
               '当前 NAS 版本使用默认强度和速度。',
               'This NAS version uses its default effort and speed.',
             )
+          : _active.tier == 'fast'
+          ? text('快速服务可能额外计费', 'Fast may cost more')
           : null,
       onConfigureModels: onConfigureModels,
       forwardedProps: (selection) => {
@@ -650,8 +606,6 @@ final class StationAssistant {
           'model': _active.model,
         if (account != null) ..._accountGeneration(_active),
         'locale': strings.locale.languageCode,
-        'topic': topic.name,
-        'diagnostics': readSnapshot(),
       },
     );
   }
@@ -660,13 +614,9 @@ final class StationAssistant {
     if (_currentAccount() != null) {
       final catalog = _models.value.data;
       return [
-        AssistantOption(
-          'default',
-          strings.localized('NAS 默认模型', 'NAS default model'),
-          description: catalog?.defaultModel,
-        ),
         for (final model in {
           if (_active.model.isNotEmpty) _active.model,
+          if (catalog != null) catalog.defaultModel,
           if (catalog != null) ...catalog.models,
         })
           AssistantOption(model, model),
@@ -768,17 +718,26 @@ final class StationAssistant {
         selected: _active.provider,
         options: [
           for (final choice in choices.values)
-            AssistantOption(choice.provider, choice.name),
+            AssistantOption(
+              choice.provider,
+              choice.name,
+              description: choice.model.isNotEmpty
+                  ? choice.model
+                  : choice.provider == accountAiProvider
+                  ? catalog?.defaultModel
+                  : null,
+            ),
         ],
         onSelected: (id) async {
           if (id == _active.provider) return null;
           await _saveService(choices[id]!);
-          return _chatModels(strings);
+          return _refreshChatModels(strings);
         },
       ),
       if (account != null || (custom && efforts.isNotEmpty))
         AssistantModelSetting(
           label: text('推理强度', 'Reasoning effort'),
+          useOutlinedButtons: true,
           selected: account == null
               ? _active.effort ?? 'automatic'
               : efforts.contains(_active.effort)
@@ -786,9 +745,9 @@ final class StationAssistant {
               : _defaultEffort,
           options: [
             for (final effort
-                in efforts.isEmpty
-                    ? [_defaultEffort]
-                    : {if (custom) 'automatic', ...efforts})
+                in (efforts.isEmpty ? [_defaultEffort] : efforts).where(
+                  (effort) => effort != 'automatic' && effort != 'none',
+                ))
               AssistantOption(
                 effort,
                 text(switch (effort) {
@@ -800,6 +759,10 @@ final class StationAssistant {
                   'max' => '最高',
                   _ => effort,
                 }, effort == 'automatic' ? 'Automatic' : effort),
+                description: text(
+                  '请求推理强度：$effort',
+                  'Requested reasoning effort: $effort',
+                ),
               ),
           ],
           onSelected: efforts.isEmpty
@@ -822,7 +785,7 @@ final class StationAssistant {
         ),
       if (account != null || custom)
         AssistantModelSetting(
-          label: text('响应速度', 'Response speed'),
+          label: text('服务等级', 'Service tier'),
           selected: tiers.contains(_active.tier) ? _active.tier : _defaultTier,
           options: [
             for (final tier in tiers.isEmpty ? [_defaultTier] : tiers)
@@ -1161,43 +1124,6 @@ final class StationAssistant {
       cancel.complete();
     }
   }
-
-  Map<String, Object?> _capture(
-    StationVehicles vehicles,
-    Map<String, Object?>? video,
-  ) {
-    final now = DateTime.now();
-    final link = vehicles.link;
-    final checked = vehicles.discoveryCheckedAt;
-    final listing = vehicles.discovered;
-    final current = listing
-        ?.where((vehicle) => vehicle.id == link.connectedVehicleId)
-        .firstOrNull;
-    final discovery = vehicles.failed
-        ? 'unavailable'
-        : checked == null || listing == null
-        ? 'unknown'
-        : now.difference(checked) > StationVehicles.refreshInterval * 2
-        ? 'stale'
-        : 'ready';
-    return {
-      'capturedAt': now.toUtc().toIso8601String(),
-      'discovery': discovery,
-      if (discovery == 'ready') ...{
-        'onlineCount': listing!.where((vehicle) => vehicle.online).length,
-        'vehicleOnline': current?.online,
-        'vehicleLastSeen': current?.lastSeen.toUtc().toIso8601String(),
-        'networkMode': current?.networkMode,
-      },
-      'control': link.link.name,
-      if (link.link == Link.connected) ...{
-        'route': link.activeRoute?.name,
-        'rttMs': link.rttMs,
-      },
-      if (video != null)
-        'video': {'capture': link.captureMode?.label, ...video},
-    };
-  }
 }
 
 final class _AssistantTransport extends http.BaseClient {
@@ -1216,7 +1142,6 @@ final class _AssistantTransport extends http.BaseClient {
   final bool customEndpoint;
   final http.Client _network;
   final CustomAiTransport custom;
-  final _local = _LocalDiagnosticsClient();
   final _contexts =
       <
         String,
@@ -1295,7 +1220,9 @@ final class _AssistantTransport extends http.BaseClient {
     }
     if (customEndpoint) return _network.send(request);
     final account = captured == null ? readAccount() : captured.account;
-    if (account == null) return _local.send(request);
+    if (account == null) {
+      return http.StreamedResponse(const Stream.empty(), 503);
+    }
     try {
       return await account.session.runAssistant(
         request as http.Request,
@@ -1312,139 +1239,5 @@ final class _AssistantTransport extends http.BaseClient {
     _contexts.clear();
     custom.close();
     _network.close();
-    _local.close();
   }
-}
-
-/// The local mode uses the same AG-UI events as a configured model service.
-final class _LocalDiagnosticsClient extends http.BaseClient {
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final body = await request.finalize().bytesToString();
-    final input = jsonDecode(body) as Map<String, dynamic>;
-    final props = input['forwardedProps'] as Map<String, dynamic>;
-    final run = {'threadId': input['threadId'], 'runId': input['runId']};
-    final messageId = "${input['runId']}-diagnostic";
-    final reply = _diagnose(props);
-    final events = [
-      {'type': 'RUN_STARTED', ...run},
-      {
-        'type': 'TEXT_MESSAGE_START',
-        'messageId': messageId,
-        'role': 'assistant',
-      },
-      {'type': 'TEXT_MESSAGE_CONTENT', 'messageId': messageId, 'delta': reply},
-      {'type': 'TEXT_MESSAGE_END', 'messageId': messageId},
-      {'type': 'RUN_FINISHED', ...run},
-    ];
-    return http.StreamedResponse(
-      Stream.fromIterable(
-        events.map((event) => utf8.encode('data: ${jsonEncode(event)}\n\n')),
-      ),
-      200,
-      headers: {'content-type': 'text/event-stream; charset=utf-8'},
-    );
-  }
-}
-
-String _diagnose(Map<String, dynamic> props) {
-  String text(String zh, String en) => props['locale'] == 'zh' ? zh : en;
-  final snapshot = props['diagnostics'] as Map<String, dynamic>?;
-  if (snapshot == null) {
-    return text(
-      '当前没有诊断快照。请返回地面站，重新打开诊断。',
-      'No diagnostic snapshot is available. Return to the station and reopen diagnostics.',
-    );
-  }
-  final discovery = switch (snapshot['discovery']) {
-    'ready' => text(
-      '云端报告 ${snapshot['onlineCount']} 台车辆在线。',
-      'Cloud discovery reports ${snapshot['onlineCount']} online vehicle(s).',
-    ),
-    'unavailable' => text('无法读取云端发现列表。', 'Cloud discovery is unavailable.'),
-    'stale' => text('云端发现记录已过期。', 'Cloud discovery results are stale.'),
-    _ => text('暂无云端发现结果。', 'No cloud discovery result is available.'),
-  };
-  final route = switch (snapshot['route']) {
-    'lan' => text('局域网', 'LAN'),
-    'remote' => text('云端', 'cloud'),
-    'hotspot' => text('车端热点', 'vehicle hotspot'),
-    _ => text('未知路径', 'unknown route'),
-  };
-  final control = switch (snapshot['control']) {
-    'connected' => text('已通过$route连接。', 'Connected via $route.'),
-    'connecting' => text('正在建立连接。', 'Connection is in progress.'),
-    _ => text('当前未连接。', 'Disconnected.'),
-  };
-  final rtt = snapshot['rttMs'];
-  final reply = [
-    '**${text('车辆发现', 'Vehicle discovery')}** · $discovery',
-    '**${text('控制链路', 'Control link')}** · $control${rtt == null ? '' : ' RTT $rtt ms.'}',
-  ];
-  final video = snapshot['video'] as Map<String, dynamic>?;
-  if (props['topic'] == 'video') {
-    final playback = switch (video?['playback']) {
-      'playing' => text('已接收画面。', 'Video frames are arriving.'),
-      'failed' => text('视频连接失败。', 'Video connection failed.'),
-      'reconnecting' => text('正在重连。', 'Video is reconnecting.'),
-      'waitingForFrame' => text('正在等待视频帧。', 'Waiting for video frames.'),
-      'noSignal' => text('无信号输入。', 'No video signal.'),
-      _ => text('暂无播放状态。', 'No playback status is available.'),
-    };
-    final latency = video?['latencyMs'];
-    final uncertainty = video?['clockUncertaintyMs'];
-    reply.add('**${text('图传', 'Video')}** · $playback');
-    if (video?['resolution'] case final String resolution) {
-      final profile = "$resolution / ${video?['frameRate']} fps";
-      reply.add(text('观看画质 $profile。', 'Viewing profile $profile.'));
-    }
-    if (latency != null) {
-      reply.add(
-        text(
-          '画面延迟约 $latency ms${uncertainty == null ? '' : '（校时误差 ±$uncertainty ms）'}。',
-          'Video latency is about $latency ms${uncertainty == null ? '' : ' (clock uncertainty ±$uncertainty ms)'}.',
-        ),
-      );
-    }
-  }
-  final next = switch ((
-    snapshot['control'],
-    video?['playback'],
-    video?['error'],
-  )) {
-    ('connecting', _, _) => text(
-      '等车辆连接完成，再重新打开诊断查看 RTT。',
-      'Wait for the vehicle connection, then reopen diagnostics to check RTT.',
-    ),
-    ('connected', 'playing', _) => text(
-      '若画面卡顿，先在视频设置里降低观看分辨率，再对比画面。',
-      'If playback stutters, lower the viewing resolution in Video settings and compare.',
-    ),
-    ('connected', _, 'video_profile_busy') => text(
-      '核对其他观看端正在使用的画质，再以相同画质重试。',
-      'Check the profile used by other viewers and retry with that profile.',
-    ),
-    ('connected', _, 'video_relay_unconfigured' || 'video_route_mismatch') =>
-      text(
-        '核对该车的公网图传配置，或在同一局域网连接后重试。',
-        'Check the vehicle relay configuration, or reconnect over the LAN and retry.',
-      ),
-    ('connected', 'failed', _) => text(
-      '先在摄像头面板点「重试」，再核对车辆当前连接方式对应的图传路径。',
-      'Retry from the camera panel, then check the video path for the active vehicle route.',
-    ),
-    ('connected', 'waitingForFrame' || 'reconnecting', _) => text(
-      '回到摄像头面板等待首帧。若仍无画面，核对车端相机和当前连接方式。',
-      'Return to the camera panel and wait for a frame. If none arrives, check the camera and vehicle route.',
-    ),
-    ('connected', _, _) => text(
-      '若需要检查图传，请打开摄像头面板的「诊断画面」。',
-      'Open Diagnose video in the camera panel for a playback check.',
-    ),
-    _ => text(
-      '在「车辆连接」里先选车并确认收到 RTT 回包。直连热点时，先确认设备已加入车端 Wi-Fi。',
-      'Select a vehicle in Vehicle link and check for an RTT response. For hotspot access, join the vehicle Wi-Fi first.',
-    ),
-  };
-  return [...reply, '**${text('下一步', 'Next step')}** · $next'].join('\n\n');
 }

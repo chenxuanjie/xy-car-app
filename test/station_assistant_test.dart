@@ -174,7 +174,6 @@ void main() {
                   builder: (context) {
                     routeContext = context;
                     return instance.buildTab(
-                      vehicles,
                       onConfigureModels: (_) => settingsRequested = true,
                     );
                   },
@@ -186,6 +185,11 @@ void main() {
             tester.widget<AssistantPage>(find.byType(AssistantPage)).workspace!;
         final page = tester.widget<Scaffold>(find.byType(Scaffold).first);
         expect(page.backgroundColor, hostTheme.scaffoldBackgroundColor);
+        expect(find.text('会话已保存在本机，正在等待 NAS 同步。'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('assistant-account-sync-status')),
+          findsNothing,
+        );
 
         await tester.tap(find.byTooltip('更多选项'));
         await tester.pumpAndSettle();
@@ -200,17 +204,21 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('选择模型'));
         await tester.pumpAndSettle();
-        expect(find.text('NAS 默认模型'), findsOneWidget);
+        expect(find.text('NAS 默认模型'), findsNothing);
+        expect(find.text('模型与推理'), findsOneWidget);
+        expect(find.text('gpt-6.1-sol'), findsOneWidget);
+        expect(find.byType(DropdownButtonFormField<String>), findsNothing);
         expect(find.text('推理强度'), findsOneWidget);
-        expect(find.text('响应速度'), findsOneWidget);
+        expect(find.text('服务等级'), findsOneWidget);
+        expect(find.text('自动'), findsNothing);
         expect(find.text('低'), findsOneWidget);
         expect(find.text('标准'), findsOneWidget);
         final low = find.byKey(const ValueKey('assistant-setting-推理强度-low'));
         final standard = find.byKey(
-          const ValueKey('assistant-setting-响应速度-default'),
+          const ValueKey('assistant-setting-服务等级-default'),
         );
         expect(
-          tester.widget<ChoiceChip>(low).onSelected,
+          tester.widget<InkWell>(low).onTap,
           supportsOptions ? isNotNull : isNull,
         );
         expect(
@@ -238,6 +246,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(sentModel, 'gpt-6-sol');
         final props = lastRun!['forwardedProps'] as Map;
+        expect(props.containsKey('diagnostics'), isFalse);
+        expect(props.containsKey('topic'), isFalse);
         expect(props['effort'], supportsOptions ? 'high' : null);
         expect(props['tier'], supportsOptions ? 'fast' : null);
         final thread = workspace().current.state.threadId;
@@ -254,13 +264,7 @@ void main() {
           '连接诊断结果',
         ]);
 
-        unawaited(
-          assistant.open(
-            routeContext,
-            topic: AssistantTopic.video,
-            vehicles: vehicles,
-          ),
-        );
+        unawaited(assistant.open(routeContext));
         await tester.pumpAndSettle();
         expect(workspace().current.state.threadId, thread);
         Navigator.of(routeContext).pop();

@@ -36,7 +36,7 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 车辆连接窗口中的「诊断连接」和摄像头工具栏中的「诊断画面」打开 Foundation 的默认助手页。未登录时使用本地规则，根据打开页面时采集的状态给出检查建议。关闭诊断页后保留会话，重新打开可继续。助手只读取状态，操作车辆和应用设置仍使用原有控件。
 
-窄屏底栏可直接打开「AI 助手」。该入口在发送问题时读取当前车辆连接状态，切换底栏页面后可返回继续同一会话。
+窄屏底栏及宽屏助手入口提供普通 AI 聊天，切换页面后可返回继续同一会话。不附带车辆或图传状态，不提供诊断入口，也不使用本地模拟回答。未登录且没有配置可用服务时，提示登录或配置 AI 服务。
 
 登录正式 XY-CAR 账号后，助手自动通过账号服务的 `POST /v1/apps/xy_car_app/ai/agent` 调用 NAS 默认模型。Web 走同源 `/api/` 流式转发，原生端使用当前账号服务地址。后端沿用桌游助手的 `APP_DATA_BOARD_LOOMEX_API_KEY` 和 Loomex 地址配置。若两个应用使用独立后端容器，在 XY-CAR 后端容器同样配置该变量。启用此功能需要配套更新账号服务和 Web 容器。
 
@@ -52,7 +52,7 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 Web 依赖变化后先运行 `dart run app_ai_assistant_services:prepare_web`，再构建。生成的 `web/powersync` 资源需要与锁文件一起更新；CI 用 `--check` 核对。Web 网关及本地预览已配置 `/api/powersync/`、同步上传路由和浏览器隔离标头。启用 NAS 会话同步需要后端迁移到 `0023_xy_car_assistant_sync`，应用新的 PowerSync 同步规则，并更新 Web。该迁移会为已有 XY-CAR 账号补齐个人数据域，无需重新登录。现有账号、凭据、上传网关及默认模型密钥继续使用共用服务的配置。
 
-构建时仍可用 `--dart-define=XY_CAR_ASSISTANT_ENDPOINT=https://<服务地址>/<AG-UI 路径>` 选择其他 AG-UI 服务。服务接收 AG-UI POST 请求，响应为 `text/event-stream`。请求的 `forwardedProps` 包含 `locale`、`topic` 和 `diagnostics`。Web 跨域访问需要服务端配置 CORS。模型密钥在服务端配置。
+构建时仍可用 `--dart-define=XY_CAR_ASSISTANT_ENDPOINT=https://<服务地址>/<AG-UI 路径>` 选择其他 AG-UI 服务。服务接收 AG-UI POST 请求，响应为 `text/event-stream`。请求包含聊天消息、语言和模型生成选项，不发送诊断快照。Web 跨域访问需要服务端配置 CORS。模型密钥在服务端配置。
 
 车端页面使用自带资源的 Web 构建。在本仓库执行 `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_BOARD_WEB=true`，将 `build/web` 作为板端 Nginx 的静态根目录。从 `http://<板端局域网 IP>:8089/` 或车端热点 `http://192.168.88.1:8089/` 打开地面站，网页会自动连接板端同源 `/ws`。
 

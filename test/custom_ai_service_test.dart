@@ -39,7 +39,9 @@ void main() {
         expect(input['reasoning_effort'], 'high');
         expect(input['service_tier'], 'fast');
         final messages = input['messages'] as List;
-        expect(messages.last['content'], contains('disconnected'));
+        expect(messages.last['content'], 'Why is the vehicle offline?');
+        expect(messages.first['content'], contains('general AI assistant'));
+        expect(jsonEncode(messages), isNot(contains('disconnected')));
         final chunk = jsonEncode({
           'id': 'fixture',
           'model': 'fixture-model',
