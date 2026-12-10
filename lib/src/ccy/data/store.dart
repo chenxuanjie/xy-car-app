@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+
+import '../../station/vehicle_discovery.dart';
+import '../../video/object_detections.dart';
+import '../../video/video_profile.dart';
 
 import 'envelope.dart';
 import 'models.dart';
@@ -9,6 +14,12 @@ import 'state.dart';
 import 'transport.dart';
 
 enum Link { disconnected, connecting, connected }
+
+final class GatewayRequestException implements Exception {
+  const GatewayRequestException(this.code);
+
+  final String code;
+}
 
 class AlertVm {
   AlertVm(this.severity, this.code, this.message, this.moduleId, this.at);
@@ -20,10 +31,11 @@ class AlertVm {
 }
 
 class LogVm {
-  LogVm(this.dir, this.text, {this.bad = false});
+  LogVm(this.dir, this.text, {this.bad = false, this.vehicleId});
   final String dir;
   final String text;
   final bool bad;
+  final String? vehicleId;
   final DateTime at = DateTime.now();
 }
 
@@ -40,21 +52,33 @@ class PendingCmd {
 /// 单一数据源：所有 UI 只读它，所有命令从它发出。
 /// 前端绝不推断状态，只渲染后端给的值。
 class Store extends ChangeNotifier {
-  Store({
-    List<String>? recent,
-    this.onUrlUsed,
-    required Transport Function() newTransport,
-  }) : recentUrls = recent ?? <String>[],
-       _newTransport = newTransport;
+  Store({required Transport Function() newTransport, this.isDemo = false})
+    : _newTransport = newTransport;
 
-  final void Function(String url)? onUrlUsed;
-  final List<String> recentUrls;
+  static const _demoEndpoint = 'ws://127.0.0.1:9090/ws';
+  static const _probeInterval = Duration(seconds: 1);
+  static const _probeTimeout = Duration(seconds: 3);
+  static const _lanSelectionTimeout = Duration(milliseconds: 1500);
+  static const _connectionTimeout = Duration(seconds: 5);
+  static const _retryDelay = Duration(milliseconds: 1500);
+  static const _retryRouteTimeout = Duration(seconds: 3);
+  static const _deviceTemperatureTimeout = Duration(seconds: 15);
+  static const _protocolVersion = 1;
+
   final Transport Function() _newTransport;
-
-  String endpoint = 'ws://127.0.0.1:9999/ws';
-  bool _manualClose = false;
+  final bool isDemo;
+  final _detections = StreamController<VideoDetectionFrame?>.broadcast();
+  final _poses = StreamController<VideoDetectionFrame?>.broadcast();
+  Stream<VideoDetectionFrame?> get detectionFrames => _detections.stream;
+  Stream<VideoDetectionFrame?> get poseFrames => _poses.stream;
 
   Link link = Link.disconnected;
+  VehicleRouteTarget? get activeTarget =>
+      link == Link.connected && !isDemo ? _routes[_routeIndex] : null;
+  VehicleRoute? get activeRoute => activeTarget?.route;
+  String? get connectedVehicleId => link == Link.connected ? _vehicleId : null;
+  CameraCaptureMode? get captureMode => _captureMode;
+  int get vehicleSelectionRevision => _vehicleSelectionRevision;
   String? linkError;
   bool dataStale = true;
 
@@ -86,7 +110,9 @@ class Store extends ChangeNotifier {
       ? 999999
       : DateTime.now().difference(lastModulesAt!).inMilliseconds;
 
-  int get rttMs => linkState.rttMs;
+  int? get rttMs => isDemo ? linkState.rttMs : _rttMs;
+  double? get deviceTemperature => _deviceTemperature;
+  bool get canSendVehicleCommands => isDemo && link == Link.connected;
   double get loss => linkState.loss;
 
   ModuleVm? get selected {
@@ -97,9 +123,31 @@ class Store extends ChangeNotifier {
   }
 
   Transport? _t;
-  StreamSubscription<dynamic>? _sub;
+  StreamSubscription<String>? _sub;
   Timer? _retry;
   Timer? _ticker;
+  Timer? _probeTimer;
+  Timer? _probeDeadline;
+  Timer? _connectionDeadline;
+  Timer? _deviceTemperatureDeadline;
+  late List<VehicleRouteTarget> _routes = [
+    if (isDemo) (route: VehicleRoute.lan, endpoint: Uri.parse(_demoEndpoint)),
+  ];
+  int _routeIndex = 0;
+  bool _retryOnLoss = true;
+  String? _vehicleId;
+  Future<VehicleRouteTarget?> Function()? _refreshLan;
+  Stopwatch? _activeProbe;
+  int _probeSequence = 0;
+  int _requestSequence = 0;
+  final _videoLeaseRandom = Random.secure();
+  int _vehicleSelectionRevision = 0;
+  final _requests = <String, Completer<Map<String, dynamic>>>{};
+  ({String vehicleId, String? accountId, String operationId})?
+  _wifiConfirmation;
+  int? _rttMs;
+  CameraCaptureMode? _captureMode;
+  double? _deviceTemperature;
   int _cmdSeq = 0;
   bool _disposed = false;
   final Map<String, int> _lastSeq = {};
@@ -115,7 +163,7 @@ class Store extends ChangeNotifier {
   }
 
   void log(String dir, String text, {bool bad = false}) {
-    logs.insert(0, LogVm(dir, text, bad: bad));
+    logs.insert(0, LogVm(dir, text, bad: bad, vehicleId: _vehicleId));
     if (logs.length > 200) logs.removeRange(200, logs.length);
   }
 
@@ -139,89 +187,450 @@ class Store extends ChangeNotifier {
     return null;
   }
 
-  Future<void> connect([String? url]) async {
-    if (url != null) endpoint = url;
-    if (link == Link.connecting) return;
+  Future<void> connect() async {
+    if (!_disposed && _routes.isNotEmpty && link != Link.connecting) {
+      await _startConnection();
+    }
+  }
+
+  Future<void> connectVehicle(
+    VehicleSelection selection, {
+    bool retryUnverified = true,
+  }) async {
+    if (_disposed || selection.routes.isEmpty) return;
+    _vehicleSelectionRevision++;
+    if (selection.vehicleId != _vehicleId) _clearVehicleDiagnostics();
+    _routes = selection.routes;
+    _vehicleId = selection.vehicleId;
+    _refreshLan = selection.refreshLan;
+    _retryOnLoss = retryUnverified;
+    await _startConnection();
+  }
+
+  Future<void> _startConnection() {
     _retry?.cancel();
-    _manualClose = false;
+    _routeIndex = 0;
+    return _openRoute();
+  }
+
+  Future<void> _openRoute() async {
+    _closeTransport();
+    final candidate = _routes[_routeIndex];
+    final t = _newTransport();
+    _t = t;
     link = Link.connecting;
     linkError = null;
+    final timeout = _routes.length > 1 && candidate.route == VehicleRoute.lan
+        ? _lanSelectionTimeout
+        : _connectionTimeout;
+    _connectionDeadline = Timer(timeout, () {
+      if (!identical(_t, t)) return;
+      linkError = '连接或首个延迟探测超时';
+      _onClosed(t);
+    });
     notifyListeners();
     try {
-      final t = _newTransport();
-      await t.open(Uri.parse(endpoint));
-      if (_disposed || _manualClose) {
-        await t.close();
-        return;
-      }
-      _t = t;
-      link = Link.connected;
-      recentUrls.remove(endpoint);
-      recentUrls.insert(0, endpoint);
-      if (recentUrls.length > 6) recentUrls.removeRange(6, recentUrls.length);
-      onUrlUsed?.call(endpoint);
-      log('SYS', 'connected $endpoint');
+      await t.open(candidate.endpoint).timeout(timeout);
+      if (!identical(_t, t)) return;
       _sub = t.stream.listen(
-        _onRaw,
-        onDone: _onClosed,
+        (message) {
+          if (identical(_t, t)) _onRaw(message);
+        },
+        onDone: () => _onClosed(t),
         onError: (Object e) {
+          if (!identical(_t, t)) return;
           linkError = e.toString();
-          _onClosed();
+          _onClosed(t);
         },
       );
-      _startTicker();
+      if (isDemo) {
+        _markConnected(t);
+      } else {
+        _sendProbe(t);
+      }
     } catch (e) {
-      link = Link.disconnected;
+      if (!identical(_t, t)) return;
       linkError = e.toString();
       log('ERR', 'connect failed: $e', bad: true);
-      _scheduleRetry();
+      _onClosed(t);
+      return;
+    }
+  }
+
+  void _markConnected(Transport transport) {
+    _connectionDeadline?.cancel();
+    _retryOnLoss = true;
+    link = Link.connected;
+    log('SYS', 'connected ${_routes[_routeIndex].endpoint}');
+    _startTicker();
+    if (!isDemo) {
+      _probeTimer = Timer.periodic(
+        _probeInterval,
+        (_) => _sendProbe(transport),
+      );
     }
     notifyListeners();
   }
 
   /// 用户主动断开：不回退重连
   void disconnect() {
-    _manualClose = true;
+    _vehicleSelectionRevision++;
     _retry?.cancel();
-    _sub?.cancel();
-    _sub = null;
-    _t?.close();
-    _t = null;
+    _closeTransport();
     link = Link.disconnected;
-    dataStale = true;
+    _clearVehicleDiagnostics();
     log('SYS', 'disconnected by user');
     notifyListeners();
   }
 
-  void _onClosed() {
-    if (_disposed) return;
-    if (_manualClose) {
-      _manualClose = false;
-      _sub = null;
-      _t = null;
-      link = Link.disconnected;
-      dataStale = true;
-      notifyListeners();
+  void _onClosed(Transport transport) {
+    if (!identical(_t, transport)) return;
+    final canTryNext =
+        link == Link.connecting && _routeIndex + 1 < _routes.length;
+    _closeTransport();
+    if (canTryNext) {
+      _routeIndex++;
+      unawaited(_openRoute());
       return;
     }
-    _sub?.cancel();
-    _sub = null;
-    _t = null;
     if (link != Link.disconnected) log('SYS', 'link closed', bad: true);
     link = Link.disconnected;
-    dataStale = true;
-    for (final p in List.of(pending)) {
-      p.error ??= 'LINK_LOST';
-    }
+    final revision = _vehicleSelectionRevision;
     notifyListeners();
-    _scheduleRetry();
+    if (!_disposed &&
+        revision == _vehicleSelectionRevision &&
+        link == Link.disconnected &&
+        _retryOnLoss) {
+      _scheduleRetry();
+    }
+  }
+
+  void _closeTransport() {
+    final transport = _t;
+    _t = null;
+    _sub?.cancel().ignore();
+    _sub = null;
+    transport?.close().ignore();
+    _probeTimer?.cancel();
+    _probeDeadline?.cancel();
+    _connectionDeadline?.cancel();
+    _deviceTemperatureDeadline?.cancel();
+    _activeProbe = null;
+    _rttMs = null;
+    _deviceTemperature = null;
+    _captureMode = null;
+    _detections.add(null);
+    _poses.add(null);
+    dataStale = true;
+    motion = MotionState.empty;
+    linkState = LinkState.empty;
+    modules.clear();
+    alerts.clear();
+    selectedId = null;
+    liveTx = null;
+    liveTxAt = null;
+    lastRxAt = null;
+    lastTelemetryAt = null;
+    lastMotionAt = null;
+    lastModulesAt = null;
+    _lastSeq.clear();
+    _finishPendingCommands();
+    for (final request in _requests.values) {
+      request.completeError(const GatewayRequestException('not_connected'));
+    }
+    _requests.clear();
+  }
+
+  void _clearVehicleDiagnostics() {
+    _finishPendingCommands();
+    pending.clear();
+    rxCount = 0;
+    txCount = 0;
+    seqGaps = 0;
+  }
+
+  void _finishPendingCommands() {
+    for (final command in pending) {
+      command.error ??= 'LINK_LOST';
+    }
+  }
+
+  Future<Map<String, dynamic>> requestWifi(
+    String command, [
+    Map<String, Object?> payload = const {},
+  ]) => _request('wifi.request', {'cmd': command, 'payload': payload});
+
+  bool get canConfigureWifi =>
+      activeRoute == VehicleRoute.lan || activeRoute == VehicleRoute.hotspot;
+
+  String? pendingWifiConfirmation(String? accountId) {
+    final confirmation = _wifiConfirmation;
+    if (confirmation == null ||
+        confirmation.vehicleId != connectedVehicleId ||
+        confirmation.accountId != accountId) {
+      return null;
+    }
+    return confirmation.operationId;
+  }
+
+  Future<void> applyWifiConfiguration(
+    Map<String, Object?> payload, {
+    required String? accountId,
+  }) async {
+    final vehicleId = _requireLocalWifi();
+    final revision = _vehicleSelectionRevision;
+    final reply = await requestWifi('apply', payload);
+    final operationId = reply['operation_id'];
+    if (operationId is! String || operationId.isEmpty) {
+      throw const GatewayRequestException('invalid_response');
+    }
+    if (_disposed || revision != _vehicleSelectionRevision) {
+      throw const GatewayRequestException('not_connected');
+    }
+    _wifiConfirmation = (
+      vehicleId: vehicleId,
+      accountId: accountId,
+      operationId: operationId,
+    );
+  }
+
+  Future<void> confirmWifiConfiguration(
+    String operationId, {
+    required String? accountId,
+  }) async {
+    _requireLocalWifi();
+    if (pendingWifiConfirmation(accountId) != operationId) {
+      throw const GatewayRequestException('no_pending_confirmation');
+    }
+    final confirmation = _wifiConfirmation;
+    await requestWifi('confirm', {'operation_id': operationId});
+    if (_wifiConfirmation == confirmation) _wifiConfirmation = null;
+  }
+
+  void observeWifiOperation(String? operationId, String? phase) {
+    final confirmation = _wifiConfirmation;
+    if (confirmation != null &&
+        confirmation.vehicleId == connectedVehicleId &&
+        confirmation.operationId == operationId &&
+        const {'applied', 'failed', 'rolled_back'}.contains(phase)) {
+      _wifiConfirmation = null;
+    }
+  }
+
+  String _requireLocalWifi() {
+    final vehicleId = connectedVehicleId;
+    if (vehicleId == null) {
+      throw const GatewayRequestException('not_connected');
+    }
+    if (!canConfigureWifi) {
+      throw const GatewayRequestException('local_wifi_required');
+    }
+    return vehicleId;
+  }
+
+  void _observeCaptureMode(CameraCaptureMode? mode) {
+    if (mode == _captureMode) return;
+    _captureMode = mode;
+    _detections.add(null);
+    _poses.add(null);
+    notifyListeners();
+  }
+
+  Future<void> readCaptureMode() async {
+    final reply = await _request('camera.mode.get', const {});
+    final mode = CameraCaptureMode.fromId(reply['mode']);
+    if (mode == null) throw const GatewayRequestException('invalid_response');
+    _observeCaptureMode(mode);
+  }
+
+  Future<void> changeCaptureMode(CameraCaptureMode target) async {
+    final revision = _vehicleSelectionRevision;
+    final vehicle = connectedVehicleId;
+    await _request('camera.mode.set', {
+      'payload': {'mode': target.id},
+    });
+    final elapsed = Stopwatch()..start();
+    while (elapsed.elapsed < const Duration(seconds: 9)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (revision != _vehicleSelectionRevision ||
+          vehicle == null ||
+          connectedVehicleId != vehicle) {
+        throw const GatewayRequestException('not_connected');
+      }
+      final reply = await _request('camera.mode.get', const {});
+      final current = CameraCaptureMode.fromId(reply['mode']);
+      if (current == null) {
+        throw const GatewayRequestException('invalid_response');
+      }
+      _observeCaptureMode(current);
+      if (reply['phase'] != 'switching' && current == target) return;
+      if (reply['phase'] == 'failed' && reply['target'] == target.id) {
+        throw const GatewayRequestException('camera_mode_failed');
+      }
+    }
+    throw const GatewayRequestException('camera_mode_unconfirmed');
+  }
+
+  String newVideoLease() =>
+      'video-${base64Url.encode(List.generate(12, (_) => _videoLeaseRandom.nextInt(256)))}';
+
+  Future<Map<String, dynamic>> requestVideoClock() =>
+      _request('clock.request', const {});
+
+  Future<Map<String, dynamic>> requestVideoKeyframe(String profile) =>
+      _request('video.keyframe', {
+        'payload': {'profile': profile},
+      });
+
+  Future<Map<String, dynamic>> requestVideo(
+    String lease, {
+    String? profile,
+    String? playbackId,
+    bool visible = true,
+    bool local = false,
+  }) => _request(
+    profile == null
+        ? 'video.stop'
+        : local
+        ? 'video.visibility'
+        : 'video.start',
+    {
+      'payload': {
+        'lease': lease,
+        'profile': ?profile,
+        if (profile != null) 'visible': visible,
+        'playback_id': ?playbackId,
+      },
+    },
+  );
+
+  Future<Map<String, dynamic>> _request(
+    String type,
+    Map<String, Object?> fields,
+  ) async {
+    final transport = _t;
+    if (transport == null || link != Link.connected || isDemo) {
+      throw const GatewayRequestException('not_connected');
+    }
+    final id = '$type-${++_requestSequence}';
+    final request = Completer<Map<String, dynamic>>();
+    _requests[id] = request;
+    try {
+      transport.send(
+        jsonEncode({'v': _protocolVersion, 'type': type, 'id': id, ...fields}),
+      );
+      txCount++;
+      return await request.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => throw const GatewayRequestException('request_timeout'),
+      );
+    } on StateError {
+      throw const GatewayRequestException('not_connected');
+    } finally {
+      _requests.remove(id);
+    }
+  }
+
+  String get _probeId => 'rtt-$_probeSequence';
+
+  void _sendProbe(Transport transport) {
+    if (!identical(_t, transport) || _activeProbe != null) return;
+    _probeSequence++;
+    _activeProbe = Stopwatch()..start();
+    _probeDeadline = Timer(_probeTimeout, () => _probeTimedOut(transport));
+    try {
+      transport.send(
+        jsonEncode({'v': _protocolVersion, 'type': 'ping', 'id': _probeId}),
+      );
+      txCount++;
+    } on StateError catch (error) {
+      linkError = error.message;
+      _onClosed(transport);
+    }
+  }
+
+  void _probeTimedOut(Transport transport) {
+    if (!identical(_t, transport)) return;
+    linkError = '网关未回应延迟探测';
+    _onClosed(transport);
+  }
+
+  void _acceptPong(Envelope envelope) {
+    final probe = _activeProbe;
+    if (probe == null ||
+        envelope.version != _protocolVersion ||
+        envelope.id != _probeId) {
+      return;
+    }
+    final vehicleId = envelope.vehicleId;
+    if (vehicleId == null ||
+        vehicleId.isEmpty ||
+        (_vehicleId != null && vehicleId != _vehicleId)) {
+      linkError = '网关车辆 ID 不匹配';
+      _onClosed(_t!);
+      return;
+    }
+    _vehicleId = vehicleId;
+    probe.stop();
+    if (probe.elapsed >= _probeTimeout) {
+      _probeTimedOut(_t!);
+      return;
+    }
+    _probeDeadline?.cancel();
+    _activeProbe = null;
+    _rttMs = (probe.elapsedMicroseconds / 1000).round();
+    if (link == Link.connecting) {
+      _markConnected(_t!);
+    } else {
+      notifyListeners();
+    }
   }
 
   void _scheduleRetry() {
     _retry?.cancel();
-    _retry = Timer(const Duration(milliseconds: 1500), () {
-      if (!_disposed && link == Link.disconnected) connect();
-    });
+    final revision = _vehicleSelectionRevision;
+    final refreshLan = _refreshLan;
+    // Overlap discovery with the reconnect delay.
+    final refreshed = refreshLan == null ? null : _loadRetryLan(refreshLan);
+    _retry = Timer(
+      _retryDelay,
+      () => unawaited(_retryConnection(revision, refreshed)),
+    );
+  }
+
+  Future<VehicleRouteTarget?> _loadRetryLan(
+    Future<VehicleRouteTarget?> Function() refreshLan,
+  ) async {
+    try {
+      return await refreshLan().timeout(_retryRouteTimeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _retryConnection(
+    int revision,
+    Future<VehicleRouteTarget?>? refreshed,
+  ) async {
+    if (_disposed ||
+        revision != _vehicleSelectionRevision ||
+        link != Link.disconnected) {
+      return;
+    }
+    if (refreshed != null) {
+      link = Link.connecting;
+      linkError = null;
+      notifyListeners();
+      final lan = await refreshed;
+      if (_disposed || revision != _vehicleSelectionRevision) return;
+      if (lan != null) {
+        _routes = [
+          lan,
+          ..._routes.where((target) => target.route != VehicleRoute.lan),
+        ];
+      }
+    }
+    await _startConnection();
   }
 
   void _startTicker() {
@@ -256,10 +665,7 @@ class Store extends ChangeNotifier {
     bool logTx = true,
   }) {
     final t = _t;
-    if (t == null || link != Link.connected) {
-      log('ERR', 'not connected, drop $cmd', bad: true);
-      return null;
-    }
+    if (t == null || !canSendVehicleCommands) return null;
     _cmdSeq++;
     final id = 'c-$_cmdSeq';
     if (track) {
@@ -296,12 +702,77 @@ class Store extends ChangeNotifier {
   void eStop() => send('estop', const {});
   void clearEStop() => send('clear_estop', const {});
 
-  void _onRaw(dynamic raw) {
+  void _onRaw(String raw) {
     rxCount++;
     lastRxAt = DateTime.now();
-    final e = Envelope.parse(raw as String);
+    final e = Envelope.parse(raw);
     if (e == null) {
       log('ERR', 'bad frame', bad: true);
+      return;
+    }
+    if (e.type == 'pong') {
+      _acceptPong(e);
+      return;
+    }
+    if (!isDemo && link != Link.connected) return;
+    if (!isDemo && e.vehicleId != null && e.vehicleId != connectedVehicleId) {
+      log('ERR', 'frame vehicle mismatch', bad: true);
+      return;
+    }
+    if (e.type == 'ai.detections' || e.type == 'ai.poses') {
+      final pose = e.type == 'ai.poses';
+      final stream = pose ? _poses : _detections;
+      if (stream.hasListener &&
+          e.version == _protocolVersion &&
+          connectedVehicleId != null &&
+          e.vehicleId == connectedVehicleId &&
+          _captureMode == CameraCaptureMode.fullHd) {
+        final frame = VideoDetectionFrame.parse(e.payload, pose: pose);
+        if (frame != null) stream.add(frame);
+      }
+      return;
+    }
+    if (e.type == 'device.status') {
+      if (e.version == _protocolVersion &&
+          connectedVehicleId != null &&
+          e.vehicleId == connectedVehicleId) {
+        _observeCaptureMode(
+          CameraCaptureMode.fromId(e.payload['capture_mode']),
+        );
+        final value = e.payload['temperature_c'];
+        if (value == null || value is num && value.isFinite) {
+          _updateDeviceTemperature(value as num?);
+        } else {
+          _logBadPayload(e);
+        }
+      }
+      return;
+    }
+    if ((e.type == 'wifi.result' ||
+            e.type == 'video.status' ||
+            e.type == 'camera.mode.result' ||
+            e.type == 'clock.result') &&
+        e.version == _protocolVersion) {
+      final request = _requests.remove(e.id);
+      if (e.ok == true) {
+        request?.complete(e.payload);
+      } else {
+        request?.completeError(
+          GatewayRequestException(e.error ?? 'invalid_response'),
+        );
+      }
+      return;
+    }
+    try {
+      _applyPayload(e);
+    } on TypeError {
+      _logBadPayload(e);
+      return;
+    } on FormatException {
+      _logBadPayload(e);
+      return;
+    } on UnsupportedError {
+      _logBadPayload(e);
       return;
     }
     final topic = e.topic;
@@ -312,18 +783,30 @@ class Store extends ChangeNotifier {
     }
 
     if (e.type == 'telemetry') {
-      lastTelemetryAt = DateTime.now();
+      final now = DateTime.now();
+      lastTelemetryAt = now;
       // 首帧立刻解除陈旧，不必等 250ms 的定时器
       if (dataStale) dataStale = false;
-      if (topic == 'motion/state') lastMotionAt = DateTime.now();
-      if (topic == 'modules') lastModulesAt = DateTime.now();
+      if (topic == 'motion/state') lastMotionAt = now;
+      if (topic == 'modules') lastModulesAt = now;
     }
+    notifyListeners();
+  }
 
+  void _logBadPayload(Envelope e) =>
+      log('ERR', 'bad payload: ${e.topic ?? e.type}', bad: true);
+
+  void _applyPayload(Envelope e) {
     switch (e.type) {
       case 'telemetry':
-        if (topic == 'modules') _applyModules(e.payload);
-        if (topic == 'motion/state') motion = MotionState.fromJson(e.payload);
-        if (topic == 'system/link') linkState = LinkState.fromJson(e.payload);
+        switch (e.topic) {
+          case 'modules':
+            _applyModules(e.payload);
+          case 'motion/state':
+            motion = MotionState.fromJson(e.payload);
+          case 'system/link':
+            linkState = LinkState.fromJson(e.payload);
+        }
         break;
       case 'event':
         final a = AlertVm(
@@ -362,21 +845,31 @@ class Store extends ChangeNotifier {
         }
         break;
     }
-    notifyListeners();
+  }
+
+  void _updateDeviceTemperature(num? value) {
+    _deviceTemperatureDeadline?.cancel();
+    final previous = _deviceTemperature;
+    _deviceTemperature = value?.toDouble();
+    if (_deviceTemperature != null) {
+      _deviceTemperatureDeadline = Timer(_deviceTemperatureTimeout, () {
+        _deviceTemperature = null;
+        notifyListeners();
+      });
+    }
+    if (_deviceTemperature != previous) notifyListeners();
   }
 
   void _applyModules(Map<String, dynamic> p) {
-    final list = p['modules'];
-    if (list is! List) return;
-    final next = <ModuleVm>[];
-    for (final raw in list) {
-      if (raw is Map) next.add(ModuleVm.fromJson(raw.cast<String, dynamic>()));
-    }
+    final next = [
+      for (final raw in p['modules'] as List)
+        ModuleVm.fromJson(raw as Map<String, dynamic>),
+    ];
     modules
       ..clear()
       ..addAll(next);
-    if (selectedId == null && modules.isNotEmpty) {
-      selectedId = modules.first.identity;
+    if (selected == null) {
+      selectedId = modules.firstOrNull?.identity;
     }
   }
 
@@ -385,8 +878,9 @@ class Store extends ChangeNotifier {
     _disposed = true;
     _retry?.cancel();
     _ticker?.cancel();
-    _sub?.cancel();
-    _t?.close();
+    _closeTransport();
+    _detections.close();
+    _poses.close();
     super.dispose();
   }
 }

@@ -1,0 +1,33 @@
+# Apply together with the current Web Compose in the same project.
+services:
+  video-relay:
+    image: bluenviron/mediamtx:1.21.4
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "8890:8890/udp"
+      - "8189:8189/udp"
+      - "8189:8189/tcp"
+    environment:
+      MTX_RTSP: "no"
+      MTX_RTMP: "no"
+      MTX_HLS: "no"
+      MTX_MOQ: "no"
+      MTX_API: "yes"
+      MTX_APIADDRESS: 127.0.0.1:9997
+      MTX_SRT: "yes"
+      MTX_SRTMINLATENCY: 80ms
+      MTX_WEBRTC: "yes"
+      MTX_WEBRTCLOCALUDPADDRESS: :8189
+      MTX_WEBRTCLOCALTCPADDRESS: :8189
+      MTX_WEBRTCIPSFROMINTERFACES: "no"
+      MTX_WEBRTCADDITIONALHOSTS: ${XY_CAR_VIDEO_PUBLIC_HOST:-cznas.pp.ua}
+      MTX_PATHDEFAULTS_OVERRIDEPUBLISHER: "no"
+      MTX_PATHDEFAULTS_SRTPUBLISHPASSPHRASE: ${XY_CAR_SRT_PASSPHRASE:?Set the board-to-NAS SRT passphrase}
+  video-reader-status:
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    platform: linux/amd64
+    restart: unless-stopped
+    network_mode: service:video-relay
+    volumes:
+      - ./video-reader-status.conf:/etc/nginx/conf.d/default.conf:ro

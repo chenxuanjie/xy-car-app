@@ -16,11 +16,13 @@ class GenBar extends StatefulWidget {
     required this.store,
     required this.size,
     required this.onResize,
-    required this.onThemeSettings,
+    required this.onSettings,
+    required this.videoActions,
   });
   final Store store;
   final Size size;
-  final VoidCallback onThemeSettings;
+  final VoidCallback onSettings;
+  final Widget videoActions;
 
   /// [topShift] > 0 表示"从上边拉"，调用方要把窗口上边同步上移，底边不动
   final void Function(Size size, double topShift) onResize;
@@ -105,6 +107,7 @@ class _GenBarState extends State<GenBar> {
           for (var i = 0; i < S.tabs.length; i++)
             Padding(padding: const EdgeInsets.only(right: 2), child: _tab(i)),
           const Spacer(),
+          if (!widget.store.isDemo) widget.videoActions,
           const SizedBox(width: 12),
         ],
       ),
@@ -114,7 +117,7 @@ class _GenBarState extends State<GenBar> {
   Widget _tab(int i) {
     return Pressable(
       onPressed: S.tabs[i] == S.tabSettings
-          ? widget.onThemeSettings
+          ? widget.onSettings
           : () => setState(() => tab = i),
       builder: (c, st) => ClipPath(
         clipper: const ParallelogramClipper(6),
@@ -211,6 +214,7 @@ class _GenBarState extends State<GenBar> {
   Widget _now() {
     final s = widget.store;
     final sel = s.selected;
+    final rttMs = s.link == Link.connected ? s.rttMs : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -226,7 +230,7 @@ class _GenBarState extends State<GenBar> {
             _kv('TX', s.txCount.toString()),
             _kv('SEQ GAPS', s.seqGaps.toString()),
             _kv('PENDING', s.pending.length.toString()),
-            _kv('RTT', '${s.rttMs}ms'),
+            _kv('RTT', rttMs == null ? '—' : '$rttMs ms'),
           ],
         ),
       ],
@@ -287,7 +291,7 @@ class _GenBarState extends State<GenBar> {
               ),
               Expanded(
                 child: Text(
-                  l.text,
+                  l.vehicleId == null ? l.text : '[${l.vehicleId}] ${l.text}',
                   overflow: TextOverflow.ellipsis,
                   style: mono(9.5, l.bad ? T.danger : T.text2, ls: 0.2),
                 ),

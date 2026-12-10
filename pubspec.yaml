@@ -1,14 +1,14 @@
 name: xy_car_app
 description: "XY-CAR ground station interface."
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.2.1+8
 
 environment:
   sdk: ^3.11.5
 
 dependencies:
   app_client:
-    path: ../app-foundation/legacy_packages/app_client
+    path: ../app-foundation/packages/app_client
   app_core:
     path: ../app-foundation/packages/app_core
   app_identity:
@@ -19,32 +19,49 @@ dependencies:
     path: ../app-foundation/packages/app_settings
   app_update:
     path: ../app-foundation/packages/app_update
-  crypto: ^3.0.7
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  flutter_secure_storage: 9.2.4
   flutter_svg: ^2.3.0
+  flutter_webrtc: 1.6.3
   http: ^1.6.0
   package_info_plus: ^8.3.0
-  remote_update:
-    path: ../app-foundation/legacy_packages/remote_update
   shared_preferences: ^2.5.3
+  web_socket_channel: ^3.0.3
   win32_registry: ^2.1.0
+  web: 1.1.1
+  dart_webrtc: 1.8.2
+  json_schema: ^5.2.2
 
 dev_dependencies:
-  flutter_secure_storage: 9.2.4
+  crypto: ^3.0.7
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-
 flutter:
   uses-material-design: true
   assets:
+    - assets/config/
+    - assets/video/
     - assets/icons/station/
     - assets/ccy/img/
     - assets/ccy/svg/
+    - assets/fonts/LICENSE-Roboto.txt
+    - path: assets/fonts/NotoSansSC-Regular.woff2
+      platforms: [web]
+    # Subset of the same face covering the station and Foundation UI strings.
+    - path: assets/fonts/NotoSansSC-UI.woff2
+      platforms: [web]
+    - path: assets/fonts/OFL-NotoSansSC.txt
+      platforms: [web]
   fonts:
+    # CanvasKit uses Roboto as its default family even with a custom app theme.
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+          weight: 400
     - family: SpaceGrotesk
       fonts:
         - asset: assets/ccy/fonts/SpaceGrotesk.ttf

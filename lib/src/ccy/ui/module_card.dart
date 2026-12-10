@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../config/config_registry.dart';
+import '../config/module_card_view.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
@@ -46,6 +48,10 @@ class ModuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 配置卡优先：命中角色就渲染配置，未命中回退到手写卡
+    final registry = ModuleConfigRegistry.instance;
+    if (!registry.loaded) registry.ensureLoaded();
+    final cfg = registry.forRole(m.role);
     final spec = deriveCard(m);
     final stale = store.dataStale;
     final died = m.runtime.bindState == 'OFFLINE';
@@ -106,7 +112,15 @@ class ModuleCard extends StatelessWidget {
                 ),
               ),
             ),
-            if (open) _controls(canWrite, canSome),
+            if (open && cfg != null)
+              ModuleCardBody(
+                layout: cfg.layout,
+                card: cfg.layout.cards.first,
+                capabilities: cfg.capabilities,
+                runtime: registry.runtimeFor(store),
+              )
+            else if (open)
+              _controls(canWrite, canSome),
           ],
         ),
       ),

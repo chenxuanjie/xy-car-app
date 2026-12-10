@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app_modules.dart' show formatDeviceTemperature, localized;
+import '../../station/vehicle_discovery.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
-import 'connect_dialog.dart';
 import 'kit.dart';
 import 'layout.dart';
 import 'px.dart';
@@ -16,11 +17,12 @@ class TopBar extends StatefulWidget {
     super.key,
     required this.store,
     required this.onThemeSettings,
+    required this.onVehicleSettings,
+    required this.onExitDemo,
     required this.openInfo,
     required this.openMods,
     required this.openGen,
     required this.onToggle,
-    this.demoConnect = false,
     required this.mode,
     required this.onMode,
     this.showToggles = true,
@@ -28,11 +30,12 @@ class TopBar extends StatefulWidget {
 
   final Store store;
   final VoidCallback onThemeSettings;
+  final VoidCallback onVehicleSettings;
+  final VoidCallback onExitDemo;
   final bool openInfo;
   final bool openMods;
   final bool openGen;
   final void Function(String which) onToggle;
-  final bool demoConnect;
   final String mode;
   final void Function(String mode) onMode;
 
@@ -52,16 +55,6 @@ class _TopBarState extends State<TopBar> {
     _t = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
-    if (widget.demoConnect) {
-      Timer(const Duration(seconds: 3), () {
-        if (mounted) {
-          showDialog<void>(
-            context: context,
-            builder: (_) => ConnectDialog(store: widget.store),
-          );
-        }
-      });
-    }
   }
 
   @override
@@ -148,12 +141,34 @@ class _TopBarState extends State<TopBar> {
                 ],
                 _ModeSwitch(mode: widget.mode, onChanged: widget.onMode),
                 const SizedBox(width: 14),
-                GestureDetector(
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => ConnectDialog(store: s),
+                if (s.isDemo)
+                  Tooltip(
+                    message: S.backToVehicle,
+                    child: Pressable(
+                      onPressed: widget.onExitDemo,
+                      builder: (context, state) => _chip(
+                        tint: T.warn,
+                        hovered: state.hovered,
+                        child: Text(S.exitDemo, style: mono(9.5, T.warn)),
+                      ),
+                    ),
+                  )
+                else
+                  Tooltip(
+                    message: '车辆连接',
+                    child: Pressable(
+                      onPressed: widget.onVehicleSettings,
+                      builder: (_, _) => _linkChip(linked),
+                    ),
                   ),
-                  child: _linkChip(linked, s.dataStale),
+                const SizedBox(width: 8),
+                _chip(
+                  tint: T.text2,
+                  child: Text(
+                    '${localized(context, '设备温度', 'Device temperature')} '
+                    '${formatDeviceTemperature(s.deviceTemperature)}',
+                    style: mono(9.5, T.text2),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 _clock(
@@ -198,10 +213,16 @@ class _TopBarState extends State<TopBar> {
     );
   }
 
-  /// LINK 胶囊：连着是绿框半透绿，断了是红框半透红
-  Widget _linkChip(bool linked, bool stale) {
-    final tint = !linked ? T.danger : (stale ? T.warn : T.ok);
-    final text = linked ? 'LINK ${widget.store.rttMs}' : 'LINK —';
+  Widget _linkChip(bool linked) {
+    final rttMs = linked ? widget.store.rttMs : null;
+    final tint = !linked ? T.danger : (rttMs == null ? T.warn : T.ok);
+    final route = switch (widget.store.activeRoute) {
+      VehicleRoute.lan => 'LAN',
+      VehicleRoute.remote => 'WAN',
+      VehicleRoute.hotspot => 'AP',
+      null => 'LINK',
+    };
+    final text = rttMs == null ? 'LINK —' : '$route $rttMs ms';
     return _chip(
       tint: tint,
       child: Row(

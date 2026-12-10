@@ -8,21 +8,10 @@ class S {
   static const noAlerts = '无告警';
   static const noLogs = '无日志';
   static const noModule = 'no module';
-
-  // 连接
-  static const connect = '连接 / LINK';
-  static const backendAddr = '后端地址';
-  static const recent = '最近使用';
-  static const connected = '已连接';
-  static const connecting = '连接中';
-  static const disconnected = '未连接';
-  static const btnConnect = '连接';
-  static const btnReconnect = '重新连接';
-  static const btnDisconnect = '断开';
-  static const btnCancel = '取消';
-  static const addrHint = 'ws:// 或 wss://，回车直接连接';
-  static const addrInvalid = '地址无效';
-  static const lastError = '上次错误：';
+  static const noModuleData = '暂无模块数据';
+  static const openDemoModules = '查看演示模块';
+  static const exitDemo = '退出演示';
+  static const backToVehicle = '返回实车视图';
 
   // 控件
   static const targetSpeed = '目标速度';
@@ -42,7 +31,6 @@ class S {
   static String modulesCount(int n) => '$n / 9';
   static String chCount(int n) => '$n CH';
   static String activeAlerts(int n) => '$n ACTIVE';
-  static String lastErr(String e) => lastError + e;
 
   // 顶栏
   static const toggleInfo = 'INFO';

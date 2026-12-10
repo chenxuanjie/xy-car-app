@@ -16,14 +16,22 @@ class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
     required this.store,
+    required this.video,
+    required this.videoActions,
+    required this.onStationSettings,
     required this.onThemeSettings,
-    this.demoConnect = false,
+    required this.onVehicleSettings,
+    required this.onToggleDemo,
     this.demoMods = false,
     this.demoMode = 'play',
   });
   final Store store;
+  final Widget video;
+  final Widget videoActions;
+  final VoidCallback onStationSettings;
   final VoidCallback onThemeSettings;
-  final bool demoConnect;
+  final VoidCallback onVehicleSettings;
+  final VoidCallback onToggleDemo;
   final bool demoMods;
   final String demoMode;
 
@@ -144,15 +152,35 @@ class _AppShellState extends State<AppShell> {
 
         final genW = _genTouched ? _genSize.width : (cw - 40);
         final genH = _genSize.height.clamp(GenBar.minH, GenBar.maxH);
+        final monitoring = _mode == 'monitor';
+        final videoBounds = monitoring
+            ? Rect.fromLTWH(
+                (L.monModsW + L.gap + L.monPad) * s,
+                L.monMainTop * s,
+                (cw - L.monModsW - L.monInfoW - L.gap * 3) * s,
+                (ch - L.monMainTop - L.monPad - genH - L.gap) * s,
+              )
+            : Offset.zero & c.biggest;
 
         return ColoredBox(
           color: T.desk,
           child: ClipRect(
             child: Stack(
               children: [
-                // 图传在 play 模式下是**窗口级背景**，不参与画布缩放，
-                // 所以永远不会因为画布装不下而露出黑边
-                if (_mode == 'play') Positioned.fill(child: _backdrop()),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  width: cw * s,
+                  height: ch * s,
+                  child: ColoredBox(
+                    color: monitoring ? T.bg : Colors.transparent,
+                  ),
+                ),
+                // Keep the video element mounted while moving it between modes.
+                Positioned.fromRect(
+                  rect: videoBounds,
+                  child: ClipRect(child: _videoForMode(monitoring)),
+                ),
                 // 画布永远钉在窗口左上角：顶栏才会紧贴顶部。
                 // 不做居中——居中会让整块 HUD 在宽/高窗口里往下、往右漂。
                 Positioned(
@@ -165,6 +193,7 @@ class _AppShellState extends State<AppShell> {
                       width: cw,
                       height: ch,
                       child: ListenableBuilder(
+                        key: ObjectKey(store),
                         listenable: store,
                         builder: (context, _) => Hotkeys(
                           store: store,
@@ -172,10 +201,6 @@ class _AppShellState extends State<AppShell> {
                             key: const ValueKey('board-stack'),
                             clipBehavior: Clip.hardEdge,
                             children: [
-                              // play 模式下画布底必须透明，否则会盖住窗口级图传
-                              if (_mode == 'monitor')
-                                Positioned.fill(child: ColoredBox(color: T.bg)),
-                              if (_mode == 'monitor') _videoCell(cw, ch, genH),
                               Positioned(
                                 top: 0,
                                 left: 0,
@@ -183,17 +208,18 @@ class _AppShellState extends State<AppShell> {
                                 child: TopBar(
                                   store: store,
                                   onThemeSettings: widget.onThemeSettings,
-                                  demoConnect: widget.demoConnect,
+                                  onVehicleSettings: widget.onVehicleSettings,
+                                  onExitDemo: widget.onToggleDemo,
                                   openInfo: _showInfo,
                                   openMods: _showMods,
                                   openGen: _showGen,
                                   onToggle: _toggle,
                                   mode: _mode,
                                   onMode: (m) => setState(() => _mode = m),
-                                  showToggles: _mode == 'play',
+                                  showToggles: !monitoring,
                                 ),
                               ),
-                              if (_mode == 'monitor')
+                              if (monitoring)
                                 ..._monitor(store, cw, ch, genH)
                               else
                                 for (final name in _z)
@@ -213,87 +239,75 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  /// play：整窗背景。cover 铺满，永远没有黑边
-  Widget _backdrop() {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Image.asset(
-          'assets/ccy/img/feed.jpg',
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(0, -0.04),
-              radius: 1.24,
-              colors: [Color(0x0005080B), Color(0x3D05080B)],
-              stops: [0.46, 1.0],
-            ),
-          ),
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0x4D05080B),
-                Color(0x0005080B),
-                Color(0x0005080B),
-                Color(0x4205080B),
-              ],
-              stops: [0.0, 0.15, 0.80, 1.0],
-            ),
-          ),
-        ),
-      ],
-    );
+  Widget _videoForMode(bool monitoring) {
+    if (!widget.store.isDemo) return widget.video;
+    return monitoring ? _demoMonitorVideo() : _demoBackdrop();
   }
 
-  /// monitor：图传是栅格里的格子，按源比例完整显示，空隙用模糊铺底
-  Widget _videoCell(double cw, double ch, double genH) {
-    final mainH = ch - L.monMainTop - L.monPad;
-    final cellH = mainH - genH - L.gap;
-    final cellW = cw - L.monModsW - L.monInfoW - L.gap * 3;
-    return Positioned(
-      left: L.monModsW + L.gap + L.monPad,
-      top: L.monMainTop,
-      width: cellW,
-      height: cellH,
-      child: ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: Image.asset(
-                'assets/ccy/img/feed.jpg',
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.low,
-              ),
-            ),
-            Image.asset(
-              'assets/ccy/img/feed.jpg',
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.medium,
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(0, -0.04),
-                  radius: 1.24,
-                  colors: [Color(0x0005080B), Color(0x3D05080B)],
-                  stops: [0.46, 1.0],
-                ),
-              ),
-            ),
-          ],
+  Widget _demoBackdrop() => Stack(
+    fit: StackFit.expand,
+    children: [
+      Image.asset(
+        'assets/ccy/img/feed.jpg',
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+      ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.04),
+            radius: 1.24,
+            colors: [Color(0x0005080B), Color(0x3D05080B)],
+            stops: [0.46, 1.0],
+          ),
         ),
       ),
-    );
-  }
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0x4D05080B),
+              Color(0x0005080B),
+              Color(0x0005080B),
+              Color(0x4205080B),
+            ],
+            stops: [0.0, 0.15, 0.80, 1.0],
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _demoMonitorVideo() => Stack(
+    fit: StackFit.expand,
+    children: [
+      ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Image.asset(
+          'assets/ccy/img/feed.jpg',
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.low,
+        ),
+      ),
+      Image.asset(
+        'assets/ccy/img/feed.jpg',
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+      ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.04),
+            radius: 1.24,
+            colors: [Color(0x0005080B), Color(0x3D05080B)],
+            stops: [0.46, 1.0],
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _floating(
     String name,
@@ -317,7 +331,8 @@ class _AppShellState extends State<AppShell> {
       h = genH;
       content = GenBar(
         store: store,
-        onThemeSettings: widget.onThemeSettings,
+        onSettings: widget.onStationSettings,
+        videoActions: widget.videoActions,
         size: Size(genW, genH),
         onResize: (sz, topShift) => setState(() {
           _genTouched = true;
@@ -337,7 +352,7 @@ class _AppShellState extends State<AppShell> {
         }),
       );
     } else if (name == 'mods' && _showMods) {
-      content = ModsWindow(store: store);
+      content = ModsWindow(store: store, onOpenDemo: widget.onToggleDemo);
       grabH = 40;
       w = L.modsW;
       h = L.modsH;
@@ -408,7 +423,8 @@ class _AppShellState extends State<AppShell> {
         bottom: L.monGenBottom,
         child: GenBar(
           store: store,
-          onThemeSettings: widget.onThemeSettings,
+          onSettings: widget.onStationSettings,
+          videoActions: widget.videoActions,
           size: Size(genW, genH),
           onResize: (sz, _) =>
               setState(() => _genSize = Size(_genSize.width, sz.height)),
@@ -418,7 +434,12 @@ class _AppShellState extends State<AppShell> {
         key: const ValueKey('mon-mods'),
         left: L.monPad,
         top: L.monMainTop,
-        child: ModsWindow(store: store, width: L.monModsW, height: mainH),
+        child: ModsWindow(
+          store: store,
+          onOpenDemo: widget.onToggleDemo,
+          width: L.monModsW,
+          height: mainH,
+        ),
       ),
     ];
   }

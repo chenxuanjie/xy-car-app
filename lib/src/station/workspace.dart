@@ -6,6 +6,8 @@ class _Workspace extends StatelessWidget {
     required this.mobile,
     required this.compact,
     required this.camera,
+    required this.video,
+    required this.foreground,
     required this.adding,
     required this.waypoints,
     required this.onSelectView,
@@ -18,6 +20,8 @@ class _Workspace extends StatelessWidget {
 
   final _Translate tr;
   final bool mobile, compact, camera, adding;
+  final Widget video;
+  final Widget? foreground;
   final List<Offset> waypoints;
   final ValueChanged<bool> onSelectView, onChangeMode;
   final ValueChanged<Offset> onAdd;
@@ -25,30 +29,18 @@ class _Workspace extends StatelessWidget {
   final VoidCallback onClear, onOpenChart;
 
   @override
-  Widget build(BuildContext context) {
-    if (camera) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          const ColoredBox(color: Colors.black),
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const _StationIcon(_StationGlyph.video, color: _dim, size: 36),
-                const SizedBox(height: 10),
-                Text(
-                  tr('无信号输入', 'NO SIGNAL'),
-                  style: const TextStyle(color: _muted, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          if (!mobile) Positioned(top: 16, left: 16, child: _views()),
-        ],
-      );
-    }
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      video,
+      // Keep the browser video element in the compositor under an opaque view.
+      if (!camera)
+        ColoredBox(color: _background, child: foreground ?? _map(context)),
+      if (!mobile && camera) Positioned(top: 16, left: 16, child: _views()),
+    ],
+  );
 
+  Widget _map(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [

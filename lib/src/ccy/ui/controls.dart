@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/store.dart';
 import '../theme/tokens.dart';
+import 'control_rows.dart';
 import '../theme/type.dart';
 import 'px.dart';
 
@@ -44,9 +45,7 @@ class _ScalarControlState extends State<ScalarControl> {
 
   double get _v => (_local ?? widget.value).clamp(widget.min, widget.max);
 
-  void _setFromDx(double dx, double width) {
-    final t = (dx / width).clamp(0.0, 1.0);
-    final v = widget.min + (widget.max - widget.min) * t;
+  void _onSlide(double v) {
     setState(() => _local = v);
     final hz = widget.liveHz;
     if (hz != null && widget.onLive != null) {
@@ -62,87 +61,22 @@ class _ScalarControlState extends State<ScalarControl> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.enabled;
-    final color = enabled ? T.accent : T.text3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                widget.label,
-                style: sans(11.5, enabled ? T.text1 : T.text3),
-              ),
-            ),
-            Text(
-              _v.toStringAsFixed(2),
-              style: mono(12, enabled ? T.text1 : T.text3, ls: 0.2),
-            ),
-            const SizedBox(width: 3),
-            Text(widget.unit, style: mono(8.5, T.text3, ls: 1.0)),
-          ],
+        CcyValueRow(
+          label: widget.label,
+          value: _v.toStringAsFixed(2),
+          unit: widget.unit,
         ),
         const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (c, cons) {
-            final w = cons.maxWidth;
-            final t = (_v - widget.min) / (widget.max - widget.min);
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragUpdate: enabled
-                  ? (d) => _setFromDx(d.localPosition.dx, w)
-                  : null,
-              onHorizontalDragEnd: enabled
-                  ? (_) {
-                      final v = _v;
-                      setState(() => _local = v);
-                      widget.onCommit?.call(v);
-                    }
-                  : null,
-              child: MouseRegion(
-                cursor: enabled
-                    ? SystemMouseCursors.resizeLeftRight
-                    : SystemMouseCursors.basic,
-                child: SizedBox(
-                  height: 20,
-                  child: Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [
-                      Container(
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: T.grid,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      FractionallySizedBox(
-                        widthFactor: t,
-                        child: Container(
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: (w * t - 7).clamp(0.0, w - 14),
-                        child: Container(
-                          width: 14,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            color: T.panel,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: color, width: 2),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
+        CcySlider(
+          value: _v,
+          min: widget.min,
+          max: widget.max,
+          enabled: enabled,
+          onChanged: (v) => _onSlide(v),
+          onCommit: (v) => widget.onCommit?.call(v),
         ),
         const SizedBox(height: 4),
         Row(
@@ -192,10 +126,8 @@ class _ToggleControlState extends State<ToggleControl> {
 
   String? _cmdId;
   bool? _optimistic;
-  bool _flash = false;
   bool _showPending = false;
   DateTime? _pendingShownAt;
-  Timer? _flashTimer;
   Timer? _pendingTimer;
 
   @override
@@ -207,7 +139,6 @@ class _ToggleControlState extends State<ToggleControl> {
   @override
   void dispose() {
     widget.store.removeListener(_onStore);
-    _flashTimer?.cancel();
     _pendingTimer?.cancel();
     super.dispose();
   }
@@ -245,11 +176,6 @@ class _ToggleControlState extends State<ToggleControl> {
       setState(() {
         _optimistic = null;
         _cmdId = null;
-        _flash = true;
-      });
-      _flashTimer?.cancel();
-      _flashTimer = Timer(const Duration(milliseconds: 300), () {
-        if (mounted) setState(() => _flash = false);
       });
       _endPending();
     }
@@ -281,8 +207,6 @@ class _ToggleControlState extends State<ToggleControl> {
     // 交互锁（立即，防连点）与视觉灰（延迟 150ms，防抽搐）要分开
     final locked = !widget.enabled || _cmdId != null;
     final dimmed = !widget.enabled || _showPending;
-    // 灰态用中灰：暗蓝会被误读成"还是可用的，只是暗一点"
-    final knob = shown ? (dimmed ? T.text3 : T.accent) : T.grid;
     return SizedBox(
       height: 32,
       child: Row(
@@ -299,38 +223,12 @@ class _ToggleControlState extends State<ToggleControl> {
                 : SystemMouseCursors.click,
             child: GestureDetector(
               onTap: locked ? null : _tap,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 100),
-                width: 32,
-                height: 17,
-                decoration: BoxDecoration(
-                  color: shown ? knob : T.grid,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: _flash
-                        ? T.danger
-                        : (locked ? T.hair : Colors.transparent),
-                    width: _flash ? 1.5 : 1,
-                  ),
-                ),
-                child: AnimatedAlign(
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  alignment: shown
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: Container(
-                    width: 11,
-                    height: 11,
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    decoration: BoxDecoration(
-                      color: shown ? T.panel : T.text2,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
+              child: CcyPillSwitch(
+                on: shown,
+                enabled: !locked,
+                onChanged: (_) => _tap(),
               ),
-            ),
+),
           ),
         ],
       ),

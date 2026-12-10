@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../station/station_fonts.dart';
 import 'app_shell.dart';
 import 'data/demo_transport.dart';
 import 'data/store.dart';
@@ -11,27 +12,53 @@ import 'theme/tokens.dart';
 const ccyMinimumWidth = 1280.0;
 
 class CcyPreview extends StatefulWidget {
-  const CcyPreview({super.key, required this.onThemeSettings});
+  const CcyPreview({
+    super.key,
+    required this.store,
+    required this.video,
+    required this.videoActions,
+    required this.onStationSettings,
+    required this.onThemeSettings,
+    required this.onVehicleSettings,
+  });
 
+  final Store store;
+  final Widget video;
+  final Widget videoActions;
+  final VoidCallback onStationSettings;
   final VoidCallback onThemeSettings;
+  final VoidCallback onVehicleSettings;
 
   @override
   State<CcyPreview> createState() => _CcyPreviewState();
 }
 
 class _CcyPreviewState extends State<CcyPreview> {
-  late final Store _store;
+  static const _startInDemo = bool.fromEnvironment('XY_CAR_CCY_DEMO');
+
+  Store? _demoStore;
 
   @override
   void initState() {
     super.initState();
-    _store = Store(newTransport: DemoTransport.new);
-    unawaited(_store.connect());
+    if (_startInDemo) _demoStore = _createDemoStore();
+  }
+
+  Store _createDemoStore() {
+    final store = Store(newTransport: DemoTransport.new, isDemo: true);
+    unawaited(store.connect());
+    return store;
+  }
+
+  void _toggleDemo() {
+    final previous = _demoStore;
+    setState(() => _demoStore = previous == null ? _createDemoStore() : null);
+    previous?.dispose();
   }
 
   @override
   void dispose() {
-    _store.dispose();
+    _demoStore?.dispose();
     super.dispose();
   }
 
@@ -40,10 +67,19 @@ class _CcyPreviewState extends State<CcyPreview> {
     data: ThemeData(
       brightness: Brightness.dark,
       scaffoldBackgroundColor: T.desk,
-      fontFamily: 'Segoe UI',
+      fontFamily: 'Inter',
+      fontFamilyFallback: const [stationCjkFont, ...stationCjkFallback],
     ),
     child: Scaffold(
-      body: AppShell(store: _store, onThemeSettings: widget.onThemeSettings),
+      body: AppShell(
+        store: _demoStore ?? widget.store,
+        video: widget.video,
+        videoActions: widget.videoActions,
+        onStationSettings: widget.onStationSettings,
+        onThemeSettings: widget.onThemeSettings,
+        onVehicleSettings: widget.onVehicleSettings,
+        onToggleDemo: _toggleDemo,
+      ),
     ),
   );
 }

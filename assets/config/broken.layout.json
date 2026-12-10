@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "minRuntime": "1.0.0",
+  "module": "urn:xycar:module:mech-drive",
+  "title": "麦轮驱动 ×4",
+  "cards": [
+    {
+      "id": "main",
+      "controls": [
+        {
+          "kind": "slider",
+          "binding": "velocity",
+          "label": "线速度"
+        },
+        {
+          "kind": "toggle",
+          "binding": "velocity",
+          "label": "错误示例"
+        },
+        {
+          "kind": "toggle",
+          "binding": "heading_hold",
+          "label": "航向保持"
+        },
+        {
+          "kind": "readout",
+          "binding": "speed_actual",
+          "label": "实际速度"
+        },
+        {
+          "kind": "action",
+          "action": "estop",
+          "label": "急停"
+        }
+      ]
+    }
+  ]
+}

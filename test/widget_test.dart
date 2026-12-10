@@ -1,15 +1,309 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:app_update/app_update.dart';
+import 'package:app_update/installer.dart' as native;
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/main.dart';
 import 'package:xy_car_app/src/app_modules.dart';
+import 'package:xy_car_app/src/ccy/ccy_preview.dart';
+import 'package:xy_car_app/src/ccy/data/store.dart';
+import 'package:xy_car_app/src/ccy/data/transport.dart';
+import 'package:xy_car_app/src/ccy/data/web_socket_transport.dart';
+import 'package:xy_car_app/src/ccy/ui/gen_bar.dart';
+import 'package:xy_car_app/src/ccy/ui/module_card.dart';
+import 'package:xy_car_app/src/ccy/ui/top_bar.dart';
+import 'package:xy_car_app/src/station/station_vehicles.dart';
+import 'package:xy_car_app/src/station/vehicle_discovery.dart';
+import 'package:xy_car_app/src/station/vehicle_notifications.dart';
+import 'package:xy_car_app/src/station/wifi_page.dart';
+import 'package:xy_car_app/src/video/object_detections.dart';
+import 'package:xy_car_app/src/video/video_framing.dart';
+import 'package:xy_car_app/src/video/video_panel.dart';
+import 'package:xy_car_app/src/video/video_profile.dart';
+import 'package:xy_car_app/src/video/video_settings.dart';
+import 'package:xy_car_app/src/video/vision_detection_settings.dart';
 
 void main() {
+  testWidgets(
+    'vehicle notifications use a startup baseline, deduplicate and honor settings',
+    (tester) async {
+      const channel = MethodChannel('xy_car/vehicle_notifications');
+      final notified = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isAllowed') return true;
+        expect(call.method, 'showOnline');
+        expect(call.arguments['title'], '小车上线');
+        notified.add(call.arguments['vehicleId'] as String);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      var vehicles = [_listedVehicle(id: 'already-online')];
+      final modules = await start(
+        tester,
+        const Size(390, 844),
+        listedVehicles: () => vehicles,
+      );
+      final preferences = modules.settings.preferences;
+      expect(preferences.values[vehicleOnlineNotificationPreference], 'on');
+      expect(notified, isEmpty);
+
+      vehicles = [...vehicles, _listedVehicle(id: 'new-car')];
+      await tester.pump(StationVehicles.refreshInterval);
+      await tester.pump();
+      expect(notified, ['new-car']);
+      await tester.pump(StationVehicles.refreshInterval);
+      expect(notified, ['new-car']);
+
+      vehicles = [
+        _listedVehicle(id: 'already-online'),
+        _listedVehicle(id: 'new-car', online: false),
+      ];
+      await tester.pump(StationVehicles.refreshInterval);
+      vehicles = [
+        _listedVehicle(id: 'already-online'),
+        _listedVehicle(id: 'new-car'),
+      ];
+      await tester.pump(StationVehicles.refreshInterval);
+      await tester.pump();
+      expect(notified, ['new-car', 'new-car']);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      vehicles = [...vehicles, _listedVehicle(id: 'background-car')];
+      await tester.pump(StationVehicles.refreshInterval);
+      expect(notified, ['new-car', 'new-car']);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(notified, ['new-car', 'new-car']);
+
+      await tap(tester, find.byTooltip('系统设置'));
+      expect(find.text('系统通知'), findsOneWidget);
+      final option = find.widgetWithText(SwitchListTile, '小车上线');
+      expect(tester.widget<SwitchListTile>(option).value, isTrue);
+      await tester.ensureVisible(option);
+      await tap(tester, option);
+      expect(preferences.values[vehicleOnlineNotificationPreference], 'off');
+      vehicles = [...vehicles, _listedVehicle(id: 'muted-car')];
+      await tester.pump(StationVehicles.refreshInterval);
+      expect(notified, ['new-car', 'new-car']);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    skip: kIsWeb,
+  );
+
+  for (final size in [const Size(390, 844), const Size(1280, 720)]) {
+    testWidgets('video latency is Web-only and opt-in at $size', (
+      tester,
+    ) async {
+      final modules = await start(tester, size);
+      expect(
+        modules.settings.preferences.values[videoLatencyPreference],
+        'off',
+      );
+      await tap(tester, find.byTooltip('系统设置'));
+      expect(find.text('视频'), findsOneWidget);
+      final control = find.byKey(const ValueKey('video.latency.toggle'));
+      if (!kIsWeb) {
+        expect(control, findsNothing);
+        return;
+      }
+      await tester.ensureVisible(control);
+      expect(tester.widget<SwitchListTile>(control).value, isFalse);
+      await tap(tester, control);
+      expect(modules.settings.preferences.values[videoLatencyPreference], 'on');
+      final storage = await SharedPreferences.getInstance();
+      final saved =
+          jsonDecode(storage.getString('xy_car_app.settings')!) as Map;
+      expect(saved[videoLatencyPreference], 'on');
+      await modules.settings.preferences.load();
+      expect(modules.settings.preferences.values[videoLatencyPreference], 'on');
+      await tap(tester, control);
+      expect(
+        modules.settings.preferences.values[videoLatencyPreference],
+        'off',
+      );
+    });
+  }
+
+  testWidgets('video settings save resolution and frame rate independently', (
+    tester,
+  ) async {
+    final modules = await start(tester, const Size(390, 844));
+    await tap(tester, find.byTooltip('系统设置'));
+    final resolution = find.byKey(const ValueKey(videoResolutionPreference));
+    final frameRate = find.byKey(const ValueKey(videoFrameRatePreference));
+    expect(
+      tester.widget<DropdownButton<VideoResolution>>(resolution).value,
+      VideoResolution.p720,
+    );
+    expect(
+      tester.widget<DropdownButton<VideoFrameRate>>(frameRate).value,
+      VideoFrameRate.fps25,
+    );
+
+    await tap(tester, resolution);
+    expect(find.text('480p'), findsNothing);
+    expect(find.text('720p（缩放）'), findsWidgets);
+    await tap(tester, find.text('1080p'));
+    expect(
+      tester.widget<DropdownButton<VideoFrameRate>>(frameRate).value,
+      VideoFrameRate.fps25,
+    );
+
+    await tap(tester, frameRate);
+    expect(find.text('30 fps'), findsOneWidget);
+    await tap(tester, find.text('15 fps'));
+    expect(
+      tester.widget<DropdownButton<VideoResolution>>(resolution).value,
+      VideoResolution.p1080,
+    );
+    expect(
+      modules.settings.preferences.values[videoResolutionPreference],
+      '1080p',
+    );
+    expect(modules.settings.preferences.values[videoFrameRatePreference], '15');
+    final storage = await SharedPreferences.getInstance();
+    final saved = jsonDecode(storage.getString('xy_car_app.settings')!) as Map;
+    expect(saved[videoResolutionPreference], '1080p');
+    expect(saved[videoFrameRatePreference], '15');
+  });
+
+  testWidgets('camera capture switch confirms once and limits 8 MP to 15 fps', (
+    tester,
+  ) async {
+    final transport = _ProbeTransport(autoReply: true)
+      ..cameraMode = CameraCaptureMode.fullHd;
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle()],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await tap(tester, find.byTooltip('系统设置'));
+    final selector = find.byKey(const ValueKey('camera.captureMode'));
+    final detection = find.byKey(const ValueKey(videoDetectionPreference));
+    final detectionClasses = find.byKey(
+      const ValueKey(videoDetectionClassesPreference),
+    );
+    expect(find.text('视觉检测'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(VisionDetectionSettings),
+        matching: detection,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(CameraVideoSettings),
+        matching: detection,
+      ),
+      findsNothing,
+    );
+    await tester.ensureVisible(detection);
+    await tap(tester, detection);
+    await tap(tester, find.text('目标检测').last);
+    await tester.ensureVisible(detectionClasses);
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).value,
+      'all',
+    );
+    await tap(tester, detectionClasses);
+    await tap(tester, find.text('人').last);
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).value,
+      'person',
+    );
+    await tester.ensureVisible(detection);
+    await tap(tester, detection);
+    await tap(tester, find.text('人体关键点').last);
+    expect(tester.widget<DropdownButton<String>>(detection).value, 'pose');
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).onChanged,
+      isNull,
+    );
+    final eightMegapixel = CameraCaptureMode.eightMegapixel;
+    final vga = CameraCaptureMode.vga;
+    await tester.ensureVisible(selector);
+    await tap(tester, selector);
+    expect(find.text(vga.label), findsOneWidget);
+    expect(find.text(CameraCaptureMode.fourThree.label), findsOneWidget);
+    await tap(tester, find.text(eightMegapixel.label));
+    expect(find.textContaining('中断本车所有观看端'), findsOneWidget);
+    await tap(tester, find.text('取消'));
+    expect(transport.cameraSwitches, 0);
+
+    await tap(tester, selector);
+    await tap(tester, find.text(eightMegapixel.label));
+    await tester.tap(find.text('切换'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(transport.cameraSwitches, 1);
+    final resolution = tester.widget<DropdownButton<VideoResolution>>(
+      find.byKey(const ValueKey(videoResolutionPreference)),
+    );
+    final frameRate = tester.widget<DropdownButton<VideoFrameRate>>(
+      find.byKey(const ValueKey(videoFrameRatePreference)),
+    );
+    expect(resolution.value, VideoResolution.p3264);
+    expect(frameRate.value, VideoFrameRate.fps15);
+    expect(frameRate.onChanged, isNull);
+    expect(tester.widget<DropdownButton<String>>(detection).onChanged, isNull);
+    expect(
+      tester.widget<DropdownButton<String>>(detectionClasses).onChanged,
+      isNull,
+    );
+
+    await tap(tester, selector);
+    await tap(tester, find.text(vga.label));
+    await tester.tap(find.text('切换'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(transport.cameraSwitches, 2);
+    expect(find.text('480p'), findsOneWidget);
+  });
+
+  testWidgets('previous video profile retains both settings on upgrade', (
+    tester,
+  ) async {
+    final modules = await start(
+      tester,
+      const Size(390, 844),
+      initialSettings: {'station.videoProfile': '480p'},
+    );
+    expect(
+      modules.settings.preferences.values[videoResolutionPreference],
+      '480p',
+    );
+    expect(modules.settings.preferences.values[videoFrameRatePreference], '15');
+    final storage = await SharedPreferences.getInstance();
+    final saved = jsonDecode(storage.getString('xy_car_app.settings')!) as Map;
+    expect(saved[videoResolutionPreference], '480p');
+    expect(saved[videoFrameRatePreference], '15');
+    expect(saved.containsKey('station.videoProfile'), isFalse);
+  });
+
   testWidgets(
     'desktop keeps the offline station and opens the Foundation settings',
     (tester) async {
@@ -38,13 +332,388 @@ void main() {
         ]),
       );
       await tap(tester, find.text('设备连接'));
-      await tester.enterText(find.byType(TextFormField).at(1), '12345');
-      await tap(tester, find.text('应用'));
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('12345'), findsOneWidget);
+      expect(find.text('暂无车辆报到'), findsOneWidget);
+      expect(find.text('从账号读取'), findsNothing);
+      expect(find.text('保存到账号'), findsNothing);
+      await tap(tester, find.text('关闭'));
     },
   );
+
+  testWidgets('discovery updates the network and online status from polling', (
+    tester,
+  ) async {
+    var vehicles = [
+      _listedVehicle(),
+      _listedVehicle(id: 'other', online: false),
+    ];
+    var failed = false;
+    var queries = 0;
+    await start(
+      tester,
+      const Size(1024, 760),
+      initialSettings: const {vehicleOnlineNotificationPreference: 'off'},
+      listedVehicles: () {
+        queries++;
+        if (failed) throw StateError('Directory unavailable');
+        return vehicles;
+      },
+    );
+
+    await openVehicleDialog(tester);
+    expect(find.text('持续搜索车辆'), findsOneWidget);
+    expect(find.text('每 5 秒自动更新'), findsOneWidget);
+    expect(find.byIcon(Icons.radar), findsOneWidget);
+    expect(find.text('car'), findsOneWidget);
+    expect(find.text('other'), findsOneWidget);
+    expect(find.textContaining('云端在线'), findsOneWidget);
+    expect(find.textContaining('云端离线'), findsOneWidget);
+    expect(find.textContaining('192.168.1.20'), findsNWidgets(2));
+
+    vehicles = [_listedVehicle(online: false, lanIp: '192.168.1.41')];
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.textContaining('云端离线'), findsOneWidget);
+    expect(find.textContaining('192.168.1.41'), findsOneWidget);
+    expect(find.text('other'), findsNothing);
+
+    failed = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text('搜索暂时中断'), findsOneWidget);
+    expect(find.text('等待自动重试'), findsOneWidget);
+    failed = false;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text('持续搜索车辆'), findsOneWidget);
+
+    await tap(tester, find.text('关闭'));
+    final queriesAfterClosing = queries;
+    await tester.pump(const Duration(seconds: 5));
+    expect(queries, queriesAfterClosing);
+  });
+
+  testWidgets(
+    'a wrong-car LAN pong falls through to the selected cloud route',
+    (tester) async {
+      final lan = Uri.parse('ws://192.168.1.20:9090/ws');
+      final remote = Uri.parse(
+        'wss://gateway.example.test/api/v1/client/ws?vehicle_id=car',
+      );
+      final wrongLan = _ProbeTransport();
+      final reachableRemote = _ProbeTransport();
+      final restoredLan = _ProbeTransport();
+      final transports = [wrongLan, reachableRemote, restoredLan];
+      final store = Store(newTransport: () => transports.removeAt(0));
+      await store.connectVehicle(
+        VehicleSelection(
+          vehicleId: 'car',
+          routes: [
+            (route: VehicleRoute.lan, endpoint: lan),
+            (route: VehicleRoute.remote, endpoint: remote),
+          ],
+        ),
+      );
+      expect(wrongLan.endpoint, lan);
+      wrongLan.reply(vehicleId: 'other');
+      await tester.pump();
+      expect(wrongLan.closeCount, 1);
+      expect(reachableRemote.endpoint, remote);
+      expect(store.rttMs, isNull);
+
+      reachableRemote.reply();
+      await tester.pump();
+      expect(store.activeRoute, VehicleRoute.remote);
+      expect(store.connectedVehicleId, 'car');
+
+      reachableRemote.drop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(restoredLan.endpoint, lan);
+      restoredLan.reply();
+      await tester.pump();
+      expect(store.activeRoute, VehicleRoute.lan);
+      store.dispose();
+    },
+  );
+
+  testWidgets('rejects malformed telemetry and clears live data on car switch', (
+    tester,
+  ) async {
+    final first = _ProbeTransport();
+    final second = _ProbeTransport();
+    final transports = [first, second];
+    final store = Store(newTransport: () => transports.removeAt(0));
+    final directory = VehicleDirectory(
+      Uri.parse('https://gateway.example.test'),
+    );
+    try {
+      await store.connectVehicle(
+        directory.select(DiscoveredVehicle.fromJson(_listedVehicle(id: 'a'))),
+      );
+      first.reply(vehicleId: 'a');
+      await tester.pump();
+
+      first.reportFrame('{"type":"telemetry","seq":1e999}');
+      first.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","payload":{"v":1e999}}',
+      );
+      expect(store.dataStale, isTrue);
+      expect(store.lastTelemetryAt, isNull);
+
+      first.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","seq":1,"payload":{"v":0.8}}',
+      );
+      first.reportFrame(
+        '{"type":"telemetry","topic":"modules","seq":1,"payload":{"modules":'
+        '[{"module_identity":"old-module","features":["move"]}]}}',
+      );
+      first.reportFrame(
+        '{"type":"event","payload":{"severity":"warn","code":"old-alert"}}',
+      );
+      expect(store.motion.v, 0.8);
+      expect(store.modules.single.features, ['move']);
+      expect(store.alerts.single.code, 'old-alert');
+      final lastMotion = store.lastMotionAt;
+      final lastModules = store.lastModulesAt;
+      final lastTelemetry = store.lastTelemetryAt;
+
+      first.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","seq":2,"payload":{"v":"fast"}}',
+      );
+      first.reportFrame(
+        '{"type":"telemetry","topic":"modules","seq":2,"payload":{"modules":'
+        '[{"features":[42]}]}}',
+      );
+      first.reportFrame('{"type":"event","payload":{"message":42}}');
+      expect(store.lastMotionAt, same(lastMotion));
+      expect(store.lastModulesAt, same(lastModules));
+      expect(store.lastTelemetryAt, same(lastTelemetry));
+      expect(store.motion.v, 0.8);
+      expect(store.modules.single.identity, 'old-module');
+      expect(store.alerts.single.code, 'old-alert');
+
+      await store.connectVehicle(
+        directory.select(DiscoveredVehicle.fromJson(_listedVehicle(id: 'b'))),
+      );
+      expect(store.dataStale, isTrue);
+      expect(store.lastMotionAt, isNull);
+      expect(store.lastModulesAt, isNull);
+      expect(store.lastTelemetryAt, isNull);
+      expect(store.selectedId, isNull);
+      expect(store.motion.v, 0);
+      expect(store.modules, isEmpty);
+      expect(store.alerts, isEmpty);
+      expect(store.logs.singleWhere((log) => log.dir == 'EVT').vehicleId, 'a');
+
+      second.reply(vehicleId: 'b');
+      await tester.pump();
+      second.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","vehicle_id":"a",'
+        '"payload":{"v":0.8}}',
+      );
+      expect(store.motion.v, 0);
+      second.reportFrame(
+        '{"type":"telemetry","topic":"motion/state","vehicle_id":"b",'
+        '"payload":{"v":0.3}}',
+      );
+      expect(store.motion.v, 0.3);
+      expect(store.dataStale, isFalse);
+      expect(tester.takeException(), isNull);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  testWidgets('switching cars cancels the previous LAN deadline', (
+    tester,
+  ) async {
+    final first = _ProbeTransport();
+    final second = _ProbeTransport();
+    final transports = [first, second];
+    final store = Store(newTransport: () => transports.removeAt(0));
+    final directory = VehicleDirectory(
+      Uri.parse('https://gateway.example.test'),
+    );
+    await store.connectVehicle(
+      directory.select(DiscoveredVehicle.fromJson(_listedVehicle())),
+    );
+    await tester.pump(const Duration(milliseconds: 1499));
+    await store.connectVehicle(
+      directory.select(
+        DiscoveredVehicle.fromJson(_listedVehicle(id: 'other')),
+        remoteOnly: true,
+      ),
+    );
+    second.reply(vehicleId: 'other');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(first.closeCount, 1);
+    expect(store.connectedVehicleId, 'other');
+    expect(store.activeRoute, VehicleRoute.remote);
+    expect(store.rttMs, isNotNull);
+    store.dispose();
+    directory.close();
+  });
+
+  for (final initialIp in ['192.168.1.42', null]) {
+    testWidgets('reconnecting discovers the new LAN address from $initialIp', (
+      tester,
+    ) async {
+      final first = _ProbeTransport(autoReply: true);
+      final second = _ProbeTransport(autoReply: true);
+      final transports = [first, second];
+      var listed = [_listedVehicle(lanIp: initialIp)];
+      var queries = 0;
+      await start(
+        tester,
+        const Size(1024, 760),
+        newVehicleTransport: () => transports.removeAt(0),
+        initialSettings: const {vehicleOnlineNotificationPreference: 'off'},
+        listedVehicles: () {
+          queries++;
+          return listed;
+        },
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      if (initialIp == null) {
+        expect(first.endpoint?.queryParameters['vehicle_id'], 'car');
+      } else {
+        expect(first.endpoint, vehicleSocket(initialIp));
+      }
+      final queriesBeforeLoss = queries;
+      listed = [
+        _listedVehicle(id: 'other', lanIp: '192.168.1.68'),
+        _listedVehicle(lanIp: '192.168.1.67'),
+      ];
+
+      first.drop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+
+      expect(queries, queriesBeforeLoss + 1);
+      expect(second.endpoint, vehicleSocket('192.168.1.67'));
+      expect(find.textContaining(RegExp(r'^局域网 · \d+ ms$')), findsOneWidget);
+    });
+  }
+
+  testWidgets('a slow discovery query does not block a known LAN route', (
+    tester,
+  ) async {
+    final first = _ProbeTransport(autoReply: true);
+    final second = _ProbeTransport(autoReply: true);
+    final transports = [first, second];
+    final refresh = Completer<VehicleRouteTarget?>();
+    final lan = (
+      route: VehicleRoute.lan,
+      endpoint: vehicleSocket('192.168.1.42'),
+    );
+    final store = Store(newTransport: () => transports.removeAt(0));
+    await store.connectVehicle(
+      VehicleSelection(
+        vehicleId: 'car',
+        routes: [lan],
+        refreshLan: () => refresh.future,
+      ),
+    );
+    first.drop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(store.link, Link.connecting);
+    expect(second.openCount, 0);
+
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(store.activeTarget, lan);
+    expect(second.endpoint, lan.endpoint);
+
+    refresh.complete((
+      route: VehicleRoute.lan,
+      endpoint: vehicleSocket('192.168.1.67'),
+    ));
+    await tester.pump();
+    expect(store.activeTarget, lan);
+    expect(second.openCount, 1);
+    store.dispose();
+  });
+
+  for (final switchVehicle in [false, true]) {
+    testWidgets('ignores late LAN discovery after switch=$switchVehicle', (
+      tester,
+    ) async {
+      final first = _ProbeTransport(autoReply: true);
+      final replacement = _ProbeTransport();
+      final transports = [first, replacement];
+      final refresh = Completer<VehicleRouteTarget?>();
+      final store = Store(newTransport: () => transports.removeAt(0));
+      await store.connectVehicle(
+        VehicleSelection(
+          vehicleId: 'car',
+          routes: [
+            (route: VehicleRoute.lan, endpoint: vehicleSocket('192.168.1.42')),
+          ],
+          refreshLan: () => refresh.future,
+        ),
+      );
+      first.drop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(store.link, Link.connecting);
+
+      final otherLan = vehicleSocket('192.168.1.50');
+      if (switchVehicle) {
+        await store.connectVehicle(
+          VehicleSelection(
+            vehicleId: 'other',
+            routes: [(route: VehicleRoute.lan, endpoint: otherLan)],
+          ),
+        );
+        replacement.reply(vehicleId: 'other');
+      } else {
+        store.disconnect();
+      }
+      refresh.complete((
+        route: VehicleRoute.lan,
+        endpoint: vehicleSocket('192.168.1.67'),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(store.connectedVehicleId, switchVehicle ? 'other' : null);
+      expect(replacement.endpoint, switchVehicle ? otherLan : null);
+      expect(replacement.openCount, switchVehicle ? 1 : 0);
+      store.dispose();
+    });
+  }
+
+  testWidgets('cloud-only reconnect skips LAN discovery', (tester) async {
+    final first = _ProbeTransport(autoReply: true);
+    final second = _ProbeTransport(autoReply: true);
+    final transports = [first, second];
+    final store = Store(newTransport: () => transports.removeAt(0));
+    var queries = 0;
+    final directory = VehicleDirectory(
+      Uri.parse('https://gateway.example.test'),
+      client: MockClient((_) async {
+        queries++;
+        return http.Response('{"vehicles":[]}', 200);
+      }),
+    );
+    await store.connectVehicle(
+      directory.select(
+        DiscoveredVehicle.fromJson(_listedVehicle()),
+        remoteOnly: true,
+      ),
+    );
+    first.drop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1500));
+
+    expect(queries, 0);
+    expect(second.endpoint, directory.remoteSocket('car'));
+    expect(store.activeRoute, VehicleRoute.remote);
+    store.dispose();
+    directory.close();
+  });
 
   testWidgets('waypoints can be added and cleared locally', (tester) async {
     await start(tester, const Size(1280, 720));
@@ -60,7 +729,7 @@ void main() {
     tester,
   ) async {
     await start(tester, const Size(390, 844));
-    expect(find.text('离线'), findsOneWidget);
+    expect(find.text('车辆连接'), findsOneWidget);
     await tap(tester, find.text('视频'));
     expect(find.text('无信号输入'), findsOneWidget);
     await tap(tester, find.text('数据'));
@@ -68,6 +737,952 @@ void main() {
     await tap(tester, find.text('日志'));
     expect(find.text('暂无日志'), findsOneWidget);
   });
+
+  testWidgets('desktop connects and disconnects a discovered vehicle', (
+    tester,
+  ) async {
+    final transport = _ProbeTransport();
+    await start(
+      tester,
+      const Size(1024, 760),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle()],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    expect(transport.endpoint, Uri.parse('ws://192.168.1.20:9090/ws'));
+    expect(find.text('连接中'), findsOneWidget);
+
+    transport.reply();
+    await tester.pump();
+    expect(find.textContaining(RegExp(r'^局域网 · \d+ ms$')), findsOneWidget);
+
+    await disconnectVehicle(tester);
+    expect(transport.closeCount, 1);
+    expect(find.textContaining(RegExp(r'^局域网 · \d+ ms$')), findsNothing);
+  });
+
+  for (final size in [const Size(320, 720), const Size(1024, 760)]) {
+    testWidgets(
+      'shows live device temperature in the classic layout at $size',
+      (tester) async {
+        final transport = _ProbeTransport(autoReply: true);
+        await start(
+          tester,
+          size,
+          newVehicleTransport: () => transport,
+          listedVehicles: () => [_listedVehicle()],
+        );
+        await openVehicleDialog(tester);
+        await tap(tester, find.text('car'));
+        expect(find.textContaining('设备温度'), findsOneWidget);
+
+        transport.reportTemperature(47.5);
+        await tester.pump();
+        expect(find.textContaining('47.5 °C'), findsOneWidget);
+
+        transport.reportTemperature(83.1, vehicleId: 'other');
+        await tester.pump();
+        expect(find.textContaining('83.1 °C'), findsNothing);
+
+        await tester.pump(const Duration(seconds: 15));
+        expect(find.textContaining('47.5 °C'), findsNothing);
+        transport.reportTemperature(48.2);
+        await tester.pump();
+        expect(find.textContaining('48.2 °C'), findsOneWidget);
+        if (size.width < 960) {
+          await tap(tester, find.textContaining('局域网 ·'));
+          await tap(tester, find.text('断开连接'));
+          await tap(tester, find.text('关闭'));
+        } else {
+          await disconnectVehicle(tester);
+        }
+        expect(find.textContaining('48.2 °C'), findsNothing);
+      },
+    );
+  }
+
+  testWidgets('CCY shows device temperature in the status bar', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final transport = _ProbeTransport(autoReply: true);
+    final store = Store(newTransport: () => transport);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: store,
+            builder: (_, _) => TopBar(
+              store: store,
+              onThemeSettings: () {},
+              onVehicleSettings: () {},
+              onExitDemo: () {},
+              openInfo: true,
+              openMods: true,
+              openGen: true,
+              onToggle: (_) {},
+              mode: 'play',
+              onMode: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await store.connectVehicle(
+      VehicleSelection(
+        vehicleId: 'car',
+        routes: [
+          (
+            route: VehicleRoute.lan,
+            endpoint: Uri.parse('ws://192.168.1.20:9090/ws'),
+          ),
+        ],
+      ),
+    );
+    transport.reportTemperature(47.5);
+    await tester.pump();
+    expect(find.text('Device temperature 47.5 °C'), findsOneWidget);
+    transport.reportTemperature(null);
+    await tester.pump();
+    expect(find.text('Device temperature —'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
+  });
+
+  testWidgets('remembers a connected vehicle when discovery forgets it', (
+    tester,
+  ) async {
+    var listed = [_listedVehicle()];
+    await start(
+      tester,
+      const Size(1024, 760),
+      newVehicleTransport: () => _ProbeTransport(autoReply: true),
+      listedVehicles: () => listed,
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await disconnectVehicle(tester);
+    listed = [];
+    await openVehicleDialog(tester);
+    expect(find.text('car'), findsOneWidget);
+    expect(find.textContaining('离线 · 最后连接'), findsOneWidget);
+    final toggle = find.byKey(const ValueKey('auto-connect-car'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tap(tester, toggle);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    final saved = SavedVehicles(await SharedPreferences.getInstance());
+    expect(saved.vehicles['car']?.autoConnect, isTrue);
+  });
+
+  testWidgets('startup waits for an opted-in vehicle and honors disconnect', (
+    tester,
+  ) async {
+    var listed = [
+      _listedVehicle(id: 'manual'),
+      _listedVehicle(online: false, lanIp: null),
+    ];
+    final transport = _ProbeTransport(autoReply: true);
+    await start(
+      tester,
+      const Size(1024, 760),
+      newVehicleTransport: () => transport,
+      initialVehicleHistory: jsonEncode({
+        'manual': {'last_connected_ms': 1732180000000, 'auto_connect': false},
+        'car': {'last_connected_ms': 1732180000000, 'auto_connect': true},
+      }),
+      listedVehicles: () => listed,
+    );
+    expect(transport.openCount, 0);
+    listed = [_listedVehicle(lanIp: '192.168.1.41')];
+    await tester.pump(StationVehicles.refreshInterval);
+    await tester.pumpAndSettle();
+    expect(transport.endpoint, Uri.parse('ws://192.168.1.41:9090/ws'));
+    expect(transport.openCount, 1);
+    await disconnectVehicle(tester);
+    await tester.pump(StationVehicles.refreshInterval * 2);
+    expect(transport.openCount, 1);
+  });
+
+  for (final (kind, history) in [
+    ('invalid JSON', '{'),
+    ('non-object JSON', '[]'),
+    ('non-string value', 42),
+  ]) {
+    testWidgets('manual discovery works with $kind in saved vehicles', (
+      tester,
+    ) async {
+      final transport = _ProbeTransport(autoReply: true);
+      await start(
+        tester,
+        const Size(1024, 760),
+        newVehicleTransport: () => transport,
+        initialVehicleHistory: history,
+        listedVehicles: () => [_listedVehicle()],
+      );
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.get(SavedVehicles.storageKey), history);
+      expect(transport.openCount, 0);
+
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+
+      expect(transport.openCount, 1);
+      expect(jsonDecode(preferences.getString(SavedVehicles.storageKey)!), {
+        'car': {'last_connected_ms': isA<int>(), 'auto_connect': false},
+      });
+    });
+  }
+
+  testWidgets('startup recovers valid vehicles from mixed saved history', (
+    tester,
+  ) async {
+    const lastConnected = 1732180000000;
+    final history = jsonEncode({
+      'car': {'last_connected_ms': lastConnected, 'auto_connect': true},
+      'bad-flag': {
+        'last_connected_ms': lastConnected + 1,
+        'auto_connect': 'true',
+      },
+      'missing-flag': {'last_connected_ms': lastConnected},
+      'bad-time': {'last_connected_ms': 8640000000000001, 'auto_connect': true},
+      'missing-time': {'auto_connect': true},
+      'bad-record': [],
+    });
+    final transport = _ProbeTransport(autoReply: true);
+    var listed = <Map<String, Object?>>[];
+    final modules = await start(
+      tester,
+      const Size(1024, 760),
+      newVehicleTransport: () => transport,
+      initialVehicleHistory: history,
+      listedVehicles: () => listed,
+    );
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.get(SavedVehicles.storageKey), history);
+    expect(modules.savedVehicles.vehicles.keys.toSet(), {
+      'car',
+      'bad-flag',
+      'missing-flag',
+    });
+    expect(modules.savedVehicles.vehicles['bad-flag']?.autoConnect, isFalse);
+    expect(
+      modules.savedVehicles.vehicles['missing-flag']?.autoConnect,
+      isFalse,
+    );
+    expect(transport.openCount, 0);
+
+    listed = [
+      _listedVehicle(id: 'bad-flag', lanIp: '192.168.1.42'),
+      _listedVehicle(lanIp: '192.168.1.41'),
+    ];
+    await tester.pump(StationVehicles.refreshInterval);
+    await tester.pumpAndSettle();
+
+    expect(transport.openCount, 1);
+    expect(transport.endpoint, Uri.parse('ws://192.168.1.41:9090/ws'));
+    expect(jsonDecode(preferences.getString(SavedVehicles.storageKey)!), {
+      'car': {'last_connected_ms': isA<int>(), 'auto_connect': true},
+      'bad-flag': {
+        'last_connected_ms': lastConnected + 1,
+        'auto_connect': false,
+      },
+      'missing-flag': {
+        'last_connected_ms': lastConnected,
+        'auto_connect': false,
+      },
+    });
+  });
+
+  for (final size in [const Size(1024, 760), const Size(320, 640)]) {
+    testWidgets('camera keeps its lease across fit and view changes at $size', (
+      tester,
+    ) async {
+      final transport = _ProbeTransport(autoReply: true);
+      final modules = await start(
+        tester,
+        size,
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      expect(transport.videoStarts, 0);
+      final mobile = size.width < 960;
+      final camera = find.text(mobile ? '视频' : 'Main Camera');
+      await tap(tester, camera);
+      expect(transport.videoStarts, 1);
+      expect(find.text('正在连接视频…'), findsOneWidget);
+      final fit = find.byKey(const ValueKey('video.fit'));
+      expect(
+        modules.settings.preferences.values[videoFitPreference],
+        'contain',
+      );
+      await tap(tester, fit);
+      expect(modules.settings.preferences.values[videoFitPreference], 'cover');
+      final preferences = await SharedPreferences.getInstance();
+      expect(
+        jsonDecode(
+          preferences.getString('xy_car_app.settings')!,
+        )[videoFitPreference],
+        'cover',
+      );
+      expect(transport.videoStarts, 1);
+      expect(transport.videoStops, 0);
+      await tap(tester, find.text(mobile ? '数据' : 'Map View'));
+      expect(fit, findsNothing);
+      expect(transport.videoStops, 0);
+      await tap(tester, camera);
+      expect(tester.widget<IconButton>(fit).isSelected, isTrue);
+      expect(transport.videoStarts, 1);
+    });
+  }
+
+  testWidgets('CCY keeps one video lease across monitor and play switches', (
+    tester,
+  ) async {
+    const size = Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final transport = _ProbeTransport(autoReply: true);
+    final store = Store(newTransport: () => transport);
+    final zoom = VideoZoom();
+    addTearDown(zoom.dispose);
+    final routes = RouteObserver<PageRoute<dynamic>>();
+    await store.connectVehicle(
+      VehicleSelection(
+        vehicleId: 'car',
+        routes: [
+          (
+            route: VehicleRoute.remote,
+            endpoint: Uri.parse('wss://example.test/api/v1/client/ws'),
+          ),
+        ],
+      ),
+    );
+    const videoKey = ValueKey('video');
+    const actionsKey = ValueKey('video actions');
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [routes],
+        home: CcyPreview(
+          store: store,
+          video: VehicleVideo(
+            key: videoKey,
+            store: store,
+            routes: routes,
+            profile: const VideoProfile(
+              resolution: VideoResolution.p720,
+              frameRate: VideoFrameRate.fps25,
+            ),
+            showLatency: false,
+            visionMode: VisionMode.none,
+            onlyPeople: false,
+            zoom: zoom,
+            fit: VideoFit.contain,
+          ),
+          videoActions: const SizedBox.square(key: actionsKey, dimension: 24),
+          onStationSettings: () {},
+          onThemeSettings: () {},
+          onVehicleSettings: () {},
+        ),
+      ),
+    );
+    final actions = find.byKey(actionsKey);
+    final bottomToolbar = find.ancestor(
+      of: actions,
+      matching: find.byType(GenBar),
+    );
+    final player = find.byKey(videoKey);
+    final mountedPlayer = tester.element(player);
+    final playBounds = tester.getRect(player);
+    expect(transport.videoStarts, 1);
+    expect(bottomToolbar, findsOneWidget);
+    for (var round = 0; round < 2; round++) {
+      await tester.tap(find.text('监控'));
+      await tester.pump();
+      expect(tester.element(player), same(mountedPlayer));
+      expect(tester.getRect(player).width, lessThan(playBounds.width));
+      expect(bottomToolbar, findsOneWidget);
+      expect(
+        tester.getTopLeft(actions).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(player).dy),
+      );
+
+      await tester.tap(find.text('游戏'));
+      await tester.pump();
+      expect(tester.element(player), same(mountedPlayer));
+      expect(tester.getRect(player), playBounds);
+      expect(transport.videoStarts, 1);
+      expect(transport.videoStops, 0);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
+    await tester.pump();
+  });
+
+  for (final stream in [
+    'vehicle-other-car-cam_720p_25',
+    'vehicle-car-cam_480p_25',
+    'cam_720p_25',
+  ]) {
+    testWidgets('rejects remote video for $stream before opening a player', (
+      tester,
+    ) async {
+      final transport = _ProbeTransport(
+        autoReply: true,
+        whepUrl: 'https://example.test/media/$stream/whep',
+      );
+      await start(
+        tester,
+        const Size(390, 844),
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      await tap(tester, find.text('视频'));
+
+      expect(find.text('公网图传地址与所选车辆或画质不匹配'), findsOneWidget);
+      expect(transport.videoStarts, 1);
+      expect(transport.videoStops, 1);
+    });
+  }
+
+  testWidgets('closing video releases a late native texture exactly once', (
+    tester,
+  ) async {
+    const channel = MethodChannel('FlutterWebRTC.Method');
+    const textureId = 19;
+    const textureEvents = MethodChannel('FlutterWebRTC/Texture19');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final rendererReady = Completer<Map<String, Object>>();
+    final disposedTextures = <int>[];
+    var createCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'initialize':
+          return null;
+        case 'createVideoRenderer':
+          createCalls++;
+          return rendererReady.future;
+        case 'videoRendererDispose':
+          disposedTextures.add(call.arguments['textureId'] as int);
+          return null;
+        default:
+          throw MissingPluginException(call.method);
+      }
+    });
+    messenger.setMockMethodCallHandler(textureEvents, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(textureEvents, null);
+    });
+
+    final transport = _ProbeTransport(
+      autoReply: true,
+      whepUrl: 'https://example.test/media/vehicle-car-cam_720p_25/whep',
+    );
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle(lanIp: null)],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await tap(tester, find.text('视频'));
+    expect(createCalls, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(transport.videoStops, 1);
+    expect(disposedTextures, isEmpty);
+
+    rendererReady.complete({'textureId': textureId});
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(disposedTextures, [textureId]);
+  }, skip: kIsWeb);
+
+  testWidgets('hidden video renews the same lease beyond 20 seconds', (
+    tester,
+  ) async {
+    const channel = MethodChannel('FlutterWebRTC.Method');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final rendererReady = Completer<Map<String, Object>>();
+    messenger.setMockMethodCallHandler(channel, (call) {
+      if (call.method == 'initialize') return Future.value();
+      expect(call.method, 'createVideoRenderer');
+      return rendererReady.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final transport = _ProbeTransport(
+      autoReply: true,
+      whepUrl: 'https://example.test/media/vehicle-car-cam_720p_25/whep',
+    );
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle(lanIp: null)],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    await tap(tester, find.text('视频'));
+    final lease = transport.videoLeaseRequests.single['lease'];
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(transport.videoStarts, 1);
+    expect(transport.videoStops, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    for (var renewal = 0; renewal < 5; renewal++) {
+      await tester.pump(const Duration(seconds: 5));
+    }
+    expect(transport.videoLeaseRequests.skip(1), hasLength(6));
+    for (final request in transport.videoLeaseRequests.skip(1)) {
+      expect(request['lease'], lease);
+      expect(request['visible'], isFalse);
+    }
+    expect(transport.videoStops, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(transport.videoLeaseRequests.last['lease'], lease);
+    expect(transport.videoLeaseRequests.last['visible'], isTrue);
+    expect(transport.videoStops, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+    await tester.pump();
+    expect(transport.videoStops, 1);
+    final requestsAfterDetach = transport.videoStarts;
+    await tester.pump(const Duration(seconds: 25));
+    expect(transport.videoStarts, requestsAfterDetach);
+    expect(transport.videoStops, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    rendererReady.completeError(PlatformException(code: 'closed'));
+    await tester.pump();
+  });
+
+  testWidgets('mobile falls back to the cloud on a failed LAN connection', (
+    tester,
+  ) async {
+    final local = _ProbeTransport(
+      openError: StateError('Local access blocked'),
+    );
+    final remote = _ProbeTransport();
+    final transports = [local, remote];
+    final modules = await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transports.removeAt(0),
+      listedVehicles: () => [_listedVehicle()],
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    expect(local.endpoint, Uri.parse('ws://192.168.1.20:9090/ws'));
+    expect(remote.endpoint, modules.vehicleDirectory.remoteSocket('car'));
+    expect(remote.endpoint!.path, '/api/v1/client/ws');
+    expect(remote.endpoint!.queryParameters, {'vehicle_id': 'car'});
+    if (kIsWeb) expect(remote.endpoint!.authority, Uri.base.authority);
+    expect(modules.identity.isVerified, isFalse);
+
+    remote.reply();
+    await tester.pump();
+    expect(find.textContaining(RegExp(r'^外网 · \d+ ms$')), findsOneWidget);
+  });
+
+  testWidgets('hotspot connects to the fixed address in the current station', (
+    tester,
+  ) async {
+    final transport = _ProbeTransport();
+    await start(
+      tester,
+      const Size(390, 844),
+      newVehicleTransport: () => transport,
+    );
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('连接车端热点'));
+    expect(transport.endpoint, Uri.parse('ws://192.168.88.1:9090/ws'));
+    expect(find.byType(AlertDialog), findsNothing);
+
+    transport.reply();
+    await tester.pump();
+    expect(find.textContaining(RegExp(r'^热点 · \d+ ms$')), findsOneWidget);
+  });
+
+  testWidgets('Wi-Fi shows the vehicle snapshot for each connection', (
+    tester,
+  ) async {
+    final first = _ProbeTransport(autoReply: true);
+    final second = _ProbeTransport();
+    var transport = first;
+    await start(
+      tester,
+      const Size(1280, 720),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle()],
+    );
+    await tap(tester, find.byTooltip('系统设置'));
+    await tap(tester, find.text('Wi-Fi'));
+    expect(find.text('车辆未连接'), findsOneWidget);
+    expect(find.text('STA · 未连接'), findsNothing);
+    expect(find.textContaining('车辆配置模式'), findsNothing);
+
+    await tap(tester, find.text('查找车辆'));
+    await tap(tester, find.text('car'));
+    await tester.pump();
+    expect(first.wifiRequests, 1);
+    expect(find.text('正在读取 Wi-Fi 状态'), findsOneWidget);
+
+    first.replyWifi(error: 'wifi_service_unavailable');
+    await tester.pumpAndSettle();
+    expect(find.text('Wi-Fi 状态暂不可用'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(first.wifiRequests, 2);
+    for (final invalid in <Map<String, Object?>>[
+      {'vehicle_id': 'car', 'sta': 'offline'},
+      {'vehicle_id': 'other-car'},
+      {
+        'vehicle_id': 'car',
+        'sta': {
+          'ipv4': {'ip': 42},
+        },
+      },
+      {
+        'vehicle_id': 'car',
+        'operation': {'phase': 42},
+      },
+    ]) {
+      first.replyWifi(status: invalid);
+      await tester.pumpAndSettle();
+      expect(find.text('车端状态报文无效'), findsOneWidget);
+      expect(find.textContaining('车辆配置模式'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 1));
+    }
+    first.replyWifi(
+      status: {
+        'vehicle_id': 'car',
+        'mode': 'sta_ap',
+        'sta': {
+          'connected': true,
+          'ssid': 'router',
+          'ip': '192.168.1.20',
+          'ipv4': {'dhcp': true, 'dhcp_timeout': 30},
+        },
+        'ap': {'connected': false},
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('车辆配置模式 · STA + AP'), findsOneWidget);
+    expect(find.text('STA · 已连接 · router · 192.168.1.20'), findsOneWidget);
+    expect(find.text('AP · 未开启'), findsOneWidget);
+    expect(find.textContaining('App 当前连接 · 局域网'), findsOneWidget);
+    expect(find.text('网络配置'), findsOneWidget);
+
+    transport = second;
+    first.drop();
+    await tester.pump();
+    expect(find.text('车辆未连接'), findsOneWidget);
+    expect(find.textContaining('车辆配置模式'), findsNothing);
+    await tap(tester, find.text('查找车辆'));
+    await tap(tester, find.text('car'));
+    expect(find.text('网络配置'), findsNothing);
+    second.reply();
+    await tester.pump();
+    expect(second.wifiRequests, 1);
+    expect(find.text('正在读取 Wi-Fi 状态'), findsOneWidget);
+    second.replyWifi(
+      status: {
+        'vehicle_id': 'car',
+        'mode': 'ap',
+        'sta': {'connected': false},
+        'ap': {'connected': true, 'ssid': 'car', 'ip': '192.168.88.1'},
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('车辆配置模式 · 仅 AP'), findsOneWidget);
+    expect(find.text('AP · 已开启 · car · 192.168.88.1'), findsOneWidget);
+  });
+
+  testWidgets(
+    'saves WLAN IPv4 over the relay with STA offline and shows the DHCP address',
+    (tester) async {
+      final transport = _ProbeTransport(autoReply: true);
+      await start(
+        tester,
+        const Size(390, 844),
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await tap(tester, find.byTooltip('系统设置'));
+      await tap(tester, find.text('Wi-Fi'));
+      await tap(tester, find.text('查找车辆'));
+      await tap(tester, find.text('car'));
+      transport.reply();
+      await tester.pump();
+
+      const dhcp = {'dhcp': true, 'dhcp_timeout': 16};
+      Map<String, Object?> status(
+        Map<String, Object?> config, {
+        String? ip,
+      }) => {
+        'vehicle_id': 'car',
+        'mode': 'ap',
+        'sta': {'connected': ip != null, 'ip': ip, 'ipv4': config},
+        'ap': {'connected': true, 'ssid': 'car-hotspot', 'ip': '192.168.88.1'},
+      };
+      transport.replyWifi(status: status(dhcp));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('App 当前连接 · 云端中继'), findsOneWidget);
+      expect(find.text('动态IP超时时间 (秒)'), findsOneWidget);
+      expect(find.text('未获取到 IP'), findsOneWidget);
+
+      await tap(tester, find.text('动态IP'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'IP'),
+        '192.168.66.202',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '子网掩码'),
+        '255.255.255.0',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '网关'),
+        '192.168.66.1',
+      );
+      await tester.ensureVisible(find.text('保存'));
+      await tester.tap(find.text('保存'));
+      await tester.pump();
+      const manual = {
+        'dhcp': false,
+        'dhcp_timeout': 16,
+        'ip': '192.168.66.202',
+        'netmask': '255.255.255.0',
+        'gateway': '192.168.66.1',
+      };
+      expect(transport.wifiIpv4Payload, manual);
+      transport.replyWifi(status: {'ipv4': manual}, command: 'save_sta_ipv4');
+      await tester.pump();
+      transport.replyWifi(status: status(manual));
+      await tester.pumpAndSettle();
+      expect(find.text('网络配置已保存'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+
+      await tester.ensureVisible(find.text('动态IP'));
+      await tap(tester, find.text('动态IP'));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.tap(find.text('保存'));
+      await tester.pump();
+      expect(transport.wifiIpv4Payload, dhcp);
+      transport.replyWifi(status: {'ipv4': dhcp}, command: 'save_sta_ipv4');
+      await tester.pump();
+      transport.replyWifi(status: status(dhcp, ip: '192.168.66.17'));
+      await tester.pumpAndSettle();
+      expect(find.text('192.168.66.17'), findsOneWidget);
+    },
+  );
+
+  testWidgets('enabling the hotspot sends only AP credentials over the LAN', (
+    tester,
+  ) async {
+    final transport = _ProbeTransport(autoReply: true);
+    await start(
+      tester,
+      const Size(1280, 720),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle()],
+    );
+    await tap(tester, find.byTooltip('系统设置'));
+    await tap(tester, find.text('Wi-Fi'));
+    const endpoint = 'ws://192.168.1.20:9090/ws';
+    await tap(tester, find.text('查找车辆'));
+    await tap(tester, find.text('car'));
+    transport.reply();
+    await tester.pump();
+    const sta = {'connected': true, 'ssid': 'router', 'ip': '192.168.1.20'};
+    transport.replyWifi(
+      status: {
+        'vehicle_id': 'car',
+        'mode': 'sta',
+        'sta': sta,
+        'ap': {'connected': false},
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('App 当前连接 · 局域网'), findsOneWidget);
+    expect(
+      tester.widget<SelectableText>(find.byType(SelectableText)).data,
+      endpoint,
+    );
+    expect(find.text('STA · 已连接 · router · 192.168.1.20'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNWidgets(2));
+    await tester.enterText(find.byType(TextFormField).at(0), 'car-hotspot');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'test-hotspot-pass',
+    );
+    await tester.tap(find.text('开启热点'));
+    await tester.pump();
+    expect(transport.wifiApplyPayload, {
+      'ap': {'ssid': 'car-hotspot', 'password': 'test-hotspot-pass'},
+    });
+    transport.replyWifi(
+      status: {'operation_id': 'hotspot-1'},
+      command: 'apply',
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    const awaitingConfirmation = {
+      'vehicle_id': 'car',
+      'mode': 'sta_ap',
+      'sta': sta,
+      'ap': {'connected': true, 'ssid': 'car-hotspot', 'ip': '192.168.88.1'},
+      'operation': {'id': 'hotspot-1', 'phase': 'confirm'},
+    };
+    transport.replyWifi(status: awaitingConfirmation);
+    await tester.pumpAndSettle();
+    expect(find.text('确认并保留'), findsOneWidget);
+    expect(find.text('STA · 已连接 · router · 192.168.1.20'), findsOneWidget);
+    expect(find.text('AP · 已开启 · car-hotspot · 192.168.88.1'), findsOneWidget);
+    expect(transport.closeCount, 0);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Wi-Fi'));
+    transport.replyWifi(status: awaitingConfirmation);
+    await tester.pumpAndSettle();
+    expect(find.text('等待确认'), findsOneWidget);
+    await tester.tap(find.text('确认并保留'));
+    await tester.pump();
+    expect(transport.wifiConfirmPayload, {'operation_id': 'hotspot-1'});
+    transport.replyWifi(command: 'confirm');
+    await tester.pump();
+    transport.replyWifi(
+      status: {
+        ...awaitingConfirmation,
+        'operation': {'id': 'hotspot-1', 'phase': 'applied'},
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('车辆已保存网络配置'), findsOneWidget);
+    expect(find.text('确认并保留'), findsNothing);
+    expect(transport.closeCount, 0);
+  });
+
+  testWidgets(
+    'late Wi-Fi apply reply stays scoped to its car and local routes',
+    (tester) async {
+      final lan = _ProbeTransport(autoReply: true);
+      final remote = _ProbeTransport(autoReply: true);
+      final other = _ProbeTransport();
+      final hotspot = _ProbeTransport(autoReply: true);
+      final transports = [lan, remote, other, hotspot];
+      await start(
+        tester,
+        const Size(1280, 760),
+        newVehicleTransport: () => transports.removeAt(0),
+      );
+      await tap(tester, find.byTooltip('系统设置'));
+      await tap(tester, find.text('Wi-Fi'));
+      final store = tester.widget<WifiPage>(find.byType(WifiPage)).link;
+      VehicleSelection selection(VehicleRoute route, String? vehicleId) =>
+          VehicleSelection(
+            vehicleId: vehicleId,
+            routes: [
+              (
+                route: route,
+                endpoint: Uri.parse('ws://gateway.example.test/ws'),
+              ),
+            ],
+          );
+      await store.connectVehicle(selection(VehicleRoute.lan, 'car'));
+      const ready = {
+        'vehicle_id': 'car',
+        'mode': 'sta_ap',
+        'ap': {'connected': true, 'profile_ssid': 'car-hotspot'},
+      };
+      const awaitingConfirmation = {
+        ...ready,
+        'operation': {'id': 'hotspot-2', 'phase': 'confirm'},
+      };
+      lan.replyWifi(status: ready);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('更新热点'));
+      await tester.pump();
+      expect(lan.wifiApplyPayload, isNotNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      lan.replyWifi(command: 'apply', status: {'operation_id': 'hotspot-2'});
+      await tester.pump();
+      expect(store.pendingWifiConfirmation(null), 'hotspot-2');
+      expect(store.pendingWifiConfirmation('different-account'), isNull);
+
+      await tap(tester, find.text('Wi-Fi'));
+      lan.replyWifi(status: awaitingConfirmation);
+      await tester.pumpAndSettle();
+      expect(find.text('确认并保留'), findsOneWidget);
+
+      await store.connectVehicle(selection(VehicleRoute.remote, 'car'));
+      remote.replyWifi(status: awaitingConfirmation);
+      await tester.pumpAndSettle();
+      expect(find.text('等待确认'), findsOneWidget);
+      expect(find.text('请通过车辆局域网或热点确认配置'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+      await expectLater(
+        store.confirmWifiConfiguration('hotspot-2', accountId: null),
+        throwsA(
+          isA<GatewayRequestException>().having(
+            (error) => error.code,
+            'code',
+            'local_wifi_required',
+          ),
+        ),
+      );
+      expect(remote.wifiConfirmPayload, isNull);
+
+      await store.connectVehicle(selection(VehicleRoute.lan, 'other-car'));
+      other.reply(vehicleId: 'other-car');
+      await tester.pump();
+      other.replyWifi(
+        status: {...awaitingConfirmation, 'vehicle_id': 'other-car'},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('等待确认'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+
+      await store.connectVehicle(selection(VehicleRoute.hotspot, null));
+      hotspot.replyWifi(status: awaitingConfirmation);
+      await tester.pumpAndSettle();
+      expect(find.text('确认并保留'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      hotspot.replyWifi(
+        status: {
+          ...ready,
+          'operation': {'id': 'hotspot-2', 'phase': 'rolled_back'},
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已恢复原配置'), findsOneWidget);
+      expect(find.text('确认并保留'), findsNothing);
+      expect(store.pendingWifiConfirmation(null), isNull);
+    },
+  );
 
   testWidgets('the account page uses the existing scoped station protocol', (
     tester,
@@ -97,20 +1712,7 @@ void main() {
     expect(modules.identity.isVerified, isTrue);
 
     await tap(tester, find.byType(BackButton));
-    await tap(tester, find.text('设备连接'));
-    final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), '127.0.0.1');
-    await tester.enterText(fields.at(1), '8888');
-    await tester.enterText(fields.at(2), 'Sample');
-    await tap(tester, find.text('保存到账号'));
-    expect(find.text('设备配置已保存'), findsOneWidget);
-    await tap(tester, find.text('取消'));
-    await tap(tester, find.text('设备连接'));
-    await tap(tester, find.text('从账号读取'));
-    expect(find.text('已读取设备配置，选择应用生效'), findsOneWidget);
-    await tap(tester, find.text('应用'));
     await tap(tester, find.byType(BackButton));
-    expect(find.text('8888'), findsOneWidget);
 
     await tap(tester, find.text('添加航点'));
     await tester.tapAt(const Offset(700, 360));
@@ -142,25 +1744,99 @@ void main() {
     expect(modules.identity.isVerified, isFalse);
     expect(await modules.savedLogins.accounts(), ['demo']);
     expect(await modules.savedLogins.passwordFor('demo'), isNull);
-    await expectLater(modules.data.readDevice(), throwsException);
+    await expectLater(modules.data.listMissions(), throwsException);
   });
 
   testWidgets(
-    'the default update page checks a local sample',
+    'startup uses the Foundation update dialog and hands off the verified APK',
     (tester) async {
-      await start(tester, const Size(1280, 720));
-      await tap(tester, find.byTooltip('系统设置'));
-      final entry = find.text('软件更新');
-      await tap(tester, entry);
-      await tap(tester, find.text('检查更新'));
-      expect(find.textContaining('1.0.1-preview'), findsOneWidget);
-      await tap(tester, find.text('前往更新'));
-      expect(tester.takeException(), isNull);
+      final release = _ApkReleaseFixture();
+      final installer = await _mockApkInstaller(tester, release);
+      await start(
+        tester,
+        const Size(390, 844),
+        updateClient: release.client(),
+        apkInstaller: installer,
+      );
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('发现新版本 1.2.0 (8)'), findsOneWidget);
+      expect(find.text('稍后'), findsOneWidget);
+      expect(find.text('跳过该版本'), findsOneWidget);
+      await _runApkAction(tester, '下载并安装', installer.finished.future);
+      expect(installer.handoffs, 1);
+      expect(find.byType(AlertDialog), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    skip: kIsWeb,
+  );
+
+  testWidgets(
+    'skipping startup persists and manual updates reject a corrupt APK',
+    (tester) async {
+      final release = _ApkReleaseFixture()..corrupt = true;
+      final installer = await _mockApkInstaller(tester, release);
+      final modules = await start(
+        tester,
+        const Size(390, 844),
+        updateClient: release.client(),
+        apkInstaller: installer,
+      );
+      await tap(tester, find.text('跳过该版本'));
+      final storage = await SharedPreferences.getInstance();
+      expect(
+        storage.getString(
+          'app_update.skipped.["xy_car_app","stable","android","arm64"]',
+        ),
+        '["1.2.0",8]',
+      );
+      final home = tester.element(find.byTooltip('系统设置'));
+      unawaited(modules.checkStartupUpdate(home));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await tap(tester, find.byTooltip('系统设置'));
+      await tester.ensureVisible(find.text('软件更新'));
+      await tap(tester, find.text('软件更新'));
+      expect(find.text('关于'), findsOneWidget);
+      await tap(tester, find.text('检查更新'));
+      expect(find.text('发现新版本 1.2.0'), findsOneWidget);
+      await _runApkAction(
+        tester,
+        '下载并安装',
+        modules.updateSource!.transfers
+            .firstWhere(
+              (transfer) =>
+                  transfer?.failure ==
+                  native.RemoteUpdateFailureCode.checksumMismatch,
+            )
+            .then((_) {}),
+      );
+      expect(find.text('安装包校验失败，请重新下载。'), findsOneWidget);
+      expect(installer.handoffs, 0);
+
+      release.corrupt = false;
+      installer.permissionGranted = false;
+      await _runApkAction(
+        tester,
+        '重试更新',
+        modules.updateSource!.transfers
+            .firstWhere(
+              (transfer) =>
+                  transfer?.failure ==
+                  native.RemoteUpdateFailureCode.installPermissionRequired,
+            )
+            .then((_) {}),
+      );
+      expect(find.text('请在 Android 设置中允许 XY-CAR 安装未知应用，然后重试。'), findsOneWidget);
+      expect(installer.handoffs, 0);
+
+      installer.permissionGranted = true;
+      await _runApkAction(tester, '重试安装', installer.finished.future);
+      expect(find.text('已启动安装程序'), findsOneWidget);
+      expect(installer.handoffs, 1);
+      expect(release.downloads, 2);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
     skip: kIsWeb,
   );
 
@@ -173,6 +1849,7 @@ void main() {
     expect(find.text('查看版本'), findsOneWidget);
 
     await tap(tester, find.text('软件更新'));
+    expect(find.text('关于'), findsOneWidget);
     expect(find.text('当前版本'), findsOneWidget);
     expect(find.text('1.0.1 (2)'), findsOneWidget);
     final check = find.widgetWithText(ListTile, '检查更新');
@@ -193,8 +1870,19 @@ void main() {
     tester.view.physicalSize = const Size(1440, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    final modules = await start(tester, const Size(1440, 900));
+    final transport = _ProbeTransport();
+    final modules = await start(
+      tester,
+      const Size(1440, 900),
+      newVehicleTransport: () => transport,
+      listedVehicles: () => [_listedVehicle()],
+    );
     expect(find.text('TELOPS'), findsNothing);
+    await openVehicleDialog(tester);
+    await tap(tester, find.text('car'));
+    expect(transport.endpoint, Uri.parse('ws://192.168.1.20:9090/ws'));
+    transport.reply();
+    await tester.pump();
     await tap(tester, find.byTooltip('系统设置'));
     expect(find.text('宽屏主题'), findsOneWidget);
     await tester.tap(find.text('CCY'));
@@ -203,11 +1891,39 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('TELOPS'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsOneWidget);
+    await tap(tester, find.byTooltip('车辆连接'));
+    expect(find.text('连接车端热点'), findsOneWidget);
+    await tap(tester, find.text('关闭'));
 
     await tester.tap(find.text('监控'));
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.byKey(const ValueKey('mon-mods')), findsOneWidget);
     expect(find.text('模块 / MODULES'), findsOneWidget);
+    expect(find.text('暂无模块数据'), findsOneWidget);
+
+    await tester.tap(find.text('查看演示模块'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byType(ModuleCard), findsNWidgets(7));
+    expect(find.text('退出演示'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsNothing);
+    await tester.tap(find.text('IMU 姿态'));
+    await tester.pump();
+    final imuCard = tester.widget<ModuleCard>(
+      find.ancestor(of: find.text('IMU 姿态'), matching: find.byType(ModuleCard)),
+    );
+    expect(imuCard.open, isTrue);
+    expect(imuCard.selected, isTrue);
+
+    await tester.tap(find.text('退出演示'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('mon-mods')), findsOneWidget);
+    expect(find.text('暂无模块数据'), findsOneWidget);
+    expect(find.byType(ModuleCard), findsNothing);
+    expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsOneWidget);
+    expect(transport.openCount, 1);
+    expect(transport.closeCount, 0);
 
     tester.view.physicalSize = const Size(1024, 760);
     await tester.binding.setSurfaceSize(const Size(1024, 760));
@@ -235,17 +1951,45 @@ void main() {
       modules.settings.preferences.values[wideWebThemePreference],
       'classic',
     );
+    expect(transport.openCount, 1);
+    expect(transport.closeCount, 0);
+    expect(find.textContaining(RegExp(r'^(局域网|外网) · \d+ ms$')), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, skip: !kIsWeb);
 }
 
-Future<StationModules> start(WidgetTester tester, Size size) async {
+Future<StationModules> start(
+  WidgetTester tester,
+  Size size, {
+  Transport Function() newVehicleTransport = WebSocketTransport.new,
+  Map<String, String> initialSettings = const {},
+  Object? initialVehicleHistory,
+  List<Map<String, Object?>> Function()? listedVehicles,
+  http.Client? updateClient,
+  native.UpdateInstaller? apkInstaller,
+}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  SharedPreferences.setMockInitialValues({});
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  SharedPreferences.setMockInitialValues({
+    if (initialSettings.isNotEmpty)
+      'xy_car_app.settings': jsonEncode(initialSettings),
+    SavedVehicles.storageKey: ?initialVehicleHistory,
+  });
   FlutterSecureStorage.setMockInitialValues({});
   final modules = (await tester.runAsync(() async {
     final modules = await StationModules.start(
+      updateClient: updateClient,
+      apkInstaller: apkInstaller,
+      vehicleDiscoveryClient: MockClient((request) async {
+        expect(request.url.path, '/api/v1/vehicles');
+        return http.Response(
+          jsonEncode({'vehicles': listedVehicles?.call() ?? []}),
+          200,
+        );
+      }),
       package: PackageInfo(
         appName: 'XY-CAR',
         packageName: 'xy_car_app',
@@ -256,12 +2000,295 @@ Future<StationModules> start(WidgetTester tester, Size size) async {
     if (kIsWeb) await modules.gateway.clearLocalSession();
     return modules;
   }))!;
-  await tester.pumpWidget(XYCarApp(modules: modules));
+  await tester.pumpWidget(
+    XYCarApp(modules: modules, newVehicleTransport: newVehicleTransport),
+  );
   await tester.pumpAndSettle();
   return modules;
 }
 
+final class _ApkReleaseFixture {
+  final bytes = utf8.encode('XY-CAR APK verification fixture');
+  late final digest = sha256.convert(bytes).toString();
+  bool corrupt = false;
+  int downloads = 0;
+
+  http.Client client() => MockClient((request) async {
+    const basePath = '/v1/apps/xy_car_app/releases';
+    if (request.url.path == '$basePath/manifest') {
+      expect(request.url.queryParameters['platform'], 'android');
+      expect(request.url.queryParameters['channel'], 'stable');
+      return http.Response(
+        jsonEncode({
+          'schemaVersion': 1,
+          'appId': 'xy_car_app',
+          'channel': 'stable',
+          'versionName': '1.2.0',
+          'buildNumber': 8,
+          'releaseNotes': {
+            'zh': ['更新测试。'],
+          },
+          'artifacts': [
+            {
+              'platform': 'android',
+              'architecture': 'any',
+              'path': '$digest.apk',
+              'size': bytes.length,
+              'sha256': digest,
+              'mimeType': 'application/vnd.android.package-archive',
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    expect(request.url.path, '$basePath/artifacts/$digest.apk');
+    downloads++;
+    final payload = List<int>.of(bytes);
+    if (corrupt) payload[0] ^= 1;
+    return http.Response.bytes(payload, 200);
+  });
+}
+
+final class _ApkInstallerProbe implements native.UpdateInstaller {
+  _ApkInstallerProbe(this.release);
+
+  final _ApkReleaseFixture release;
+  final finished = Completer<void>.sync();
+  int handoffs = 0;
+  bool permissionGranted = true;
+
+  @override
+  Future<native.UpdateInstallResult> install(
+    native.DownloadedUpdateArtifact artifact,
+  ) async {
+    expect(await File(artifact.filePath).readAsBytes(), release.bytes);
+    expect(artifact.sha256, release.digest);
+    if (!permissionGranted) {
+      return const native.UpdateInstallResult(
+        status: native.UpdateInstallStatus.permissionRequired,
+        message: 'test installation permission',
+      );
+    }
+    handoffs++;
+    finished.complete();
+    return const native.UpdateInstallResult(
+      status: native.UpdateInstallStatus.launched,
+      message: 'test handoff',
+    );
+  }
+}
+
+Future<_ApkInstallerProbe> _mockApkInstaller(
+  WidgetTester tester,
+  _ApkReleaseFixture release,
+) async {
+  final directory = (await tester.runAsync(
+    () => Directory.systemTemp.createTemp('xy-car-update-test-'),
+  ))!;
+  const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(pathProvider, (call) async {
+    expect(call.method, 'getApplicationSupportDirectory');
+    return directory.path;
+  });
+  addTearDown(() async {
+    messenger.setMockMethodCallHandler(pathProvider, null);
+    await directory.delete(recursive: true);
+  });
+  return _ApkInstallerProbe(release);
+}
+
+Future<void> _runApkAction(
+  WidgetTester tester,
+  String label,
+  Future<void> result,
+) async {
+  final button = tester.widget<FilledButton>(
+    find.widgetWithText(FilledButton, label),
+  );
+  await tester.runAsync(() async {
+    button.onPressed!();
+    await result.timeout(const Duration(seconds: 5));
+    await Future<void>.delayed(Duration.zero);
+  });
+  await tester.pumpAndSettle();
+}
+
+Map<String, Object?> _listedVehicle({
+  String id = 'car',
+  String? lanIp = '192.168.1.20',
+  bool online = true,
+}) => {
+  'vehicle_id': id,
+  'lan_ip': lanIp,
+  'status': online ? 'online' : 'offline',
+  'network_mode': 'sta_ap',
+  'last_seen': 1732180000,
+};
+
 Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pumpAndSettle();
+}
+
+Future<void> openVehicleDialog(WidgetTester tester) =>
+    tap(tester, find.text('车辆连接'));
+
+Future<void> disconnectVehicle(WidgetTester tester) async {
+  await openVehicleDialog(tester);
+  await tap(tester, find.text('断开连接'));
+  await tap(tester, find.text('关闭'));
+}
+
+class _ProbeTransport implements Transport {
+  _ProbeTransport({this.openError, this.autoReply = false, this.whepUrl});
+
+  final Object? openError;
+  final bool autoReply;
+  final String? whepUrl;
+  final _frames = StreamController<String>(sync: true);
+  Uri? endpoint;
+  int openCount = 0;
+  int closeCount = 0;
+  int videoStarts = 0;
+  int videoStops = 0;
+  final videoLeaseRequests = <Map<String, dynamic>>[];
+  CameraCaptureMode? cameraMode;
+  int cameraSwitches = 0;
+  int wifiRequests = 0;
+  Object? wifiApplyPayload;
+  Object? wifiConfirmPayload;
+  Object? wifiIpv4Payload;
+  late String _probeId;
+  final _wifiRequestIds = <String, String>{};
+
+  @override
+  Future<void> open(Uri uri) async {
+    endpoint = uri;
+    openCount++;
+    if (openError case final error?) throw error;
+  }
+
+  @override
+  Stream<String> get stream => _frames.stream;
+
+  @override
+  void send(String data) {
+    final probe = jsonDecode(data) as Map<String, dynamic>;
+    expectSync(probe['v'], 1);
+    if (probe['type'] == 'video.start') {
+      videoStarts++;
+      videoLeaseRequests.add(probe['payload'] as Map<String, dynamic>);
+      if (whepUrl case final url?) {
+        _frames.add(
+          jsonEncode({
+            'v': 1,
+            'type': 'video.status',
+            'id': probe['id'],
+            'ok': true,
+            'payload': {'whep_url': url},
+          }),
+        );
+      }
+      return;
+    }
+    if (probe['type'] == 'video.stop') {
+      videoStops++;
+      return;
+    }
+    if (probe['type'] == 'camera.mode.get' ||
+        probe['type'] == 'camera.mode.set') {
+      if (probe['type'] == 'camera.mode.set') {
+        cameraSwitches++;
+        cameraMode = CameraCaptureMode.fromId(
+          (probe['payload'] as Map)['mode'],
+        );
+      }
+      _frames.add(
+        jsonEncode({
+          'v': 1,
+          'type': 'camera.mode.result',
+          'id': probe['id'],
+          'ok': cameraMode != null,
+          'payload': {'mode': cameraMode?.id, 'phase': 'ready'},
+        }),
+      );
+      return;
+    }
+    if (probe['type'] == 'wifi.request') {
+      final command = probe['cmd'] as String;
+      _wifiRequestIds[command] = probe['id'] as String;
+      if (command == 'get') {
+        wifiRequests++;
+      } else if (command == 'save_sta_ipv4') {
+        wifiIpv4Payload = probe['payload'];
+      } else if (command == 'confirm') {
+        wifiConfirmPayload = probe['payload'];
+      } else {
+        expectSync(probe['cmd'], 'apply');
+        wifiApplyPayload = probe['payload'];
+      }
+      return;
+    }
+    expectSync(probe['type'], 'ping');
+    _probeId = probe['id'] as String;
+    if (autoReply) reply();
+  }
+
+  void reply({String vehicleId = 'car'}) {
+    _frames.add(
+      jsonEncode({
+        'v': 1,
+        'type': 'pong',
+        'id': _probeId,
+        'vehicle_id': vehicleId,
+      }),
+    );
+  }
+
+  void reportTemperature(double? value, {String vehicleId = 'car'}) {
+    _frames.add(
+      jsonEncode({
+        'v': 1,
+        'type': 'device.status',
+        'vehicle_id': vehicleId,
+        'payload': {'temperature_c': value},
+      }),
+    );
+  }
+
+  void reportFrame(String frame) => _frames.add(frame);
+
+  void replyWifi({
+    Map<String, Object?>? status,
+    String? error,
+    String command = 'get',
+  }) {
+    final id = _wifiRequestIds.remove(command);
+    expectSync(
+      id,
+      isNotNull,
+      reason: 'Expected pending Wi-Fi request: $command',
+    );
+    _frames.add(
+      jsonEncode({
+        'v': 1,
+        'type': 'wifi.result',
+        'id': id,
+        'ok': error == null,
+        'payload': ?status,
+        'error': ?error,
+      }),
+    );
+  }
+
+  void drop() => _frames.close().ignore();
+
+  @override
+  Future<void> close() async {
+    closeCount++;
+    await _frames.close();
+  }
 }

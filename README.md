@@ -1,6 +1,8 @@
 # XY-CAR
 
-基于 `app-foundation` 的 Flutter 地面站，支持 Android、Windows 和 Web。设置、账号和更新页使用公共 UI。地面站支持离线航点编辑。登录后可保存和读取账号下的设备配置和任务存档。
+基于 `app-foundation` 的 Flutter 地面站，支持 Android、Windows 和 Web。设置和账号使用公共 UI。地面站支持车辆自动发现和离线航点编辑。登录后可保存和读取账号下的任务存档。
+
+Android 的「系统通知 → 小车上线」默认开启，系统授权后，应用运行在前台时会提醒新发现或重新上线的小车。首次扫描只记录当前在线状态。关闭开关或将应用切到后台后暂停这项提醒。
 
 ## 本地开发
 
@@ -14,7 +16,29 @@ flutter test
 
 开发运行默认使用进程内的测试服务，账号和密码均为 `demo`。正式构建默认使用现有 `xy_car_app` 账号服务。可用 `--dart-define=XY_CAR_LIVE_ACCOUNT=true` 在开发时连接正式服务，或设为 `false` 在 Release 构建中使用测试服务。
 
-Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏主题」选择 CCY。该主题沿用 CCY 原工程 `09d8f7d` 的界面与素材，游戏和监控模式使用本地演示数据。点击 CCY 底栏的「设置」可切回经典主题。
+Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏主题」选择 CCY。点按顶栏 `LINK` 打开车辆连接弹窗。顶栏显示 WebSocket 往返延迟，尚未收到有效探测回包或断开时显示 `LINK —`。
+
+经典主题从顶栏「车辆连接」或链路状态打开同一个弹窗。打开后立即读取车辆发现列表，每 5 秒刷新。卡片显示车辆 ID、云端在线状态、网络模式、STA IP 和最后活跃时间。选择车辆会先尝试上报的局域网地址，1.5 秒内未收到同一车辆的 RTT 回包时改走云端。点击卡片的云朵按钮可直接走云端。
+
+群晖 Web 用当前站点的同源 HTTP 和 WebSocket 地址。浏览器限制已发现车辆的私网访问时会自动切云端。Android 和 Windows 默认访问 `https://cznas.pp.ua:8090`，可用 `XY_CAR_VEHICLE_ORIGIN` 指定其他车辆服务。连接车端 Wi-Fi 后，在当前地面站点「连接车端热点」即可尝试直连 `ws://192.168.88.1:9090/ws`。Web 直连受浏览器的本地网络访问设置影响。开发时用下方 Compose 验证 Web 的同源发现和转发。
+
+成功连接过的车辆会保存在当前浏览器的设备列表里，离线时也可设置「自动连接」。下次打开地面站时，发现已启用自动连接的车辆在线后会尝试连接。如果同时发现多台，优先尝试最近连接过的车辆。本次访问中主动断开即可停止自动尝试。
+
+在「系统设置 → 视频」选择整车的相机采集模式。默认 1920×1080 / 30 fps，可以观看 1080p 或 720p（缩放）。480p 使用原生 640×480 采集，也可以选择 1632×1232 / 30 fps 或 3264×2464 / 15 fps。切换采集模式需要确认，成功后会自动重连视频。观看分辨率和帧率受当前采集模式限制，默认观看画质为 720p / 25 fps。经典和 CCY 界面共用这些设置。局域网和车端热点从板端 MediaMTX 播放，外网从群晖中继播放。首次进入摄像头时开始播放。切走标签页或将应用退到后台后继续续期并保留现有会话，同一路图传的观看端全部隐藏时，板端降至 1 fps。切回视频后恢复所选帧率。画面已经停滞时，会保留原播放器画面并尝试恢复。应用冻结或网络断开导致隐藏租约连续 2 分钟无法续期时，板端回收租约。
+
+「显示视频延迟」默认关闭，选择保存在本地。开启后，Web 在摄像头图像左上角叠加 OSD，按秒显示采集到浏览器合成器预计显示时刻的端到端延迟。悬停可查看时钟校准的不确定度。测量使用帧内采集时间戳、显示帧 RTP 时间戳及车辆时钟校准，包含公网 SRT 中继之前的耗时。它不是控制连接 RTT，也不包含显示器物理响应时间。
+
+测量要求新版板端编码器与网关，以及支持 `RTCRtpScriptTransform`、`requestVideoFrameCallback` 的安全浏览器上下文（HTTPS 或 localhost）。关闭时不创建测量 Worker、不请求时钟校准。没有时间戳、画面停滞或平台不支持时显示对应状态，不生成替代毫秒数；原生播放器当前没有逐帧编码数据与显示时间接口，开启该选项会显示平台不支持。
+
+可用 `flutter run -d chrome --dart-define=XY_CAR_CCY_DEMO=true` 打开原有本地驾驶舱演示。点击 CCY 底栏的「设置」可切回经典主题。
+
+系统设置中的 Wi-Fi 页面共用当前车辆连接。在页面中可读实际 STA 和热点状态，编辑个人预设，或下发配置并在车端应用后确认。个人预设按服务地址、账号和车辆保存在本机。Windows 和 Android 可以选择在系统安全存储中记住密码。Web 配网时按次输入密码。
+
+车端页面使用自带资源的 Web 构建。在本仓库执行 `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_BOARD_WEB=true`，将 `build/web` 作为板端 Nginx 的静态根目录。从 `http://<板端局域网 IP>:8089/` 或车端热点 `http://192.168.88.1:8089/` 打开地面站，网页会自动连接板端同源 `/ws`。
+
+Web 界面随包提供 Roboto 和 Noto Sans SC，在车端热点下无需联网下载中英文字体。启动时优先加载小字体 `NotoSansSC-UI.woff2`，它覆盖当前地面站和 Foundation 的界面文案。完整中文字体在后台加载。Roboto 来自 [v2.138](https://github.com/googlefonts/roboto/tree/v2.138)，Noto Sans SC 来自 [Sans2.004](https://github.com/notofonts/noto-cjk/tree/Sans2.004)，许可证随字体一起打包。
+
+验收时使用无字体缓存的 Chromium，只允许访问板端页面和同源 WebSocket，检查经典界面、宽屏 CCY 及系统设置的中英文显示。
 
 ## 正式环境
 
@@ -23,12 +47,27 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 - Web 使用同源 `/api/`，网关模板位于 `packaging/docker/`。Docker 发布入口为 `scripts/build_web_docker.ps1`，需要配套 API 工程和 Python 环境。
 - 本机继续直接引用 Foundation。发布前在能访问干净依赖的副本运行 `python scripts/ci_foundation_snapshot.py snapshot`，提交 `packaging/ci` 的快照和锁定文件。GitHub Actions 按校验值恢复同级依赖，构建、验证并发布 `linux/amd64` 镜像。
 - Web 镜像将 CanvasKit、字体、图片等静态资源、应用代码分成独立镜像层。NAS 首次由 GHCR 拉取完整镜像，后续按摘要复用本机已有层。
-- 原生端账号服务可通过 `APP_SERVICE_ORIGIN` 或应用设置指定。发布清单沿用 `xy_car_app`，可通过 `XY_CAR_RELEASE_ORIGIN` 单独设定来源。Android 和 Windows 的正式安装包下载及安装交接仍待接入。Web 的「软件更新」页显示当前版本，检查更新不可用。
+- 原生端账号服务可通过 `APP_SERVICE_ORIGIN` 或应用设置指定。发布清单沿用 `xy_car_app`，可通过 `XY_CAR_RELEASE_ORIGIN` 单独设定来源。Android 私有 APK 在启动弹窗或「关于」页检查更新，可下载、校验并打开系统安装器。首次安装如需授权，返回应用后点击「重试安装」。Windows 可检查发布版本，Web 的「关于」页显示当前版本。
+- 更新界面、版本检查和原生下载校验使用 Foundation 的 `app_update`。XY-CAR 提供发布源和 Android 安装权限接入。Web 更新页仅显示版本。
 
 许可证为 GPL-3.0-or-later，见 [LICENSE](LICENSE)。
 
 ## Web 的 NAS 部署
 
-在群晖现有 XY-CAR 项目中使用 [渠道 Compose](packaging/docker/docker-compose.ghcr.yml)。其镜像引用固定为 `ghcr.io/chenxuanjie/xy-car-app:nas`，每次重新应用项目会拉取该渠道并在镜像更新时重建 Web 容器。仅重启原容器会继续使用当前镜像。
+在群晖现有 XY-CAR 项目中使用 [渠道 Compose](packaging/docker/docker-compose.ghcr.yml)。`xy-car-web` 镜像提供 Flutter 页面和 Nginx 反代，车辆发现由现有 `app_data_service` 提供。先更新包含车辆发现模块的后端镜像，再更新 Web。每次重新应用项目会拉取渠道并在镜像更新时重建容器。
+
+在 DSM 的 `https://cznas.pp.ua:8090` 到 `http://127.0.0.1:8089` 反代规则中启用 WebSocket 自定义标头。Web 容器将同源的 `GET /api/v1/vehicles`、`/api/v1/agent/ws` 和 `/api/v1/client/ws?vehicle_id=...` 去掉 `/api` 前缀后转到 `APP_SERVICE_UPSTREAM`，与账号及任务接口使用同一个后端。后端使用单实例、单 worker，在线表随重启清空，车辆重新报到后恢复。两辆车报到后，从浏览器分别连接并核对车辆 ID 和 RTT。断开网络后，从最后一次心跳起 15 秒内服务端标记离线，页面在下一次成功轮询时更新。
+
+使用公网图传待机时，将 [图传 Compose](packaging/docker/docker-compose.video.yml) 和 [观看会话代理配置](packaging/docker/video-reader-status.conf) 放在同一目录应用。Web 网关通过 `/media/readers/vehicle-<车辆 ID>-<画质路径>` 查询该车、该画质的观看会话，车端将列表与可见性上报比对后决定帧率。
+
+公网视频使用同一 Compose 项目里的 `video-relay` 服务：
+
+```sh
+docker compose -f docker-compose.ghcr.yml -f docker-compose.video.yml up -d
+```
+
+在部署目录的私有 `.env` 设置 `XY_CAR_SRT_PASSPHRASE`，使用与板端相同的 10–79 位 URL 安全随机口令，板端 SRT 连接使用 `pbkeylen=16`。公网域名默认 `cznas.pp.ua`。路由器和群晖须把 `8890/UDP`（SRT 入站）及 `8189/UDP`、`8189/TCP`（WebRTC 媒体）送到群晖。Web 容器将 `/media/vehicle-<车辆 ID>-<画质路径>/whep` 转发到同网络的 `video-relay:8889`。各车独立发布，可同时使用同一档画质。同一辆车一次发布一档画质。
+
+升级公网图传时，一起更新地面站、车端网关、Web 镜像和观看会话代理配置，并重新创建观看会话代理容器。WHEP 观看入口在推流活跃期间可公开访问，请按你的部署访问范围决定是否对外开放。
 
 XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。发布须显式选择 GitHub Actions 的 `publish-nas`，或推送匹配 `pubspec.yaml` 的 `web-nas-v<版本>+<构建号>` 附注标签。工作流先验证 Web 镜像，再推送并核对 `:nas` 摘要。日常验证使用 `build` 模式。GHCR 的唯一发布标签为 `:nas`，Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。
