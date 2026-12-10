@@ -6,6 +6,10 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AgUiClient,
         AgUiRunInput,
         AgUiRunControl,
+        AiServiceCheckResult,
+        AiServiceCheckState,
+        AiServiceCheckStep,
+        AiServiceSettingsDraft,
         AssistantConversation,
         AssistantLocalizations,
         AssistantMessage,
@@ -15,7 +19,11 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantPageOptions,
         AssistantPageOptionsBuilder,
         AssistantRole,
-        AssistantWorkspace;
+        AssistantWorkspace,
+        DefaultAiServiceSettings,
+        accountAiProvider,
+        defaultAiServicePresets,
+        newAiProvider;
 import 'package:app_ai_client/app_ai_client.dart' show AiClientException;
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:app_client/app_client.dart'
@@ -28,7 +36,6 @@ import 'package:crypto/crypto.dart';
 
 import '../account/account_session.dart';
 import '../network/service_http_client.dart';
-import 'ai_service_settings.dart';
 import 'assistant_history_store.dart';
 import 'custom_ai_service.dart';
 
@@ -816,9 +823,15 @@ final class StationAssistant {
     ];
   }
 
-  Widget buildSettingsCard(
+  String get settingsSummary => [
+    _active.name,
+    _active.model,
+  ].where((value) => value.isNotEmpty).join(' · ');
+
+  Widget buildServiceSettings(
     BuildContext context, {
     required VoidCallback onOpenAccount,
+    required bool fullPage,
   }) {
     final text = AssistantLocalizations.of(context).localized;
     if (_currentAccount() != null &&
@@ -838,6 +851,7 @@ final class StationAssistant {
             useAccountService && _endpoint == null && _readAccount() == null;
         return DefaultAiServiceSettings(
           embedded: true,
+          fullPage: fullPage,
           initial: _active,
           presets: _servicePreferences.value.presets,
           accountModels: [

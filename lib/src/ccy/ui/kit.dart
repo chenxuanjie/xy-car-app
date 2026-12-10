@@ -130,6 +130,37 @@ class CutPanel extends StatelessWidget {
   }
 }
 
+/// 自适应高度的切角面板：用 CustomPaint 作背景，尺寸跟随子节点。
+/// （CutPanel 内部是 Stack + Positioned.fill，只在有确定宽高时可用。）
+class CutBox extends StatelessWidget {
+  const CutBox({
+    super.key,
+    required this.child,
+    this.cut = 12,
+    this.fill = T.panel,
+    this.stroke = T.hair,
+  });
+
+  final Widget child;
+  final double cut;
+  final Color fill;
+  final Color? stroke;
+
+  @override
+  Widget build(BuildContext context) {
+    // Stack 的尺寸由"非 positioned"子节点决定 → 高度自适应；
+    // 背景层用 Positioned.fill 铺满，描边/填充都跟着这个尺寸走。
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: CustomPaint(painter: _CutPaint(cut, fill, stroke)),
+        ),
+        ClipPath(clipper: _CutClipper(cut, 0), child: child),
+      ],
+    );
+  }
+}
+
 /// 面板头条（40 高，左缘 2px 蓝条）
 class PanelHead extends StatelessWidget {
   const PanelHead({
