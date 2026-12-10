@@ -17,11 +17,12 @@ import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 
 void main() {
-  for (final size in [const Size(420, 820), const Size(1280, 900)]) {
+  for (final size in [const Size(420, 820), const Size(1280, 720)]) {
     testWidgets(
       'assistant submits the selected NAS model and restores history at ${size.width}px',
       (tester) async {
-        final supportsOptions = size.width >= 1000;
+        final wide = size.width >= 980;
+        final supportsOptions = wide;
         FlutterSecureStorage.setMockInitialValues({});
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = size;
@@ -200,13 +201,45 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('暂无可用选项'), findsNothing);
 
-        await tester.enterText(find.byType(TextField), '检查连接');
+        final sidebar = find.byKey(const ValueKey('assistant-history-sidebar'));
+        final composer = find.byKey(
+          ValueKey(wide ? 'desktop-composer-box' : 'assistant-composer-box'),
+        );
+        final history = find.byKey(
+          const ValueKey('assistant-conversations-trigger'),
+        );
+        final historySearch = find.byKey(
+          const ValueKey('assistant-history-search'),
+        );
+        expect(composer, findsOneWidget);
+        expect(sidebar, wide ? findsOneWidget : findsNothing);
+        if (!wide) {
+          await tester.tap(history);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('assistant-conversation-drawer')),
+            findsOneWidget,
+          );
+        }
+        expect(historySearch, wide ? findsOneWidget : findsNothing);
+        if (!wide) {
+          await tester.tap(find.byTooltip('收起会话列表'));
+          await tester.pumpAndSettle();
+        }
+        final draft = find.byKey(const ValueKey('assistant-draft'));
+        await tester.enterText(draft, '检查连接');
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('选择模型'));
+        final modelPicker = find.byKey(
+          const ValueKey('desktop-model-selector'),
+        );
+        await tester.tap(modelPicker);
         await tester.pumpAndSettle();
         expect(find.text('NAS 默认模型'), findsNothing);
         expect(find.text('模型与推理'), findsOneWidget);
-        expect(find.text('gpt-6.1-sol'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('assistant-model-gpt-6.1-sol')),
+          findsOneWidget,
+        );
         expect(find.byType(DropdownButtonFormField<String>), findsNothing);
         expect(find.text('推理强度'), findsOneWidget);
         expect(find.text('服务等级'), findsOneWidget);
@@ -228,9 +261,11 @@ void main() {
         await tester.tap(find.byTooltip('管理 AI 服务'));
         await tester.pumpAndSettle();
         expect(settingsRequested, isTrue);
-        await tester.tap(find.byTooltip('选择模型'));
+        await tester.tap(modelPicker);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('gpt-6-sol'));
+        await tester.tap(
+          find.byKey(const ValueKey('assistant-model-gpt-6-sol')),
+        );
         await tester.pumpAndSettle();
         if (supportsOptions) {
           await tester.tap(find.text('高').last);
@@ -266,6 +301,8 @@ void main() {
 
         unawaited(assistant.open(routeContext));
         await tester.pumpAndSettle();
+        expect(composer, findsOneWidget);
+        expect(sidebar, wide ? findsOneWidget : findsNothing);
         expect(workspace().current.state.threadId, thread);
         Navigator.of(routeContext).pop();
         await tester.pumpAndSettle();
@@ -295,7 +332,7 @@ void main() {
         addTearDown(restarted.close);
         await showAssistant(restarted);
         expect(workspace().current.state.threadId, thread);
-        await tester.enterText(find.byType(TextField), '继续诊断');
+        await tester.enterText(draft, '继续诊断');
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('发送'));
         await tester.pump();

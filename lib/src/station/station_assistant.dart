@@ -567,10 +567,11 @@ final class StationAssistant {
       refreshModels: canRefresh ? () => _refreshChatModels(strings) : null,
       saveModel: canRefresh ? _saveChatModel : null,
       modelSettings: _chatSettings(strings),
-      transcribe: _voice.canTranscribe
-          ? (stop) => _voice.transcribe(
+      transcribeLive: _voice.canTranscribe
+          ? (stop, onPartial) => _voice.transcribe(
               stop,
               locale: strings.locale.languageCode == 'zh' ? 'zh_CN' : 'en_US',
+              onPartial: onPartial,
             )
           : null,
       speak: _voice.canSpeak
