@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:app_client/app_client.dart';
+import 'package:app_core/settings_ui.dart';
 import 'package:app_update/app_update.dart';
 import 'package:app_update/installer.dart' as native;
 import 'package:crypto/crypto.dart';
@@ -10,7 +11,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -126,6 +126,7 @@ void main() {
         expect(control, findsNothing);
         return;
       }
+      if (size.width >= 650) await tap(tester, find.text('视频'));
       await tester.ensureVisible(control);
       expect(tester.widget<SwitchListTile>(control).value, isFalse);
       await tap(tester, control);
@@ -343,25 +344,13 @@ void main() {
       await tap(tester, find.text('日志'));
       expect(find.text('系统日志'), findsOneWidget);
       await tap(tester, find.byTooltip('系统设置'));
-      expect(find.text('账号'), findsOneWidget);
+      expect(find.byType(SettingsPageScaffold), findsOneWidget);
+      expect(find.widgetWithText(SettingsNavRow, '设备连接'), findsOneWidget);
       expect(find.text('导入与导出'), findsNothing);
       expect(find.text('关于'), findsNothing);
       if (!kIsWeb) expect(find.text('宽屏主题'), findsNothing);
-      final settingsIcons = tester
-          .widgetList<SvgPicture>(find.byType(SvgPicture))
-          .map((icon) => icon.bytesLoader)
-          .whereType<SvgAssetLoader>()
-          .map((loader) => loader.assetName);
-      expect(
-        settingsIcons,
-        containsAll([
-          'assets/icons/station/stationAntenna.svg',
-          'assets/icons/station/manageAccounts.svg',
-          'assets/icons/station/accountCircle.svg',
-        ]),
-      );
-      expect(find.text('AI 助手设置'), findsNothing);
-      expect(find.text('AI 服务'), findsOneWidget);
+      expect(find.text('皮肤商店'), findsNothing);
+      await tap(tester, find.text('AI 服务'));
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('供应商'), findsOneWidget);
       expect(find.text('模型'), findsOneWidget);
@@ -377,39 +366,16 @@ void main() {
         tester.getBottomLeft(transfer).dy,
         lessThan(tester.getTopLeft(provider).dy),
       );
-      expect(tester.getTopLeft(provider).dy, tester.getTopLeft(model).dy);
       expect(
-        tester.getSize(model).width,
-        greaterThan(tester.getSize(provider).width),
+        tester.getTopLeft(provider).dy,
+        lessThan(tester.getTopLeft(model).dy),
       );
-      expect(tester.getSize(provider).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(model).width, tester.getSize(provider).width);
       await tester.ensureVisible(provider);
       await tap(tester, provider);
       expect(find.text('OpenAI'), findsOneWidget);
       expect(find.text('DeepSeek'), findsOneWidget);
-      final options = find.byType(MenuItemButton);
-      expect(
-        tester.getTopLeft(options.first).dy,
-        greaterThan(tester.getBottomLeft(provider).dy),
-      );
-      expect(
-        tester.getTopLeft(options.first).dx,
-        closeTo(tester.getTopLeft(provider).dx + 4, 1),
-      );
-      final optionList = find.ancestor(
-        of: options.first,
-        matching: find.byType(Scrollbar),
-      );
-      expect(tester.getSize(optionList.first).height, lessThan(200));
-      expect(
-        find.descendant(
-          of: options.first,
-          matching: find.byIcon(Icons.check_rounded),
-        ),
-        findsOneWidget,
-      );
-      await tap(tester, find.text('自定义服务商(仅openai)'));
-      expect(options, findsNothing);
+      await tap(tester, find.text('自定义'));
       expect(find.text('接口地址'), findsOneWidget);
       expect(find.text('API Key'), findsOneWidget);
       final save = find.text('保存并检测');
@@ -421,6 +387,12 @@ void main() {
         find.byKey(const ValueKey('desktop-settings-ai-custom-provider')),
         'Fixture',
       );
+      final general = find.text('地面站');
+      await tester.ensureVisible(general);
+      await tap(tester, general);
+      expect(find.text('设备连接'), findsOneWidget);
+      await tap(tester, find.text('AI 服务'));
+      expect(find.text('Fixture'), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('desktop-settings-ai-base-url')),
         'https://provider.invalid/v1',
@@ -465,7 +437,7 @@ void main() {
       await tap(tester, find.byType(BackButton));
       await tester.ensureVisible(provider);
       await tap(tester, provider);
-      await tap(tester, find.text('Loomex'));
+      await tap(tester, find.text('Loomex').last);
       await tester.ensureVisible(save);
       await tap(tester, save);
       expect(find.textContaining('已恢复默认服务'), findsOneWidget);
@@ -476,7 +448,8 @@ void main() {
       await tap(tester, find.text('填入设置'));
       expect(tester.widget<TextField>(key).controller!.text, isEmpty);
       expect(find.text('gpt-6.1-sol'), findsOneWidget);
-      await tester.ensureVisible(find.text('设备连接'));
+      await tester.ensureVisible(general);
+      await tap(tester, general);
       await tap(tester, find.text('设备连接'));
       expect(find.text('暂无车辆报到'), findsOneWidget);
       expect(find.text('从账号读取'), findsNothing);
@@ -897,7 +870,18 @@ void main() {
     expect(find.text('车辆连接'), findsOneWidget);
     expect(find.text('WAITING FOR GPS FIX...'), findsOneWidget);
     await tap(tester, find.byTooltip('系统设置'));
-    expect(find.text('AI 助手设置'), findsNothing);
+    expect(find.byType(SettingsMobileScaffold), findsOneWidget);
+    expect(find.byType(SettingsAccountHeroCard), findsOneWidget);
+    await tap(tester, find.text('立即登录'));
+    expect(find.byKey(const ValueKey('identity.username')), findsOneWidget);
+    await tap(tester, find.byType(BackButton));
+    expect(find.text('皮肤商店'), findsNothing);
+    expect(find.text('供应商'), findsNothing);
+    final aiService = find.widgetWithText(SettingsNavRow, 'AI 服务');
+    await tester.ensureVisible(aiService);
+    await tap(tester, aiService);
+    expect(find.byType(SettingsSubPageScaffold), findsOneWidget);
+    expect(find.text('保存并检测').hitTestable(), findsOneWidget);
     final provider = find.byKey(const ValueKey('desktop-settings-ai-provider'));
     final model = find.byKey(const ValueKey('desktop-settings-ai-model'));
     await tester.ensureVisible(provider);
@@ -912,13 +896,19 @@ void main() {
     expect(find.text('供应商'), findsOneWidget);
     expect(find.text('模型'), findsOneWidget);
     await tap(tester, provider);
-    final option = find.widgetWithText(MenuItemButton, 'OpenAI');
+    final option = find.text('OpenAI');
     expect(option.hitTestable(), findsOneWidget);
-    expect(tester.getSize(option).height, greaterThanOrEqualTo(44));
+    final optionRow = find.ancestor(
+      of: option,
+      matching: find.byType(DropdownMenuItem<String>),
+    );
+    expect(tester.getSize(optionRow).height, greaterThanOrEqualTo(44));
     expect(tester.getBottomRight(option).dx, lessThan(phoneSize.width));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(option, findsNothing);
+    await tap(tester, find.byType(BackButton));
+    expect(find.byType(SettingsMobileScaffold), findsOneWidget);
     await tap(tester, find.byType(BackButton));
     await tap(tester, find.text('视频'));
     expect(find.text('无信号输入'), findsOneWidget);
@@ -929,6 +919,11 @@ void main() {
     expect(find.text('请登录账号或配置可用的 AI 服务。'), findsOneWidget);
     expect(find.text('车辆连接'), findsNothing);
     expect(find.text('检查车辆连接'), findsNothing);
+    await tap(tester, find.text('AI 服务设置'));
+    expect(find.byType(SettingsSubPageScaffold), findsOneWidget);
+    expect(provider.hitTestable(), findsOneWidget);
+    await tap(tester, find.byType(BackButton));
+    expect(find.text('有什么想问的？'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('assistant-draft')), '你好');
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('发送'));
@@ -1917,6 +1912,7 @@ void main() {
   ) async {
     final modules = await start(tester, const Size(1440, 900));
     await tap(tester, find.byTooltip('系统设置'));
+    await tap(tester, find.text('账号与版本'));
     await tap(tester, find.text('账号'));
     expect(
       tester
@@ -1968,6 +1964,7 @@ void main() {
     expect(modules.identity.isVerified, isTrue);
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('系统设置'));
+    await tap(tester, find.text('账号与版本'));
     await tap(tester, find.text('账号'));
     await tap(tester, find.text('退出登录'));
     expect(modules.identity.isVerified, isFalse);
@@ -2199,6 +2196,7 @@ void main() {
   ) async {
     await start(tester, const Size(1440, 900));
     await tap(tester, find.byTooltip('系统设置'));
+    await tap(tester, find.text('账号与版本'));
     expect(find.text('关于'), findsNothing);
     expect(find.text('查看版本'), findsOneWidget);
 

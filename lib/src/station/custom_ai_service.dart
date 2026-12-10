@@ -1,14 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AiServiceSettingsDraft, accountAiProvider, defaultAiServicePresets;
 import 'package:app_ai_client/app_ai_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'ai_service_settings.dart';
 
 final class AiServicePreferences {
   AiServicePreferences({

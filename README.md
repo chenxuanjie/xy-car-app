@@ -40,7 +40,7 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 登录正式 XY-CAR 账号后，助手自动通过账号服务的 `POST /v1/apps/xy_car_app/ai/agent` 调用 NAS 默认模型。Web 走同源 `/api/` 流式转发，原生端使用当前账号服务地址。后端沿用桌游助手的 `APP_DATA_BOARD_LOOMEX_API_KEY` 和 Loomex 地址配置。若两个应用使用独立后端容器，在 XY-CAR 后端容器同样配置该变量。启用此功能需要配套更新账号服务和 Web 容器。
 
-助手复用 Foundation 的宽窄屏聊天界面，并跟随 XY-CAR 地面站主题。「AI 服务」卡片直接显示在系统设置中。聊天模型菜单的「管理 AI 服务」会打开系统设置并定位到这张卡片。设置卡片的源码从 Foundation 默认模板 `ai_service_settings.dart` 复制到本工程，由本工程接入账号、存储和服务请求。
+助手和设置页直接复用 Foundation 的公共界面。宽屏设置用分类标签切换，AI 服务表单在自己的分类内，切换分类时保留草稿。窄屏设置顶部显示账号卡，点「AI 服务」进入带固定保存栏的独立页。聊天模型菜单的「管理 AI 服务」也会直接打开对应的界面。XY-CAR 提供账号、存储和服务请求。
 
 供应商下拉包含 Loomex、OpenAI、DeepSeek 和自定义 OpenAI 兼容服务。自定义服务填写 HTTPS 基础地址和 API Key，点击「保存并检测」获取 `/models`，选择模型后再次检测 `/chat/completions`。选择 Loomex 并保存可恢复账号服务。Loomex 默认使用低推理强度和标准速度。NAS 的模型列表声明支持的选项后，可在聊天模型菜单或 AI 服务设置中修改。AI 配置可粘贴导入和复制导出，复制时默认省略 API Key。Web 依赖服务方的 CORS 配置，刷新后保留服务和模型等设置，自定义服务需重新填写 API Key。Android 和 Windows 将配置保存在系统安全存储。
 

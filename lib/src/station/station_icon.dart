@@ -2,7 +2,6 @@ part of '../../main.dart';
 
 // Artwork from usv_ground_station and Flutter's Material Icons.
 enum _StationGlyph {
-  accountCircle,
   activity,
   arrowDown,
   arrowLeft,
@@ -12,7 +11,6 @@ enum _StationGlyph {
   fileText,
   globe,
   list,
-  manageAccounts,
   map,
   mapAddPin,
   mapHand,
@@ -28,7 +26,6 @@ enum _StationGlyph {
   server,
   settings,
   sidebar,
-  stationAntenna,
   trash2,
   video,
   x,

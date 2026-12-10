@@ -4,6 +4,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
     show AssistantLocalizations;
 import 'package:app_client/app_client.dart' show AppClientFailure;
 import 'package:app_core/app_core.dart';
+import 'package:app_core/settings_ui.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:app_module_api/app_module_api.dart';
 import 'package:app_settings/app_settings.dart';
@@ -38,6 +39,7 @@ part 'src/station/panels.dart';
 part 'src/station/workspace.dart';
 part 'src/station/dialogs.dart';
 part 'src/station/mission_archive.dart';
+part 'src/station/settings.dart';
 part 'src/station/station_icon.dart';
 
 Future<void> main() async {
@@ -482,149 +484,22 @@ class _StationState extends State<_Station> {
   }
 
   void _settings({bool revealAiService = false}) {
-    final aiServiceAnchor = revealAiService ? GlobalKey() : null;
+    final compact = MediaQuery.sizeOf(context).width < _settingsWideWidth;
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (context) => _modules.settings.buildPage(
-            context,
-            showTransfer: false,
-            groups: [
-              SettingsGroup(
-                title: (context) => localized(context, '地面站', 'Ground station'),
-                icon: Icons.settings_input_antenna,
-                leading: const _StationIcon(_StationGlyph.stationAntenna),
-                entries: [
-                  SettingsEntry(
-                    id: 'station.device',
-                    builder: (context) => ListTile(
-                      leading: const _StationIcon(_StationGlyph.server),
-                      title: Text(
-                        localized(context, '设备连接', 'Device connection'),
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _deviceSettings(context),
-                    ),
-                  ),
-                  SettingsEntry(
-                    id: 'station.wifi',
-                    builder: (context) => ListTile(
-                      leading: const Icon(Icons.wifi),
-                      title: const Text('Wi-Fi'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _wifiSettings(context),
-                    ),
-                  ),
-                  _modules.settings.preferenceEntry(languagePreference),
-                  if (kIsWeb &&
-                      MediaQuery.sizeOf(context).width >= ccyMinimumWidth)
-                    _modules.settings.preferenceEntry(wideWebThemePreference),
-                ],
-              ),
-              SettingsGroup(
-                title: (context) => localized(context, '视频', 'Video'),
-                icon: Icons.videocam_outlined,
-                entries: [
-                  SettingsEntry(
-                    id: 'station.cameraSettings',
-                    builder: (context) => CameraVideoSettings(
-                      store: _vehicleLink,
-                      preferences: _modules.settings.preferences,
-                    ),
-                  ),
-                  if (kIsWeb)
-                    SettingsEntry(
-                      id: videoLatencyPreference,
-                      builder: (context) => VideoLatencySetting(
-                        preferences: _modules.settings.preferences,
-                      ),
-                    ),
-                ],
-              ),
-              SettingsGroup(
-                title: (context) => localized(context, 'AI 服务', 'AI Service'),
-                icon: Icons.auto_awesome_rounded,
-                entries: [
-                  SettingsEntry(
-                    id: 'station.assistant',
-                    builder: (context) => ListenableBuilder(
-                      key: aiServiceAnchor,
-                      listenable: _modules.identity,
-                      builder: (context, _) =>
-                          _modules.assistant.buildSettingsCard(
-                            context,
-                            onOpenAccount: () async {
-                              await Navigator.of(
-                                context,
-                              ).pushNamed<void>(accountRoute);
-                              await _modules.assistant.loadModels();
-                            },
-                          ),
-                    ),
-                  ),
-                ],
-              ),
-              SettingsGroup(
-                title: (context) =>
-                    localized(context, '视觉检测', 'Vision detection'),
-                icon: Icons.center_focus_strong_outlined,
-                entries: [
-                  SettingsEntry(
-                    id: 'station.visionDetectionSettings',
-                    builder: (context) => VisionDetectionSettings(
-                      store: _vehicleLink,
-                      preferences: _modules.settings.preferences,
-                    ),
-                  ),
-                ],
-              ),
-              if (VehicleNotifications.supported)
-                SettingsGroup(
-                  title: (context) =>
-                      localized(context, '系统通知', 'Notifications'),
-                  icon: Icons.notifications_outlined,
-                  entries: [
-                    SettingsEntry(
-                      id: vehicleOnlineNotificationPreference,
-                      builder: (context) => VehicleNotificationSettings(
-                        preferences: _modules.settings.preferences,
-                      ),
-                    ),
-                  ],
+          builder: (context) => revealAiService && compact
+              ? _StationAiServiceSettings(modules: _modules, fullPage: true)
+              : _StationSettingsPage(
+                  modules: _modules,
+                  store: _vehicleLink,
+                  onOpenDevices: _deviceSettings,
+                  onOpenWifi: _wifiSettings,
+                  initialGroupId: revealAiService ? _aiServiceGroup : null,
                 ),
-              if (!isBoardWeb)
-                SettingsGroup(
-                  title: (context) =>
-                      localized(context, '账号与版本', 'Account and version'),
-                  icon: Icons.manage_accounts_outlined,
-                  leading: const _StationIcon(_StationGlyph.manageAccounts),
-                  entries: [
-                    SettingsEntry(
-                      id: 'identity.account',
-                      builder: (context) => IdentityAccountTile(
-                        controller: _modules.identity,
-                        leading: const _StationIcon(
-                          _StationGlyph.accountCircle,
-                        ),
-                        onTap: () =>
-                            Navigator.of(context).pushNamed(accountRoute),
-                      ),
-                    ),
-                    ..._modules.updates.settingsEntries,
-                  ],
-                ),
-            ],
-          ),
         ),
       ),
     );
-    if (aiServiceAnchor != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (aiServiceAnchor.currentContext case final target?) {
-          unawaited(Scrollable.ensureVisible(target, alignment: .08));
-        }
-      });
-    }
   }
 
   void _openAssistantSettings(BuildContext _) =>
