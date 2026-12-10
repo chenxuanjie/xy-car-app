@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "minRuntime": "1.0.0",
+  "module": "urn:xycar:module:demo-lab",
+  "title": "测试台 · 全形状",
+  "cards": [
+    {
+      "id": "main",
+      "controls": [
+        {
+          "kind": "slider",
+          "binding": "pwm",
+          "label": "输出 / PWM"
+        },
+        {
+          "kind": "slider_bipolar",
+          "binding": "roll",
+          "label": "横滚 / ROLL"
+        },
+        {
+          "kind": "vector2",
+          "binding": "track",
+          "label": "平移 / TRACK"
+        },
+        {
+          "kind": "segmented",
+          "binding": "gait",
+          "label": "运动构型 / GAIT"
+        },
+        {
+          "kind": "toggle",
+          "binding": "heading_hold",
+          "label": "航向保持"
+        },
+        {
+          "kind": "channels",
+          "binding": "channels",
+          "label": "通道数组 / CHANNELS"
+        },
+        {
+          "kind": "readout",
+          "binding": "distance",
+          "label": "距离 / DIST"
+        },
+        {
+          "kind": "readout",
+          "binding": "current",
+          "label": "电流 / CURR"
+        },
+        {
+          "kind": "readout",
+          "binding": "temp",
+          "label": "温度 / TEMP"
+        },
+        {
+          "kind": "threshold",
+          "binding": "obstacle",
+          "label": "避障阈值 / THRESHOLD"
+        },
+        {
+          "kind": "action",
+          "action": "calibrate",
+          "label": "执行 / 标定"
+        },
+        {
+          "kind": "action",
+          "action": "estop",
+          "label": "急停 / E-STOP"
+        }
+      ]
+    }
+  ]
+}

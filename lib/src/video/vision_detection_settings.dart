@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../app_modules.dart';
 import '../ccy/data/store.dart';
+import '../ccy/ui/option_row.dart';
 import 'video_profile.dart';
 
 class VisionDetectionSettings extends StatefulWidget {
@@ -54,25 +55,15 @@ class _VisionDetectionSettingsState extends State<VisionDetectionSettings> {
     required Map<String, String> labels,
     required bool available,
     String? disabledMessage,
-  }) => ListTile(
-    title: Text(title),
-    subtitle: Tooltip(
-      message: available ? '' : disabledMessage ?? '',
-      child: DropdownButton<String>(
-        key: ValueKey(preference),
-        isExpanded: true,
-        value: value,
-        items: [
-          for (final choice in labels.entries)
-            DropdownMenuItem(value: choice.key, child: Text(choice.value)),
-        ],
-        onChanged: _busy || !available
-            ? null
-            : (choice) {
-                if (choice != null) _save(preference, choice);
-              },
-      ),
-    ),
+  }) => CcyOptionRow<String>(
+    label: title,
+    value: value,
+    choices: [
+      for (final choice in labels.entries)
+        CcyChoice(choice.key, choice.value),
+    ],
+    onChanged: _busy || !available ? null : (choice) => _save(preference, choice),
+    hint: available ? null : (disabledMessage ?? ''),
   );
 
   @override

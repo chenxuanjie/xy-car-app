@@ -1,5 +1,23 @@
 part of '../../main.dart';
 
+/// 车辆连接弹窗的两种形态
+///   panel  —— 居中浮窗
+///   drawer —— 右侧抽屉
+enum CcyDialogStyle { panel, drawer }
+
+const String _dialogStyleName = String.fromEnvironment(
+  'CCY_DIALOG_STYLE',
+  defaultValue: 'panel',
+);
+
+CcyDialogStyle get ccyDialogStyle => _dialogStyleName == 'drawer'
+    ? CcyDialogStyle.drawer
+    : CcyDialogStyle.panel;
+
+/// 仅调试：注入两台虚构车辆，便于本地查看列表与自动连接开关。
+/// 开启方式：--dart-define=CCY_DEMO_VEHICLES=true
+const bool kCcyDemoVehicles = bool.fromEnvironment('CCY_DEMO_VEHICLES');
+
 class _Logs extends StatefulWidget {
   const _Logs({
     required this.tr,
@@ -178,6 +196,7 @@ class _DeviceSettings extends StatefulWidget {
 class _DeviceSettingsState extends State<_DeviceSettings> {
   StationVehicles get _vehicles => widget.vehicles;
   final _saving = <String>{};
+  final _demoAuto = <String, bool>{};
 
   @override
   void initState() {
@@ -221,12 +240,212 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
     ),
   );
 
-  Widget _vehicleTile(
+  @override
+  Widget build(BuildContext context) {
+    final tr = widget.tr;
+    return ListenableBuilder(
+      listenable: Listenable.merge([_vehicles, _vehicles.link]),
+      builder: (context, _) {
+        final drawer = ccyDialogStyle == CcyDialogStyle.drawer;
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: drawer
+              ? const EdgeInsets.fromLTRB(0, 14, 14, 14)
+              : const EdgeInsets.all(32),
+          alignment: drawer ? Alignment.centerRight : Alignment.center,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: drawer ? 400 : 480,
+              maxHeight: MediaQuery.sizeOf(context).height - 40,
+            ),
+            child: CutBox(
+              cut: 16,
+              fill: T.panel,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _ccyHead(context, tr),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: _ccyBody(context, tr),
+                    ),
+                  ),
+                  _ccyFoot(context, tr),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _ccyHead(BuildContext context, _Translate tr) {
+    final link = _vehicles.link.link;
+    final color = link == Link.connected
+        ? T.ok
+        : link == Link.connecting
+        ? T.warn
+        : T.text3;
+    final label = link == Link.connected
+        ? tr('已连接', 'Linked')
+        : link == Link.connecting
+        ? tr('连接中', 'Linking')
+        : tr('未连接', 'Offline');
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.only(left: 14, right: 6),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: T.hair, width: 1)),
+      ),
+      child: Row(
+        children: [
+          Container(width: 2, height: 14, color: T.accent),
+          const SizedBox(width: 8),
+          Text(
+            tr('车辆连接', 'VEHICLE LINK'),
+            style: sans(TS.caption, T.text1, w: FontWeight.w600, ls: 0.6),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            link == Link.connected ? 'LINK ${_vehicles.link.rttMs}' : 'LINK —',
+            style: mono(TS.micro, color, ls: 1.2),
+          ),
+          const Spacer(),
+          Text(label, style: sans(TS.caption, color)),
+          const SizedBox(width: 14),
+        ],
+      ),
+    );
+  }
+
+  Widget _ccyBody(BuildContext context, _Translate tr) {
+    final connectedId = _vehicles.link.connectedVehicleId;
+    final failed = kCcyDemoVehicles ? false : _vehicles.failed;
+    var saved = _vehicles.saved.vehicles;
+    var discovered = {
+      for (final vehicle in _vehicles.discovered ?? <DiscoveredVehicle>[])
+        vehicle.id: vehicle,
+    };
+    if (kCcyDemoVehicles) {
+      final now = DateTime.now();
+      discovered = {
+        'xycar_01': DiscoveredVehicle(
+          id: 'xycar_01',
+          online: true,
+          networkMode: 'sta',
+          lanIp: '192.168.21.30',
+          lastSeen: now,
+        ),
+        'xycar_02': DiscoveredVehicle(
+          id: 'xycar_02',
+          online: false,
+          networkMode: 'ap',
+          lanIp: null,
+          lastSeen: now.subtract(const Duration(hours: 3)),
+        ),
+        ...discovered,
+      };
+      saved = {
+        'xycar_01': (lastConnected: now, autoConnect: true),
+        'xycar_02': (
+          lastConnected: now.subtract(const Duration(hours: 3)),
+          autoConnect: false,
+        ),
+        ...saved,
+      };
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (connectedId != null)
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: T.hair, width: 1)),
+            ),
+            child: Row(
+              children: [
+                Text(tr('当前车辆', 'Connected'), style: mono(TS.micro, T.text3, ls: 1)),
+                const SizedBox(width: 8),
+                Text(connectedId, style: mono(TS.caption, T.accent, ls: 0.4)),
+              ],
+            ),
+          ),
+        if (isBoardWeb)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: CcyButton(
+              label: tr('连接本车', 'Connect to this vehicle'),
+              primary: true,
+              onTap: _vehicles.link.link == Link.disconnected
+                  ? () => _select(_boardVehicle)
+                  : null,
+            ),
+          )
+        else ...[
+          _ccySearchStatus(context, tr),
+          if (failed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tr('无法获取云端车辆列表', 'Cloud list unavailable'),
+                      style: sans(TS.caption, T.danger),
+                    ),
+                  ),
+                  CcyButton(
+                    label: tr('重试', 'Retry'),
+                    onTap: _vehicles.loading ? null : _vehicles.refresh,
+                  ),
+                ],
+              ),
+            )
+          else if (_vehicles.discovered != null &&
+              discovered.isEmpty &&
+              saved.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+              child: Text(
+                tr('暂无车辆报到', 'No vehicles have checked in'),
+                style: sans(TS.caption, T.text3),
+              ),
+            ),
+          if (_vehicles.historySaveFailed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+              child: Text(
+                tr('无法记住已连接的设备', 'Could not remember vehicle'),
+                style: sans(TS.caption, T.danger),
+              ),
+            ),
+          for (final id in {...discovered.keys, ...saved.keys})
+            _ccyVehicleRow(context, tr, id, discovered[id], saved[id]),
+          const Divider(height: 1, thickness: 1, color: T.hair),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+            child: CcyButton(
+              label: tr('连接车端热点', 'Connect to vehicle hotspot'),
+              onTap: _connectHotspot,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _ccyVehicleRow(
+    BuildContext context,
+    _Translate tr,
     String id,
     DiscoveredVehicle? vehicle,
     SavedVehicle? saved,
   ) {
-    final tr = widget.tr;
     final localizations = MaterialLocalizations.of(context);
     final lastSeen = vehicle?.lastSeen ?? saved!.lastConnected;
     final day = localizations.formatShortDate(lastSeen);
@@ -237,161 +456,224 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
     final available =
         vehicle != null && (vehicle.online || vehicle.lanIp != null);
     final online = vehicle?.online == true;
+    final failed = kCcyDemoVehicles ? false : _vehicles.failed;
     final status = vehicle == null
-        ? (_vehicles.failed
-              ? tr('在线状态未知', 'Status unknown')
-              : tr('离线', 'Offline'))
-        : _vehicles.failed
-        ? (online
-              ? tr('上次在线', 'Last reported online')
-              : tr('上次离线', 'Last reported offline'))
+        ? (failed ? tr('在线状态未知', 'Unknown') : tr('离线', 'Offline'))
+        : failed
+        ? (online ? tr('上次在线', 'Last online') : tr('上次离线', 'Last offline'))
         : (online ? tr('云端在线', 'Cloud online') : tr('云端离线', 'Cloud offline'));
+    final mode = vehicle?.networkMode?.toUpperCase().replaceAll('_', ' + ');
     return Column(
-      key: ValueKey(id),
+      mainAxisSize: MainAxisSize.min,
       children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(connected ? Icons.link : Icons.directions_car_outlined),
-          title: Text(id, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            [
-              status,
-              if (vehicle?.networkMode case final mode?)
-                mode.toUpperCase().replaceAll('_', ' + '),
-              ?vehicle?.lanIp,
-              '${vehicle == null ? tr('最后连接', 'Last connected') : tr('最后活跃', 'Last seen')} $day $time',
-            ].join(' · '),
-          ),
-          selected: connected,
-          enabled: available,
+        GestureDetector(
           onTap: available
               ? () => _select(_vehicles.directory.select(vehicle))
               : null,
-          trailing: vehicle != null && online
-              ? IconButton(
-                  tooltip: tr('仅通过外网连接', 'Connect through cloud only'),
-                  onPressed: () => _select(
-                    _vehicles.directory.select(vehicle, remoteOnly: true),
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+            child: Row(
+              children: [
+                Container(
+                  width: 2,
+                  height: 26,
+                  color: connected ? T.accent : Colors.transparent,
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  connected ? Icons.link : Icons.directions_car_outlined,
+                  size: 16,
+                  color: connected ? T.accent : T.text3,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        id,
+                        style: mono(
+                          TS.caption,
+                          available ? T.text1 : T.text3,
+                          ls: 0.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          status,
+                          if (mode != null) mode,
+                          if (vehicle?.lanIp case final ip?) ip,
+                          (vehicle == null
+                                  ? tr('最后连接', 'Last connected')
+                                  : tr('最后活跃', 'Last seen')) +
+                              ' ' +
+                              day +
+                              ' ' +
+                              time,
+                        ].join(' · '),
+                        style: sans(TS.micro, T.text3),
+                      ),
+                    ],
                   ),
-                  icon: const Icon(Icons.cloud_outlined),
-                )
-              : null,
+                ),
+                if (vehicle != null && online)
+                  GestureDetector(
+                    onTap: () => _select(
+                      _vehicles.directory.select(vehicle, remoteOnly: true),
+                    ),
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: Tooltip(
+                        message: tr('仅通过外网连接', 'Cloud only'),
+                        child: SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: Icon(
+                            Icons.cloud_outlined,
+                            size: 15,
+                            color: T.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
         if (saved != null)
-          SwitchListTile(
-            key: ValueKey('auto-connect-$id'),
-            contentPadding: const EdgeInsets.only(left: 40),
-            dense: true,
-            title: Text(tr('自动连接', 'Auto-connect')),
-            value: saved.autoConnect,
-            onChanged: _saving.contains(id)
-                ? null
-                : (enabled) => _saveAutoConnect(id, enabled),
+          Container(
+            height: 30,
+            padding: const EdgeInsets.only(left: 32, right: 12),
+            child: Row(
+              children: [
+                Text(
+                  tr('自动连接', 'Auto-connect'),
+                  style: sans(TS.micro, T.text3),
+                ),
+                const Spacer(),
+                _ccySwitch(
+                  on: _demoAuto[id] ?? saved.autoConnect,
+                  enabled: !_saving.contains(id),
+                  onChanged: (value) => kCcyDemoVehicles
+                      ? setState(() => _demoAuto[id] = value)
+                      : _saveAutoConnect(id, value),
+                ),
+              ],
+            ),
           ),
+        const Divider(height: 1, thickness: 1, color: T.hairSoft),
       ],
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final tr = widget.tr;
-    return AlertDialog(
-      title: Text(tr('车辆连接', 'Vehicle link')),
-      scrollable: true,
-      content: SizedBox(
-        width: 430,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([_vehicles, _vehicles.link]),
-          builder: (context, _) {
-            final connectedId = _vehicles.link.connectedVehicleId;
-            final saved = _vehicles.saved.vehicles;
-            final discovered = {
-              for (final vehicle
-                  in _vehicles.discovered ?? <DiscoveredVehicle>[])
-                vehicle.id: vehicle,
-            };
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (connectedId != null)
-                  Text('${tr('当前车辆', 'Connected vehicle')} · $connectedId'),
-                if (isBoardWeb)
-                  OutlinedButton(
-                    onPressed: _vehicles.link.link == Link.disconnected
-                        ? () => _select(_boardVehicle)
-                        : null,
-                    child: Text(tr('连接本车', 'Connect to this vehicle')),
-                  )
-                else ...[
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: _VehicleSearchStatus(
-                      loading: _vehicles.loading,
-                      failed: _vehicles.failed,
-                      tr: tr,
-                    ),
-                  ),
-                  if (_vehicles.failed)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            tr('无法获取云端车辆列表', 'Cloud vehicle list unavailable'),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: _vehicles.loading
-                              ? null
-                              : _vehicles.refresh,
-                          child: Text(tr('重试', 'Retry')),
-                        ),
-                      ],
-                    )
-                  else if (_vehicles.discovered != null &&
-                      discovered.isEmpty &&
-                      saved.isEmpty)
-                    Text(tr('暂无车辆报到', 'No vehicles have checked in')),
-                  if (_vehicles.historySaveFailed)
-                    Text(
-                      tr('无法保存已连接的设备', 'Could not remember connected vehicle'),
-                    ),
-                  for (final id in {...discovered.keys, ...saved.keys})
-                    _vehicleTile(id, discovered[id], saved[id]),
-                  const Divider(),
-                  TextButton.icon(
-                    onPressed: _connectHotspot,
-                    icon: const Icon(Icons.wifi_tethering),
-                    label: Text(tr('连接车端热点', 'Connect to vehicle hotspot')),
-                  ),
-                ],
-              ],
-            );
-          },
+  Widget _ccySwitch({
+    required bool on,
+    required bool enabled,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return GestureDetector(
+      onTap: enabled ? () => onChanged(!on) : null,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: Container(
+          width: 38,
+          height: 18,
+          padding: const EdgeInsets.all(2),
+          alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: on ? T.accent.withValues(alpha: 0.38) : T.slot,
+            border: Border.all(
+              color: on && enabled ? T.accentEdge : T.hair,
+              width: 1,
+            ),
+          ),
+          child: Container(
+            width: 14,
+            height: 12,
+            color: on ? T.accent : T.text3,
+          ),
         ),
       ),
-      actions: [
-        ListenableBuilder(
-          listenable: _vehicles.link,
-          builder: (context, _) => switch (_vehicles.link.link) {
-            Link.disconnected => const SizedBox.shrink(),
-            final link => OutlinedButton(
-              onPressed: _vehicles.disconnect,
-              child: Text(
-                link == Link.connected
-                    ? tr('断开连接', 'Disconnect')
-                    : tr('取消连接', 'Cancel connection'),
-              ),
-            ),
-          },
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(tr('关闭', 'Close')),
-        ),
-      ],
     );
   }
+
+  Widget _ccySearchStatus(BuildContext context, _Translate tr) {
+    final failed = kCcyDemoVehicles ? false : _vehicles.failed;
+    final loading = kCcyDemoVehicles ? false : _vehicles.loading;
+    final color = failed ? T.warn : T.accent;
+    final title = failed
+        ? tr('搜索暂时中断', 'Search interrupted')
+        : tr('持续搜索车辆', 'Searching for vehicles');
+    final sub = failed
+        ? tr('等待自动重试', 'Retrying automatically')
+        : loading
+        ? tr('正在获取云端列表', 'Loading cloud list')
+        : tr('每 5 秒自动更新', 'Refreshes every 5s');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: T.hair, width: 1)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: color.withValues(alpha: 0.5), width: 1),
+            ),
+            child: Icon(Icons.wifi_tethering, size: 14, color: color),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: sans(TS.caption, color)),
+              const SizedBox(height: 2),
+              Text(sub, style: sans(TS.micro, T.text3)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ccyFoot(BuildContext context, _Translate tr) {
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: T.hair, width: 1)),
+      ),
+      child: Row(
+        children: [
+          ListenableBuilder(
+            listenable: _vehicles.link,
+            builder: (context, _) => switch (_vehicles.link.link) {
+              Link.disconnected => const SizedBox.shrink(),
+              final link => CcyButton(
+                label: link == Link.connected
+                    ? tr('断开连接', 'Disconnect')
+                    : tr('取消连接', 'Cancel'),
+                onTap: _vehicles.disconnect,
+              ),
+            },
+          ),
+          const Spacer(),
+          CcyButton(
+            label: tr('关闭', 'Close'),
+            onTap: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+    );
+  }
+
 }
 
 class _VehicleSearchStatus extends StatefulWidget {

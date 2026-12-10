@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "minRuntime": "1.0.0",
+  "module": "urn:xycar:role:chassis_drive",
+  "title": "麦轮驱动",
+  "cards": [
+    {
+      "id": "main",
+      "controls": [
+        {
+          "kind": "readout",
+          "binding": "v",
+          "label": "线速度 / V"
+        },
+        {
+          "kind": "readout",
+          "binding": "w",
+          "label": "角速度 / W"
+        },
+        {
+          "kind": "channels",
+          "binding": "rpm",
+          "label": "轮速 / RPM"
+        },
+        {
+          "kind": "action",
+          "action": "estop",
+          "label": "急停 / E-STOP"
+        }
+      ]
+    }
+  ]
+}

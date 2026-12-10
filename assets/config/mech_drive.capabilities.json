@@ -1,0 +1,64 @@
+{
+  "id": "urn:xycar:module:mech-drive",
+  "title": "麦轮驱动",
+  "version": 1,
+  "properties": {
+    "velocity": {
+      "type": "number",
+      "title": "线速度",
+      "unit": "m/s",
+      "minimum": -1,
+      "maximum": 1,
+      "multipleOf": 0.05,
+      "readOnly": false
+    },
+    "gait": {
+      "type": "string",
+      "title": "驱动构型",
+      "readOnly": false,
+      "enum": [
+        "mecanum",
+        "diff",
+        "wheel_leg",
+        "biped"
+      ],
+      "enumNames": [
+        "麦轮",
+        "差速",
+        "轮腿",
+        "双足"
+      ]
+    },
+    "heading_hold": {
+      "type": "boolean",
+      "title": "航向保持",
+      "readOnly": false
+    },
+    "speed_actual": {
+      "type": "number",
+      "title": "实际速度",
+      "unit": "m/s",
+      "readOnly": true
+    },
+    "battery": {
+      "type": "number",
+      "title": "电压",
+      "unit": "V",
+      "readOnly": true
+    }
+  },
+  "actions": {
+    "estop": {
+      "title": "急停",
+      "danger": true,
+      "hold": true,
+      "confirm": false
+    },
+    "calibrate": {
+      "title": "校准",
+      "danger": false,
+      "hold": false,
+      "confirm": true
+    }
+  }
+}

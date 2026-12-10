@@ -15,6 +15,14 @@ import 'src/ccy/ccy_preview.dart';
 import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
+import 'src/ccy/theme/tokens.dart';
+import 'src/ccy/theme/type.dart';
+import 'src/ccy/config/config_designer_page.dart';
+import 'src/ccy/config/config_live_page.dart';
+import 'src/ccy/config/config_preview_page.dart';
+import 'src/ccy/ui/ccy_button.dart';
+import 'src/ccy/ui/kit.dart';
+import 'src/ccy/ui/settings_shell.dart';
 import 'src/station/station_data.dart';
 import 'src/station/station_fonts.dart';
 import 'src/station/station_vehicles.dart';
@@ -160,17 +168,25 @@ class _XYCarAppState extends State<XYCarApp> {
           ),
         ),
         routes: {
-          accountRoute: (_) => IdentityPage(
-            controller: modules.identity,
-            savedLogins: modules.savedLogins,
-            serviceAddress: modules.canConfigureAccount
-                ? modules.accountOrigin
-                : null,
-            onSaveServiceAddress: modules.canConfigureAccount
-                ? modules.configureAccount
-                : null,
+          accountRoute: (_) => CcyPageShell(
+            title: '账号',
+            tag: 'ACCOUNT',
+            child: IdentityPage(
+              controller: modules.identity,
+              savedLogins: modules.savedLogins,
+              serviceAddress: modules.canConfigureAccount
+                  ? modules.accountOrigin
+                  : null,
+              onSaveServiceAddress: modules.canConfigureAccount
+                  ? modules.configureAccount
+                  : null,
+            ),
           ),
-          updateRoute: (_) => _UpdateScreen(modules: modules),
+          updateRoute: (_) => CcyPageShell(
+            title: '软件更新',
+            tag: 'UPDATE',
+            child: _UpdateScreen(modules: modules),
+          ),
         },
       ),
     );
@@ -454,10 +470,15 @@ class _StationState extends State<_Station> {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (context) => _modules.settings.buildPage(
-            context,
-            showTransfer: false,
-            groups: [
+          builder: (context) => Theme(
+            data: ccySettingsTheme(),
+            child: CcySettingsPage(
+              title: localized(context, '设置', 'Settings'),
+              preferences: _modules.settings.preferences,
+              options: {
+                for (final option in appSettingsOptions) option.id: option,
+              },
+              groups: [
               SettingsGroup(
                 title: (context) => localized(context, '地面站', 'Ground station'),
                 icon: Icons.settings_input_antenna,
@@ -537,6 +558,84 @@ class _StationState extends State<_Station> {
                     ),
                   ],
                 ),
+              if (const bool.fromEnvironment('CCY_CONFIG_SPIKE'))
+                SettingsGroup(
+                  title: (context) => localized(context, '开发', 'Developer'),
+                  icon: Icons.science_outlined,
+                  entries: [
+                    SettingsEntry(
+                      id: 'dev.config.normal',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.dashboard_customize_outlined),
+                        title: const Text('模块卡配置预览'),
+                        subtitle: const Text('由 capabilities.json + layout.json 生成'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ConfigPreviewPage(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
+                      id: 'dev.config.demo',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.widgets_outlined),
+                        title: const Text('全形状演示'),
+                        subtitle: const Text('9 种控件 + 假模块数据'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const ConfigPreviewPage(scenario: 'demo'),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
+                      id: 'dev.config.live',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.sensors_outlined),
+                        title: const Text('实时配置卡'),
+                        subtitle: const Text('用真实遥测驱动同一套渲染器'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ConfigLivePage(store: _vehicleLink),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
+                      id: 'dev.config.designer',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.design_services_outlined),
+                        title: const Text('布局设计器'),
+                        subtitle: const Text('增删排序 + 实时校验 + 导出 JSON'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ConfigDesignerPage(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SettingsEntry(
+                      id: 'dev.config.broken',
+                      builder: (context) => ListTile(
+                        leading: const Icon(Icons.bug_report_outlined),
+                        title: const Text('校验失败示例'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const ConfigPreviewPage(scenario: 'broken'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               if (!isBoardWeb)
                 SettingsGroup(
                   title: (context) =>
@@ -558,7 +657,8 @@ class _StationState extends State<_Station> {
                     ..._modules.updates.settingsEntries,
                   ],
                 ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -604,12 +704,16 @@ class _StationState extends State<_Station> {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => WifiPage(
-            link: _vehicleLink,
-            identity: _modules.identity,
-            profiles: _modules.wifiProfiles,
-            serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
-            onSelectVehicle: _deviceSettings,
+          builder: (_) => CcyPageShell(
+            title: 'Wi-Fi',
+            tag: 'NETWORK',
+            child: WifiPage(
+              link: _vehicleLink,
+              identity: _modules.identity,
+              profiles: _modules.wifiProfiles,
+              serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
+              onSelectVehicle: _deviceSettings,
+            ),
           ),
         ),
       ),

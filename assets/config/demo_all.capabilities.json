@@ -1,0 +1,89 @@
+{
+  "id": "urn:xycar:module:demo-lab",
+  "title": "测试台 · 全形状",
+  "version": 1,
+  "properties": {
+    "pwm": {
+      "type": "number",
+      "title": "输出 / PWM",
+      "unit": "US",
+      "minimum": 1000,
+      "maximum": 2000,
+      "multipleOf": 10
+    },
+    "roll": {
+      "type": "number",
+      "title": "横滚 / ROLL",
+      "unit": "°",
+      "minimum": -1,
+      "maximum": 1,
+      "multipleOf": 0.01
+    },
+    "track": {
+      "type": "vector2",
+      "title": "平移 / TRACK"
+    },
+    "gait": {
+      "type": "string",
+      "title": "运动构型 / GAIT",
+      "enum": [
+        "mecanum",
+        "diff",
+        "wheel_leg",
+        "biped"
+      ],
+      "enumNames": [
+        "麦轮",
+        "差速",
+        "轮腿",
+        "双足"
+      ]
+    },
+    "heading_hold": {
+      "type": "boolean",
+      "title": "航向保持"
+    },
+    "channels": {
+      "type": "array",
+      "title": "通道数组 / CHANNELS"
+    },
+    "distance": {
+      "type": "number",
+      "title": "距离 / DIST",
+      "unit": "m",
+      "readOnly": true
+    },
+    "current": {
+      "type": "number",
+      "title": "电流 / CURR",
+      "unit": "A",
+      "readOnly": true
+    },
+    "temp": {
+      "type": "number",
+      "title": "温度 / TEMP",
+      "unit": "°C",
+      "readOnly": true
+    },
+    "obstacle": {
+      "type": "range_pair",
+      "title": "避障阈值 / THRESHOLD",
+      "minimum": 0,
+      "maximum": 30
+    }
+  },
+  "actions": {
+    "estop": {
+      "title": "急停 / E-STOP",
+      "danger": true,
+      "hold": true,
+      "confirm": false
+    },
+    "calibrate": {
+      "title": "执行 / 标定",
+      "danger": false,
+      "hold": false,
+      "confirm": false
+    }
+  }
+}

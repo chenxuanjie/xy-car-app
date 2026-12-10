@@ -7,6 +7,11 @@ import 'package:flutter/material.dart';
 
 import '../app_modules.dart' show localized;
 import '../ccy/data/store.dart';
+import '../ccy/theme/tokens.dart';
+import '../ccy/theme/type.dart';
+import '../ccy/ui/ccy_button.dart';
+import '../ccy/ui/option_row.dart';
+import '../ccy/ui/settings_shell.dart';
 import 'vehicle_discovery.dart';
 import 'wifi_profiles.dart';
 
@@ -411,7 +416,8 @@ class _WifiPageState extends State<WifiPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(title, style: Theme.of(context).textTheme.titleSmall),
+        Text(title, style: sans(TS.caption, T.text2, w: FontWeight.w600)),
+        const SizedBox(height: 6),
         TextFormField(
           controller: ssid,
           decoration: const InputDecoration(labelText: 'SSID'),
@@ -686,8 +692,13 @@ class _WifiPageState extends State<WifiPage> {
   }) => ExpansionTile(
     tilePadding: EdgeInsets.zero,
     childrenPadding: const EdgeInsets.only(bottom: 8),
+    collapsedIconColor: T.text3,
+    iconColor: T.text3,
+    shape: const Border(),
+    collapsedShape: const Border(),
     title: Text(
       tr('整车网络配置与个人预设', 'Full network settings and personal profile'),
+      style: sans(TS.caption, T.text1, w: FontWeight.w600),
     ),
     children: [
       Form(
@@ -696,18 +707,20 @@ class _WifiPageState extends State<WifiPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_account == null)
-              Text(tr('登录后可保存个人配置', 'Sign in to save a personal profile')),
-            DropdownButtonFormField<String>(
-              key: ValueKey(_mode),
-              initialValue: _mode,
-              decoration: InputDecoration(labelText: tr('模式', 'Mode')),
-              items: [
+              Text(
+                tr('登录后可保存个人配置', 'Sign in to save a personal profile'),
+                style: sans(TS.micro, T.text3),
+              ),
+            CcyOptionRow<String>(
+              label: tr('模式', 'Mode'),
+              value: _mode,
+              choices: [
                 for (final mode in const ['sta_ap', 'sta', 'ap'])
-                  DropdownMenuItem(value: mode, child: Text(_modeLabel(mode))),
+                  CcyChoice(mode, _modeLabel(mode)),
               ],
               onChanged: _busy
                   ? null
-                  : (value) => setState(() => _mode = value!),
+                  : (value) => setState(() => _mode = value),
             ),
             const SizedBox(height: 16),
             _networkFields(
@@ -717,10 +730,9 @@ class _WifiPageState extends State<WifiPage> {
               _mode != 'ap',
             ),
             if (WifiProfiles.canRememberPasswords && _account != null)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
+              CcySwitchRow(
+                label: tr('在本机记住密码', 'Remember passwords on this device'),
                 value: _remember,
-                title: Text(tr('在本机记住密码', 'Remember passwords on this device')),
                 onChanged: _busy
                     ? null
                     : (value) => setState(() => _remember = value),
@@ -765,41 +777,40 @@ class _WifiPageState extends State<WifiPage> {
     final hotspotRunning = _network('ap')['connected'] == true;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Wi-Fi')),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 660),
+          constraints: const BoxConstraints(maxWidth: 760),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            child: CcySection(
+              title: tr('车辆当前配置', 'Vehicle configuration'),
+              tag: 'VEHICLE',
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  tr('车辆当前配置', 'Vehicle configuration'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
                 _appLink(),
                 if (_status == null) ...[
-                  Text(_statusLabel()),
+                  Text(_statusLabel(), style: sans(TS.caption, T.text2)),
                   if (_statusError case final String statusError)
                     Text(_errorLabel(statusError)),
                 ] else ...[
                   Text(
                     '${tr('车辆配置模式', 'Configured mode')} · '
                     '${_modeLabel(_status?['mode'])}',
+                    style: sans(TS.caption, T.text2),
                   ),
-                  Text('STA · ${_networkLabel('sta')}'),
-                  Text('AP · ${_networkLabel('ap')}'),
+                  Text('STA · ${_networkLabel('sta')}', style: mono(TS.micro, T.text3, ls: 0.6)),
+                  Text('AP · ${_networkLabel('ap')}', style: mono(TS.micro, T.text3, ls: 0.6)),
                 ],
                 if (_linkState != Link.connected) ...[
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: _linkState == Link.connecting
+                    child: CcyButton(
+                      label: tr('查找车辆', 'Find vehicles'),
+                      icon: Icons.search,
+                      onTap: _linkState == Link.connecting
                           ? null
                           : () => widget.onSelectVehicle(context),
-                      child: Text(tr('查找车辆', 'Find vehicles')),
                     ),
                   ),
                 ],
@@ -818,18 +829,18 @@ class _WifiPageState extends State<WifiPage> {
                   spacing: 12,
                   runSpacing: 8,
                   children: [
-                    FilledButton(
-                      onPressed: canApply ? _applyHotspot : null,
-                      child: Text(
-                        hotspotRunning
-                            ? tr('更新热点', 'Update hotspot')
-                            : tr('开启热点', 'Enable hotspot'),
-                      ),
+                    CcyButton(
+                      label: hotspotRunning
+                          ? tr('更新热点', 'Update hotspot')
+                          : tr('开启热点', 'Enable hotspot'),
+                      primary: true,
+                      onTap: canApply ? _applyHotspot : null,
                     ),
                     if (needsConfirmation && local)
-                      FilledButton(
-                        onPressed: _busy ? null : () => _confirm(pending),
-                        child: Text(tr('确认并保留', 'Confirm and keep')),
+                      CcyButton(
+                        label: tr('确认并保留', 'Confirm and keep'),
+                        primary: true,
+                        onTap: _busy ? null : () => _confirm(pending),
                       ),
                   ],
                 ),
@@ -872,6 +883,7 @@ class _WifiPageState extends State<WifiPage> {
                 const SizedBox(height: 12),
                 _fullConfiguration(canApply: canApply, canSave: canSave),
               ],
+            ),
             ),
           ),
         ),
