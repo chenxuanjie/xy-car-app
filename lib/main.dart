@@ -1,25 +1,29 @@
 import 'dart:async';
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantLocalizations;
 import 'package:app_client/app_client.dart' show AppClientFailure;
 import 'package:app_core/app_core.dart';
+import 'package:app_core/settings_ui.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:app_module_api/app_module_api.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'src/app_modules.dart';
 import 'src/ccy/ccy_preview.dart';
+import 'src/ccy/config/config_designer_page.dart';
+import 'src/ccy/config/config_live_page.dart';
+import 'src/ccy/config/config_preview_page.dart';
 import 'src/ccy/data/store.dart';
 import 'src/ccy/data/transport.dart';
 import 'src/ccy/data/web_socket_transport.dart';
 import 'src/ccy/theme/tokens.dart';
 import 'src/ccy/theme/type.dart';
-import 'src/ccy/config/config_designer_page.dart';
-import 'src/ccy/config/config_live_page.dart';
-import 'src/ccy/config/config_preview_page.dart';
 import 'src/ccy/ui/ccy_button.dart';
 import 'src/ccy/ui/kit.dart';
 import 'src/ccy/ui/settings_shell.dart';
@@ -31,6 +35,7 @@ import 'src/station/vehicle_notification_settings.dart';
 import 'src/station/vehicle_notifications.dart';
 import 'src/station/wifi_page.dart';
 import 'src/updates/station_updates.dart';
+import 'src/video/camera_fullscreen.dart';
 import 'src/video/object_detections.dart';
 import 'src/video/video_framing.dart';
 import 'src/video/video_panel.dart';
@@ -42,6 +47,7 @@ part 'src/station/panels.dart';
 part 'src/station/workspace.dart';
 part 'src/station/dialogs.dart';
 part 'src/station/mission_archive.dart';
+part 'src/station/settings.dart';
 part 'src/station/station_icon.dart';
 
 Future<void> main() async {
@@ -116,6 +122,7 @@ class _XYCarAppState extends State<XYCarApp> {
         localizationsDelegates: [
           ...GlobalMaterialLocalizations.delegates,
           ...modules.updates.localizationsDelegates,
+          AssistantLocalizations.delegate,
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
         theme: _stationAppTheme(),
@@ -168,12 +175,14 @@ class _XYCarAppState extends State<XYCarApp> {
           ),
         ),
         routes: {
-          accountRoute: (_) => CcyPageShell(
-            title: '账号',
+          accountRoute: (context) => _settingsDestination(
+            modules,
+            title: localized(context, '账号', 'Account'),
             tag: 'ACCOUNT',
             child: IdentityPage(
               controller: modules.identity,
               savedLogins: modules.savedLogins,
+              signedInStatus: modules.assistant.buildAccountSyncStatus(),
               serviceAddress: modules.canConfigureAccount
                   ? modules.accountOrigin
                   : null,
@@ -182,8 +191,9 @@ class _XYCarAppState extends State<XYCarApp> {
                   : null,
             ),
           ),
-          updateRoute: (_) => CcyPageShell(
-            title: '软件更新',
+          updateRoute: (context) => _settingsDestination(
+            modules,
+            title: localized(context, '软件更新', 'Software update'),
             tag: 'UPDATE',
             child: _UpdateScreen(modules: modules),
           ),
@@ -218,7 +228,7 @@ class _UpdateScreen extends StatelessWidget {
   }
 }
 
-enum _Section { map, camera, data, logs }
+enum _Section { map, camera, assistant, logs }
 
 class _Station extends StatefulWidget {
   const _Station({
@@ -250,11 +260,21 @@ class _Station extends StatefulWidget {
 }
 
 class _StationState extends State<_Station> {
+  static const _desktopMinimumWidth = 960.0;
+
   StationModules get _modules => widget.modules;
   StationDataClient get _stationData => _modules.data;
   late final _vehicleLink = Store(newTransport: widget.newVehicleTransport);
   final _videoZoom = VideoZoom();
-  final _videoKey = GlobalKey();
+  final _videoKey = GlobalKey<VehicleVideoState>();
+  final _fullscreenFocus = FocusNode();
+  late final _browserFullscreen = CameraFullscreen(() {
+    if (mounted && _cameraFullscreen) {
+      setState(() => _cameraFullscreen = false);
+    }
+  });
+  bool _wideCamera = true;
+  bool _cameraFullscreen = false;
   int _videoSelectionRevision = 0;
   CameraCaptureMode? _captureMode;
   late final _vehicles = StationVehicles(
@@ -290,6 +310,7 @@ class _StationState extends State<_Station> {
   void initState() {
     super.initState();
     _modules.identity.addListener(_observeAccount);
+    _observeAccount();
     _vehicleLink.addListener(_observeVideoSelection);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -354,6 +375,17 @@ class _StationState extends State<_Station> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final media = MediaQuery.of(context);
+    if (media.size.width - media.padding.horizontal < _desktopMinimumWidth &&
+        _cameraFullscreen) {
+      _cameraFullscreen = false;
+      unawaited(_browserFullscreen.exit());
+    }
+  }
+
+  @override
   void dispose() {
     _modules.identity.removeListener(_observeAccount);
     _notificationLifecycle?.dispose();
@@ -362,6 +394,8 @@ class _StationState extends State<_Station> {
     _vehicleLink.removeListener(_observeVideoSelection);
     _vehicleLink.dispose();
     _videoZoom.dispose();
+    _fullscreenFocus.dispose();
+    if (_cameraFullscreen) unawaited(_browserFullscreen.exit());
     super.dispose();
   }
 
@@ -418,6 +452,7 @@ class _StationState extends State<_Station> {
   void _accountChanged() {
     _accountGeneration++;
     _stationData.reset();
+    _modules.assistant.reset();
     setState(() {
       if (_accountMission) {
         _missionName = '';
@@ -466,204 +501,30 @@ class _StationState extends State<_Station> {
     );
   }
 
-  void _settings() {
+  void _settings({bool revealAiService = false}) {
+    final opensCompactAiPage =
+        revealAiService &&
+        !_modules.usesCcySettings &&
+        MediaQuery.sizeOf(context).width < _settingsWideWidth;
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (context) => Theme(
-            data: ccySettingsTheme(),
-            child: CcySettingsPage(
-              title: localized(context, '设置', 'Settings'),
-              preferences: _modules.settings.preferences,
-              options: {
-                for (final option in appSettingsOptions) option.id: option,
-              },
-              groups: [
-              SettingsGroup(
-                title: (context) => localized(context, '地面站', 'Ground station'),
-                icon: Icons.settings_input_antenna,
-                leading: const _StationIcon(_StationGlyph.stationAntenna),
-                entries: [
-                  SettingsEntry(
-                    id: 'station.device',
-                    builder: (context) => ListTile(
-                      leading: const _StationIcon(_StationGlyph.server),
-                      title: Text(
-                        localized(context, '设备连接', 'Device connection'),
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _deviceSettings(context),
-                    ),
-                  ),
-                  SettingsEntry(
-                    id: 'station.wifi',
-                    builder: (context) => ListTile(
-                      leading: const Icon(Icons.wifi),
-                      title: const Text('Wi-Fi'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _wifiSettings(context),
-                    ),
-                  ),
-                  _modules.settings.preferenceEntry(languagePreference),
-                  if (kIsWeb &&
-                      MediaQuery.sizeOf(context).width >= ccyMinimumWidth)
-                    _modules.settings.preferenceEntry(wideWebThemePreference),
-                ],
-              ),
-              SettingsGroup(
-                title: (context) => localized(context, '视频', 'Video'),
-                icon: Icons.videocam_outlined,
-                entries: [
-                  SettingsEntry(
-                    id: 'station.cameraSettings',
-                    builder: (context) => CameraVideoSettings(
-                      store: _vehicleLink,
-                      preferences: _modules.settings.preferences,
-                    ),
-                  ),
-                  if (kIsWeb)
-                    SettingsEntry(
-                      id: videoLatencyPreference,
-                      builder: (context) => VideoLatencySetting(
-                        preferences: _modules.settings.preferences,
-                      ),
-                    ),
-                ],
-              ),
-              SettingsGroup(
-                title: (context) =>
-                    localized(context, '视觉检测', 'Vision detection'),
-                icon: Icons.center_focus_strong_outlined,
-                entries: [
-                  SettingsEntry(
-                    id: 'station.visionDetectionSettings',
-                    builder: (context) => VisionDetectionSettings(
-                      store: _vehicleLink,
-                      preferences: _modules.settings.preferences,
-                    ),
-                  ),
-                ],
-              ),
-              if (VehicleNotifications.supported)
-                SettingsGroup(
-                  title: (context) =>
-                      localized(context, '系统通知', 'Notifications'),
-                  icon: Icons.notifications_outlined,
-                  entries: [
-                    SettingsEntry(
-                      id: vehicleOnlineNotificationPreference,
-                      builder: (context) => VehicleNotificationSettings(
-                        preferences: _modules.settings.preferences,
-                      ),
-                    ),
-                  ],
+          builder: (context) => opensCompactAiPage
+              ? _StationAiServiceSettings(modules: _modules, fullPage: true)
+              : _StationSettingsPage(
+                  modules: _modules,
+                  store: _vehicleLink,
+                  onOpenDevices: _deviceSettings,
+                  onOpenWifi: _wifiSettings,
+                  initialGroupId: revealAiService ? _aiServiceGroup : null,
                 ),
-              if (const bool.fromEnvironment('CCY_CONFIG_SPIKE'))
-                SettingsGroup(
-                  title: (context) => localized(context, '开发', 'Developer'),
-                  icon: Icons.science_outlined,
-                  entries: [
-                    SettingsEntry(
-                      id: 'dev.config.normal',
-                      builder: (context) => ListTile(
-                        leading: const Icon(Icons.dashboard_customize_outlined),
-                        title: const Text('模块卡配置预览'),
-                        subtitle: const Text('由 capabilities.json + layout.json 生成'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const ConfigPreviewPage(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SettingsEntry(
-                      id: 'dev.config.demo',
-                      builder: (context) => ListTile(
-                        leading: const Icon(Icons.widgets_outlined),
-                        title: const Text('全形状演示'),
-                        subtitle: const Text('9 种控件 + 假模块数据'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                const ConfigPreviewPage(scenario: 'demo'),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SettingsEntry(
-                      id: 'dev.config.live',
-                      builder: (context) => ListTile(
-                        leading: const Icon(Icons.sensors_outlined),
-                        title: const Text('实时配置卡'),
-                        subtitle: const Text('用真实遥测驱动同一套渲染器'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ConfigLivePage(store: _vehicleLink),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SettingsEntry(
-                      id: 'dev.config.designer',
-                      builder: (context) => ListTile(
-                        leading: const Icon(Icons.design_services_outlined),
-                        title: const Text('布局设计器'),
-                        subtitle: const Text('增删排序 + 实时校验 + 导出 JSON'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const ConfigDesignerPage(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SettingsEntry(
-                      id: 'dev.config.broken',
-                      builder: (context) => ListTile(
-                        leading: const Icon(Icons.bug_report_outlined),
-                        title: const Text('校验失败示例'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                const ConfigPreviewPage(scenario: 'broken'),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              if (!isBoardWeb)
-                SettingsGroup(
-                  title: (context) =>
-                      localized(context, '账号与版本', 'Account and version'),
-                  icon: Icons.manage_accounts_outlined,
-                  leading: const _StationIcon(_StationGlyph.manageAccounts),
-                  entries: [
-                    SettingsEntry(
-                      id: 'identity.account',
-                      builder: (context) => IdentityAccountTile(
-                        controller: _modules.identity,
-                        leading: const _StationIcon(
-                          _StationGlyph.accountCircle,
-                        ),
-                        onTap: () =>
-                            Navigator.of(context).pushNamed(accountRoute),
-                      ),
-                    ),
-                    ..._modules.updates.settingsEntries,
-                  ],
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
   }
+
+  void _openAssistantSettings(BuildContext _) =>
+      _settings(revealAiService: true);
 
   void _showThemeSettings() {
     final entry = _modules.settings.preferenceEntry(wideWebThemePreference);
@@ -704,7 +565,8 @@ class _StationState extends State<_Station> {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => CcyPageShell(
+          builder: (_) => _settingsDestination(
+            _modules,
             title: 'Wi-Fi',
             tag: 'NETWORK',
             child: WifiPage(
@@ -713,6 +575,7 @@ class _StationState extends State<_Station> {
               profiles: _modules.wifiProfiles,
               serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
               onSelectVehicle: _deviceSettings,
+              showAppBar: !_modules.usesCcySettings,
             ),
           ),
         ),
@@ -733,6 +596,15 @@ class _StationState extends State<_Station> {
     }
   }
 
+  void _openAssistant() {
+    unawaited(
+      _modules.assistant.open(
+        context,
+        onConfigureModels: _openAssistantSettings,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -746,6 +618,7 @@ class _StationState extends State<_Station> {
           onStationSettings: _settings,
           onThemeSettings: _showThemeSettings,
           onVehicleSettings: () => unawaited(_deviceSettings(context)),
+          onAssistant: _openAssistant,
         );
       }
       return _classicStation();
@@ -754,6 +627,7 @@ class _StationState extends State<_Station> {
 
   Widget _classicStation() {
     return Scaffold(
+      drawerEnableOpenDragGesture: !_cameraFullscreen,
       drawer: Drawer(
         backgroundColor: _background,
         width: 320,
@@ -784,7 +658,8 @@ class _StationState extends State<_Station> {
       ),
       body: SafeArea(
         child: LayoutBuilder(
-          builder: (context, constraints) => constraints.maxWidth >= 960
+          builder: (context, constraints) =>
+              constraints.maxWidth >= _desktopMinimumWidth
               ? _desktop()
               : _mobile(stackVideoActions: constraints.maxWidth < 480),
         ),
@@ -823,25 +698,22 @@ class _StationState extends State<_Station> {
   }
 
   Widget _workspace({required bool mobile}) {
+    final camera = mobile ? _section == _Section.camera : _wideCamera;
+    final fullscreen = !mobile && _cameraFullscreen;
     return LayoutBuilder(
       builder: (context, box) => _Workspace(
         tr: tr,
         mobile: mobile,
         compact: box.maxWidth < 400,
-        camera: _section == _Section.camera,
-        video: _video(shown: _section == _Section.camera),
-        foreground: mobile
-            ? switch (_section) {
-                _Section.data => _Chart(tr: tr),
-                _Section.logs => _logPanel(),
-                _ => null,
-              }
-            : null,
+        camera: camera,
+        fullscreen: fullscreen,
+        video: _video(shown: camera),
+        fullscreenVideoActions: fullscreen ? _videoActions() : null,
+        foreground: mobile && _section == _Section.logs ? _logPanel() : null,
         adding: _adding,
         waypoints: _waypoints,
-        onSelectView: (camera) => setState(() {
-          _section = camera ? _Section.camera : _Section.map;
-        }),
+        onSelectView: (camera) => setState(() => _wideCamera = camera),
+        onToggleFullscreen: !mobile && camera ? _toggleCameraFullscreen : null,
         onChangeMode: (adding) => setState(() => _adding = adding),
         onAdd: _addWaypoint,
         onRemove: (index) => setState(() => _waypoints.removeAt(index)),
@@ -875,132 +747,180 @@ class _StationState extends State<_Station> {
     dense: dense,
   );
 
+  void _toggleCameraFullscreen() {
+    if (_cameraFullscreen) {
+      _exitCameraFullscreen();
+      return;
+    }
+    setState(() => _cameraFullscreen = true);
+    _fullscreenFocus.requestFocus();
+    unawaited(_browserFullscreen.enter());
+  }
+
+  void _exitCameraFullscreen() {
+    if (!_cameraFullscreen) return;
+    setState(() => _cameraFullscreen = false);
+    unawaited(_browserFullscreen.exit());
+  }
+
   Widget _desktop() {
-    return Column(
-      children: [
-        Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: const BoxDecoration(
-            color: _surface,
-            border: Border(bottom: BorderSide(color: Color(0xff164e63))),
-          ),
-          child: Row(
-            children: [
-              _Brand(subtitle: tr('控制终端', 'CONTROL TERMINAL')),
-              const SizedBox(width: 36),
-              _Control(
-                label: _english ? 'ZH / EN' : '中 / EN',
-                icon: const _StationIcon(_StationGlyph.globe),
-                onPressed: _toggleLanguage,
-                foreground: _cyan,
-                border: const Color(0xff155e75),
-              ),
-              const Spacer(),
-              if (_section == _Section.camera) _videoActions(),
-              _Control(
-                label: tr('车辆连接', 'VEHICLE LINK'),
-                icon: const _StationIcon(_StationGlyph.server, size: 16),
-                onPressed: () => unawaited(_deviceSettings(context)),
-                border: _teal,
-                background: const Color(0xff0e7490),
-                foreground: _cyanText,
-              ),
-              const SizedBox(width: 16),
-              const SizedBox(
-                height: 32,
-                child: VerticalDivider(width: 16, color: _border),
-              ),
-              const SizedBox(width: 8),
-              _Control(
-                icon: const _StationIcon(_StationGlyph.settings),
-                tooltip: tr('系统设置', 'Settings'),
-                onPressed: _settings,
-                width: 40,
-                height: 40,
-              ),
-              const SizedBox(width: 16),
-              _Control(
-                label: tr('日志', 'LOG'),
-                icon: const _StationIcon(_StationGlyph.sidebar),
-                onPressed: () => setState(() => _showLogs = !_showLogs),
-                selected: _showLogs,
-                height: 40,
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: Row(
-            children: [
-              SizedBox(width: 320, child: _sidebar()),
-              Expanded(child: _workspace(mobile: false)),
-              if (_showLogs)
-                SizedBox(
-                  width: 320,
-                  child: _logPanel(
-                    onClose: () => setState(() => _showLogs = false),
+    return CallbackShortcuts(
+      bindings: {
+        if (_cameraFullscreen)
+          const SingleActivator(LogicalKeyboardKey.escape):
+              _exitCameraFullscreen,
+      },
+      child: Focus(
+        focusNode: _fullscreenFocus,
+        skipTraversal: true,
+        child: Column(
+          children: [
+            if (!_cameraFullscreen) _desktopToolbar(),
+            Expanded(
+              child: Row(
+                children: [
+                  if (!_cameraFullscreen)
+                    SizedBox(width: 320, child: _sidebar()),
+                  Expanded(
+                    key: const ValueKey('station.wideWorkspace'),
+                    child: _workspace(mobile: false),
                   ),
-                ),
-            ],
-          ),
+                  if (_showLogs && !_cameraFullscreen)
+                    SizedBox(
+                      width: 320,
+                      child: _logPanel(
+                        onClose: () => setState(() => _showLogs = false),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _desktopToolbar() {
+    return Container(
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: const BoxDecoration(
+        color: _surface,
+        border: Border(bottom: BorderSide(color: Color(0xff164e63))),
+      ),
+      child: Row(
+        children: [
+          _Brand(subtitle: tr('控制终端', 'CONTROL TERMINAL')),
+          const SizedBox(width: 36),
+          _Control(
+            label: _english ? 'ZH / EN' : '中 / EN',
+            icon: const _StationIcon(_StationGlyph.globe),
+            onPressed: _toggleLanguage,
+            foreground: _cyan,
+            border: const Color(0xff155e75),
+          ),
+          const Spacer(),
+          if (_wideCamera) _videoActions(),
+          _Control(
+            label: tr('车辆连接', 'VEHICLE LINK'),
+            icon: const _StationIcon(_StationGlyph.server, size: 16),
+            onPressed: () => unawaited(_deviceSettings(context)),
+            border: _teal,
+            background: const Color(0xff0e7490),
+            foreground: _cyanText,
+          ),
+          const SizedBox(width: 16),
+          const SizedBox(
+            height: 32,
+            child: VerticalDivider(width: 16, color: _border),
+          ),
+          const SizedBox(width: 8),
+          _Control(
+            icon: const Icon(Icons.support_agent_outlined),
+            tooltip: tr('AI 助手', 'AI assistant'),
+            onPressed: _openAssistant,
+            width: 40,
+            height: 40,
+          ),
+          const SizedBox(width: 8),
+          _Control(
+            icon: const _StationIcon(_StationGlyph.settings),
+            tooltip: tr('系统设置', 'Settings'),
+            onPressed: _settings,
+            width: 40,
+            height: 40,
+          ),
+          const SizedBox(width: 16),
+          _Control(
+            label: tr('日志', 'LOG'),
+            icon: const _StationIcon(_StationGlyph.sidebar),
+            onPressed: () => setState(() => _showLogs = !_showLogs),
+            selected: _showLogs,
+            height: 40,
+          ),
+        ],
+      ),
     );
   }
 
   Widget _mobile({required bool stackVideoActions}) {
     final camera = _section == _Section.camera;
+    final assistant = _section == _Section.assistant;
     return Column(
       children: [
-        Container(
-          height: 58,
-          decoration: const BoxDecoration(
-            color: _surface,
-            border: Border(bottom: BorderSide(color: Color(0xff164e63))),
+        if (!assistant)
+          Container(
+            height: 58,
+            decoration: const BoxDecoration(
+              color: _surface,
+              border: Border(bottom: BorderSide(color: Color(0xff164e63))),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Builder(
+                  builder: (context) => IconButton(
+                    tooltip: tr('控制面板', 'Control panel'),
+                    onPressed: () => Scaffold.of(context).openDrawer(),
+                    icon: const _StationIcon(_StationGlyph.menu, color: _cyan),
+                  ),
+                ),
+                const Expanded(child: _Brand(compact: true)),
+                if (camera && !stackVideoActions) _videoActions(),
+                TextButton.icon(
+                  onPressed: () => unawaited(_deviceSettings(context)),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const _StationIcon(_StationGlyph.server, size: 14),
+                  label: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _VehicleLinkStatus(
+                        tr: tr,
+                        store: _vehicleLink,
+                        idleLabel: tr('车辆连接', 'Vehicle link'),
+                      ),
+                      _DeviceTemperatureText(
+                        store: _vehicleLink,
+                        label: tr('设备温度', 'Device temp.'),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: tr('系统设置', 'Settings'),
+                  onPressed: _settings,
+                  icon: const _StationIcon(
+                    _StationGlyph.settings,
+                    color: _muted,
+                  ),
+                ),
+              ],
+            ),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            children: [
-              Builder(
-                builder: (context) => IconButton(
-                  tooltip: tr('控制面板', 'Control panel'),
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                  icon: const _StationIcon(_StationGlyph.menu, color: _cyan),
-                ),
-              ),
-              const Expanded(child: _Brand(compact: true)),
-              if (camera && !stackVideoActions) _videoActions(),
-              TextButton.icon(
-                onPressed: () => unawaited(_deviceSettings(context)),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                icon: const _StationIcon(_StationGlyph.server, size: 14),
-                label: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _VehicleLinkStatus(
-                      tr: tr,
-                      store: _vehicleLink,
-                      idleLabel: tr('车辆连接', 'Vehicle link'),
-                    ),
-                    _DeviceTemperatureText(
-                      store: _vehicleLink,
-                      label: tr('设备温度', 'Device temp.'),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: tr('系统设置', 'Settings'),
-                onPressed: _settings,
-                icon: const _StationIcon(_StationGlyph.settings, color: _muted),
-              ),
-            ],
-          ),
-        ),
         if (camera && stackVideoActions)
           Container(
             alignment: Alignment.centerRight,
@@ -1011,7 +931,30 @@ class _StationState extends State<_Station> {
             ),
             child: _videoActions(),
           ),
-        Expanded(child: _workspace(mobile: true)),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeSemantics(
+                excluding: assistant,
+                child: ExcludeFocus(
+                  excluding: assistant,
+                  child: _workspace(mobile: true),
+                ),
+              ),
+              Visibility(
+                visible: assistant,
+                maintainState: true,
+                child: Theme(
+                  data: _stationAppTheme(),
+                  child: _modules.assistant.buildTab(
+                    onConfigureModels: _openAssistantSettings,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         Container(
           height: 64,
           decoration: const BoxDecoration(
@@ -1020,10 +963,26 @@ class _StationState extends State<_Station> {
           ),
           child: Row(
             children: [
-              _nav(_Section.map, _StationGlyph.map, tr('地图', 'MAP')),
-              _nav(_Section.camera, _StationGlyph.video, tr('视频', 'VIDEO')),
-              _nav(_Section.data, _StationGlyph.lineChart, tr('数据', 'DATA')),
-              _nav(_Section.logs, _StationGlyph.fileText, tr('日志', 'LOG')),
+              _nav(
+                _Section.map,
+                const _StationIcon(_StationGlyph.map),
+                tr('地图', 'MAP'),
+              ),
+              _nav(
+                _Section.camera,
+                const _StationIcon(_StationGlyph.video),
+                tr('视频', 'VIDEO'),
+              ),
+              _nav(
+                _Section.assistant,
+                const Icon(Icons.support_agent_outlined),
+                tr('AI 助手', 'AI ASSISTANT'),
+              ),
+              _nav(
+                _Section.logs,
+                const _StationIcon(_StationGlyph.fileText),
+                tr('日志', 'LOG'),
+              ),
             ],
           ),
         ),
@@ -1031,13 +990,18 @@ class _StationState extends State<_Station> {
     );
   }
 
-  Widget _nav(_Section section, _StationGlyph icon, String label) {
+  Widget _nav(_Section section, Widget icon, String label) {
     final active = section == _section;
     return Expanded(
       child: Semantics(
         selected: active,
         child: InkWell(
-          onTap: () => setState(() => _section = section),
+          onTap: () {
+            setState(() => _section = section);
+            if (section == _Section.assistant) {
+              unawaited(_modules.assistant.loadModels());
+            }
+          },
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: active ? const Color(0xff08202d) : null,
@@ -1051,7 +1015,10 @@ class _StationState extends State<_Station> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _StationIcon(icon, size: 20, color: active ? _cyan : _dim),
+                IconTheme(
+                  data: IconThemeData(size: 20, color: active ? _cyan : _dim),
+                  child: icon,
+                ),
                 const SizedBox(height: 4),
                 Text(
                   label,

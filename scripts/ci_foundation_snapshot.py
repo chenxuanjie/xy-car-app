@@ -65,7 +65,7 @@ def allowed_file(relative):
         and parts[1] in PACKAGE_ROOTS
         and (
             (len(parts) == 4 and parts[3] in MANIFEST_FILES)
-            or (len(parts) >= 5 and parts[3] in {"lib", "assets"})
+            or (len(parts) >= 5 and parts[3] in {"lib", "assets", "bin", "windows"})
         )
     )
 

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../app_modules.dart';
 import '../ccy/data/store.dart';
-import '../ccy/ui/option_row.dart';
+import '../station/settings_option_row.dart';
 import 'video_profile.dart';
 
 class VisionDetectionSettings extends StatefulWidget {
@@ -11,10 +11,12 @@ class VisionDetectionSettings extends StatefulWidget {
     super.key,
     required this.store,
     required this.preferences,
+    this.ccy = false,
   });
 
   final Store store;
   final SettingsPreferences preferences;
+  final bool ccy;
 
   @override
   State<VisionDetectionSettings> createState() =>
@@ -55,15 +57,18 @@ class _VisionDetectionSettingsState extends State<VisionDetectionSettings> {
     required Map<String, String> labels,
     required bool available,
     String? disabledMessage,
-  }) => CcyOptionRow<String>(
+  }) => StationOptionRow<String>(
+    ccy: widget.ccy,
+    controlKey: ValueKey(preference),
     label: title,
     value: value,
     choices: [
-      for (final choice in labels.entries)
-        CcyChoice(choice.key, choice.value),
+      for (final choice in labels.entries) CcyChoice(choice.key, choice.value),
     ],
-    onChanged: _busy || !available ? null : (choice) => _save(preference, choice),
-    hint: available ? null : (disabledMessage ?? ''),
+    onChanged: _busy || !available
+        ? null
+        : (choice) => _save(preference, choice),
+    disabledMessage: available ? null : disabledMessage,
   );
 
   @override

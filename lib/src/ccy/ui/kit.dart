@@ -152,7 +152,9 @@ class CutBox extends StatelessWidget {
     // 背景层用 Positioned.fill 铺满，描边/填充都跟着这个尺寸走。
     return Stack(
       children: [
-        Positioned.fill(child: CustomPaint(painter: _CutPaint(cut, fill, stroke))),
+        Positioned.fill(
+          child: CustomPaint(painter: _CutPaint(cut, fill, stroke)),
+        ),
         ClipPath(clipper: _CutClipper(cut, 0), child: child),
       ],
     );

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_client/app_client.dart';
+import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/service_config.dart';
@@ -48,6 +50,9 @@ final class AccountSession {
   bool _disposed = false;
 
   Uri get origin => _session.client.origin;
+  Uri? get syncProxyEndpoint => _session.client.baseUri.path == '/api/'
+      ? _session.client.baseUri.resolve('powersync/')
+      : null;
 
   String get _signedOutKey =>
       'xy_car_app.signed_out.${_session.client.origin.origin}';
@@ -137,6 +142,48 @@ final class AccountSession {
     Map<String, dynamic>? body,
     String? expectedUser,
   }) async {
+    final authorized = await _authorization(expectedUser);
+    return authorized.request(path, body: body, get: body == null);
+  }
+
+  AssistantAccountTransport assistantTransport({
+    required String expectedUser,
+    required http.Client transport,
+    Uri? sourceEndpoint,
+  }) {
+    final appId = _session.client.applicationId ?? xyCarAppId;
+    return AssistantAccountTransport(
+      endpoint: _session.client.baseUri.resolve('v1/apps/$appId/ai/agent'),
+      sourceEndpoint: sourceEndpoint,
+      applicationId: appId,
+      authorize: () => _authorization(expectedUser),
+      client: transport,
+      ownsClient: false,
+    );
+  }
+
+  AssistantRemoteRuns assistantRuns({
+    required String expectedUser,
+    required http.Client transport,
+  }) {
+    final client = assistantTransport(
+      expectedUser: expectedUser,
+      transport: transport,
+    );
+    return AssistantRemoteRuns(client: client, endpoint: client.endpoint);
+  }
+
+  Future<http.StreamedResponse> runAssistant(
+    http.Request input, {
+    required String expectedUser,
+    required http.Client transport,
+  }) => assistantTransport(
+    expectedUser: expectedUser,
+    transport: transport,
+    sourceEndpoint: input.url,
+  ).send(input);
+
+  Future<AuthorizedService> _authorization(String? expectedUser) async {
     if (_authorized == null || _authorized!.needsLogin) await restore();
     final authorized = _authorized;
     if (authorized == null || authorized.needsLogin) {
@@ -147,7 +194,7 @@ final class AccountSession {
       throw const AppClientFailure('账号状态已变化，请重新登录', status: 401);
     }
     _requestUser = authorized.userId;
-    return authorized.request(path, body: body, get: body == null);
+    return authorized;
   }
 
   AccountIdentity _authorize(

@@ -25,6 +25,7 @@ class TopBar extends StatefulWidget {
     required this.onToggle,
     required this.mode,
     required this.onMode,
+    this.onAssistant,
     this.showToggles = true,
   });
 
@@ -38,6 +39,7 @@ class TopBar extends StatefulWidget {
   final void Function(String which) onToggle;
   final String mode;
   final void Function(String mode) onMode;
+  final VoidCallback? onAssistant;
 
   /// 监控模式是固定栅格，三键无意义，直接隐藏
   final bool showToggles;
@@ -130,6 +132,15 @@ class _TopBarState extends State<TopBar> {
                   ),
                 ),
                 const Spacer(),
+                if (widget.onAssistant case final openAssistant?) ...[
+                  IconButton(
+                    onPressed: openAssistant,
+                    tooltip: localized(context, 'AI 助手', 'AI assistant'),
+                    icon: const Icon(Icons.support_agent_outlined, size: 19),
+                    color: T.text2,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 // 右侧从右往左：时间 | LOSS | LINK | 游戏/监控 | rail 三键
                 if (widget.showToggles) ...[
                   _toggle(S.toggleInfo, widget.openInfo),

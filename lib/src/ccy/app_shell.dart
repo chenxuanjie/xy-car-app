@@ -21,6 +21,7 @@ class AppShell extends StatefulWidget {
     required this.onStationSettings,
     required this.onThemeSettings,
     required this.onVehicleSettings,
+    this.onAssistant,
     required this.onToggleDemo,
     this.demoMods = false,
     this.demoMode = 'play',
@@ -31,6 +32,7 @@ class AppShell extends StatefulWidget {
   final VoidCallback onStationSettings;
   final VoidCallback onThemeSettings;
   final VoidCallback onVehicleSettings;
+  final VoidCallback? onAssistant;
   final VoidCallback onToggleDemo;
   final bool demoMods;
   final String demoMode;
@@ -209,6 +211,7 @@ class _AppShellState extends State<AppShell> {
                                   store: store,
                                   onThemeSettings: widget.onThemeSettings,
                                   onVehicleSettings: widget.onVehicleSettings,
+                                  onAssistant: widget.onAssistant,
                                   onExitDemo: widget.onToggleDemo,
                                   openInfo: _showInfo,
                                   openMods: _showMods,

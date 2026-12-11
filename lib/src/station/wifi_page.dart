@@ -23,6 +23,7 @@ class WifiPage extends StatefulWidget {
     required this.profiles,
     required this.serviceScope,
     required this.onSelectVehicle,
+    this.showAppBar = true,
   });
 
   final Store link;
@@ -30,6 +31,7 @@ class WifiPage extends StatefulWidget {
   final WifiProfiles profiles;
   final String serviceScope;
   final Future<void> Function(BuildContext) onSelectVehicle;
+  final bool showAppBar;
 
   @override
   State<WifiPage> createState() => _WifiPageState();
@@ -777,6 +779,7 @@ class _WifiPageState extends State<WifiPage> {
     final hotspotRunning = _network('ap')['connected'] == true;
 
     return Scaffold(
+      appBar: widget.showAppBar ? AppBar(title: const Text('Wi-Fi')) : null,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),

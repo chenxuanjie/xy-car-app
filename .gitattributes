@@ -1,0 +1,2 @@
+# PowerSync's manifest verifies the generated worker byte for byte.
+web/powersync/powersync_db.worker.js -text

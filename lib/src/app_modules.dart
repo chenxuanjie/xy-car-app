@@ -16,6 +16,8 @@ import 'account/account_session.dart';
 import 'account/identity_gateway.dart';
 import 'network/local_station_service.dart';
 import 'network/service_config.dart';
+import 'station/station_assistant.dart';
+import 'station/custom_ai_service.dart';
 import 'station/station_data.dart';
 import 'station/station_vehicles.dart';
 import 'station/vehicle_discovery.dart';
@@ -56,6 +58,7 @@ String formatDeviceTemperature(double? celsius) =>
 final class StationModules {
   StationModules._(
     this.settings,
+    this.settingsOptions,
     this.identity,
     this.gateway,
     this.savedLogins,
@@ -65,9 +68,11 @@ final class StationModules {
     this._preferences,
     this.updateSource,
     this.vehicleDirectory,
+    this.assistant,
   );
 
   final SettingsModule settings;
+  final Map<String, SettingsOption> settingsOptions;
   final IdentityController identity;
   final StationIdentityGateway gateway;
   final IdentitySavedLogins savedLogins;
@@ -76,23 +81,117 @@ final class StationModules {
   final ModuleLifecycle lifecycle;
   final SharedPreferences _preferences;
   final VehicleDirectory vehicleDirectory;
+  final StationAssistant assistant;
   late final savedVehicles = SavedVehicles(_preferences);
   late final wifiProfiles = WifiProfiles(_preferences);
   final StationUpdates? updateSource;
   Future<void>? _closing;
 
+  bool get usesCcySettings =>
+      settings.preferences.values[wideWebThemePreference] == 'ccy';
+
   static Future<StationModules> start({
     SharedPreferences? preferences,
     PackageInfo? package,
     http.Client? vehicleDiscoveryClient,
+    http.Client? assistantClient,
     http.Client? updateClient,
     UpdateInstaller? apkInstaller,
   }) async {
     final storage = preferences ?? await SharedPreferences.getInstance();
     final installed = package ?? await PackageInfo.fromPlatform();
+    final options = <SettingsOption>[
+      SettingsOption(
+        id: languagePreference,
+        segmented: true,
+        title: (context) => localized(context, '语言', 'Language'),
+        defaultValue: 'zh',
+        choices: {'zh': (_) => '简体中文', 'en': (_) => 'English'},
+      ),
+      SettingsOption(
+        id: videoResolutionPreference,
+        title: (context) => localized(context, '视频分辨率', 'Video resolution'),
+        defaultValue: VideoResolution.p720.value,
+        choices: {
+          for (final resolution in VideoResolution.values)
+            resolution.value: (_) => resolution.value,
+        },
+      ),
+      SettingsOption(
+        id: videoFrameRatePreference,
+        title: (context) => localized(context, '视频帧率', 'Video frame rate'),
+        defaultValue: VideoFrameRate.fps25.value,
+        choices: {
+          for (final frameRate in VideoFrameRate.values)
+            frameRate.value: (_) => frameRate.label,
+        },
+      ),
+      SettingsOption(
+        id: videoFitPreference,
+        title: (context) => localized(context, '画面比例', 'Video framing'),
+        defaultValue: 'contain',
+        choices: {
+          'contain': (context) => localized(context, '完整显示', 'Show full frame'),
+          'cover': (context) => localized(context, '铺满画面', 'Fill video area'),
+        },
+      ),
+      SettingsOption(
+        id: videoDetectionPreference,
+        title: (context) => localized(context, '识别模式', 'Detection mode'),
+        defaultValue: 'none',
+        choices: {
+          'none': (context) => localized(context, '无', 'None'),
+          'objects': (context) =>
+              localized(context, '目标检测', 'Object detection'),
+          'pose': (context) => localized(context, '人体关键点', 'Human pose'),
+        },
+      ),
+      SettingsOption(
+        id: videoDetectionClassesPreference,
+        title: (context) => localized(context, '画框范围', 'Show boxes for'),
+        defaultValue: 'all',
+        choices: {
+          'person': (context) => localized(context, '人', 'People'),
+          'all': (context) => localized(context, '全部', 'All classes'),
+        },
+      ),
+      SettingsOption(
+        id: videoLatencyPreference,
+        title: (context) => localized(context, '显示视频延迟', 'Show video latency'),
+        defaultValue: 'off',
+        choices: {
+          'off': (context) => localized(context, '关闭', 'Off'),
+          'on': (context) => localized(context, '开启', 'On'),
+        },
+      ),
+      if (VehicleNotifications.supported)
+        SettingsOption(
+          id: vehicleOnlineNotificationPreference,
+          title: (context) => localized(context, '小车上线', 'Vehicle online'),
+          defaultValue: 'on',
+          choices: {
+            'on': (context) => localized(context, '开启', 'On'),
+            'off': (context) => localized(context, '关闭', 'Off'),
+          },
+        ),
+      if (kIsWeb)
+        SettingsOption(
+          id: wideWebThemePreference,
+          segmented: true,
+          title: (context) => localized(context, '宽屏主题', 'Wide-screen theme'),
+          defaultValue: 'classic',
+          choices: {
+            'classic': (context) => localized(context, '经典', 'Classic'),
+            'ccy': (_) => 'CCY',
+          },
+        ),
+    ];
+    final settingsOptions = Map<String, SettingsOption>.unmodifiable({
+      for (final option in options) option.id: option,
+    });
     final settings = SettingsModule(
       store: _PreferenceStore(storage),
-      options: appSettingsOptions,
+      options: settingsOptions.values,
     );
     final gateway = StationIdentityGateway(
       useLiveAccountService && !isBoardWeb
@@ -109,9 +208,12 @@ final class StationModules {
               offline: isBoardWeb,
             ).connect(browser: kIsWeb),
     );
+    StationAssistant? pendingAssistant;
     final identity = IdentityController(
       gateway: gateway,
       requestTimeout: const Duration(seconds: 40),
+      beforeSessionChange: () async =>
+          await pendingAssistant?.prepareAccountChange(),
     );
     final savedLogins = IdentityLoginHistory(
       appId: xyCarAppId,
@@ -156,10 +258,24 @@ final class StationModules {
             navigateToUpdate: navigateToUpdate,
           );
 
+    final assistant = StationAssistant(
+      useAccountService: useLiveAccountService && !isBoardWeb,
+      historyPreferences: storage,
+      transport: assistantClient,
+      servicePreferences: await AiServicePreferences.restore(
+        webStorage: kIsWeb ? storage : null,
+      ),
+      readAccount: () {
+        if (!identity.isVerified || identity.user == null) return null;
+        return (session: gateway.session, userId: identity.user!.id);
+      },
+    );
+    pendingAssistant = assistant;
     try {
       final lifecycle = await ModuleLifecycle.start([settings, updates]);
       return StationModules._(
         settings,
+        settingsOptions,
         identity,
         gateway,
         savedLogins,
@@ -172,8 +288,10 @@ final class StationModules {
           kIsWeb ? Uri.parse(Uri.base.origin) : Uri.parse(xyCarVehicleOrigin),
           client: vehicleDiscoveryClient,
         ),
+        assistant,
       );
     } catch (_) {
+      await assistant.close();
       identity.dispose();
       await gateway.dispose();
       await source?.close();
@@ -223,9 +341,13 @@ final class StationModules {
       await lifecycle.dispose();
     } finally {
       try {
-        await updateSource?.close();
+        await assistant.close();
       } finally {
-        await gateway.dispose();
+        try {
+          await updateSource?.close();
+        } finally {
+          await gateway.dispose();
+        }
       }
     }
   }
@@ -280,93 +402,3 @@ final class _PreferenceStore implements SettingsPreferenceStore {
     }
   }
 }
-
-/// 设置项定义（供 CCY 设置页自绘控件复用，避免二次维护）
-final List<SettingsOption> appSettingsOptions = [
-        SettingsOption(
-          id: languagePreference,
-          segmented: true,
-          title: (context) => localized(context, '语言', 'Language'),
-          defaultValue: 'zh',
-          choices: {'zh': (_) => '简体中文', 'en': (_) => 'English'},
-        ),
-        SettingsOption(
-          id: videoResolutionPreference,
-          title: (context) => localized(context, '视频分辨率', 'Video resolution'),
-          defaultValue: VideoResolution.p720.value,
-          choices: {
-            for (final resolution in VideoResolution.values)
-              resolution.value: (_) => resolution.value,
-          },
-        ),
-        SettingsOption(
-          id: videoFrameRatePreference,
-          title: (context) => localized(context, '视频帧率', 'Video frame rate'),
-          defaultValue: VideoFrameRate.fps25.value,
-          choices: {
-            for (final frameRate in VideoFrameRate.values)
-              frameRate.value: (_) => frameRate.label,
-          },
-        ),
-        SettingsOption(
-          id: videoFitPreference,
-          title: (context) => localized(context, '画面比例', 'Video framing'),
-          defaultValue: 'contain',
-          choices: {
-            'contain': (context) =>
-                localized(context, '完整显示', 'Show full frame'),
-            'cover': (context) => localized(context, '铺满画面', 'Fill video area'),
-          },
-        ),
-        SettingsOption(
-          id: videoDetectionPreference,
-          title: (context) => localized(context, '识别模式', 'Detection mode'),
-          defaultValue: 'none',
-          choices: {
-            'none': (context) => localized(context, '无', 'None'),
-            'objects': (context) =>
-                localized(context, '目标检测', 'Object detection'),
-            'pose': (context) => localized(context, '人体关键点', 'Human pose'),
-          },
-        ),
-        SettingsOption(
-          id: videoDetectionClassesPreference,
-          title: (context) => localized(context, '画框范围', 'Show boxes for'),
-          defaultValue: 'all',
-          choices: {
-            'person': (context) => localized(context, '人', 'People'),
-            'all': (context) => localized(context, '全部', 'All classes'),
-          },
-        ),
-        SettingsOption(
-          id: videoLatencyPreference,
-          title: (context) =>
-              localized(context, '显示视频延迟', 'Show video latency'),
-          defaultValue: 'off',
-          choices: {
-            'off': (context) => localized(context, '关闭', 'Off'),
-            'on': (context) => localized(context, '开启', 'On'),
-          },
-        ),
-        if (VehicleNotifications.supported)
-          SettingsOption(
-            id: vehicleOnlineNotificationPreference,
-            title: (context) => localized(context, '小车上线', 'Vehicle online'),
-            defaultValue: 'on',
-            choices: {
-              'on': (context) => localized(context, '开启', 'On'),
-              'off': (context) => localized(context, '关闭', 'Off'),
-            },
-          ),
-        if (kIsWeb)
-          SettingsOption(
-            id: wideWebThemePreference,
-            segmented: true,
-            title: (context) => localized(context, '宽屏主题', 'Wide-screen theme'),
-            defaultValue: 'classic',
-            choices: {
-              'classic': (context) => localized(context, '经典', 'Classic'),
-              'ccy': (_) => 'CCY',
-            },
-          ),
-];

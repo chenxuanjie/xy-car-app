@@ -34,6 +34,24 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 系统设置中的 Wi-Fi 页面共用当前车辆连接。在页面中可读实际 STA 和热点状态，编辑个人预设，或下发配置并在车端应用后确认。个人预设按服务地址、账号和车辆保存在本机。Windows 和 Android 可以选择在系统安全存储中记住密码。Web 配网时按次输入密码。
 
+窄屏底栏及宽屏助手入口提供普通 AI 聊天，切换页面后可返回继续同一会话。不附带车辆或图传状态，不提供诊断入口，也不使用本地模拟回答。未登录且没有配置可用服务时，提示登录或配置 AI 服务。
+
+登录正式 XY-CAR 账号后，助手自动通过账号服务的 `POST /v1/apps/xy_car_app/ai/agent` 调用 NAS 默认模型。Web 走同源 `/api/` 流式转发，原生端使用当前账号服务地址。后端沿用桌游助手的 `APP_DATA_BOARD_LOOMEX_API_KEY` 和 Loomex 地址配置。若两个应用使用独立后端容器，在 XY-CAR 后端容器同样配置该变量。启用此功能需要配套更新账号服务和 Web 容器。
+
+聊天主界面直接用 Foundation 的公共组件。宽屏使用桌面输入区，空间足够时停靠会话栏，窄屏用会话抽屉。系统设置跟随已选择的主题。经典主题使用 Foundation 默认设置，宽屏用分类标签，窄屏用账号卡和独立的 AI 服务页。CCY 主题使用切角分组卡片，窗口缩窄后改为单列。聊天中的「AI 服务设置」会定位到对应主题的配置界面。两套设置使用相同的账号、偏好和服务配置。
+
+供应商下拉包含 Loomex、OpenAI、DeepSeek 和自定义 OpenAI 兼容服务。自定义服务填写 HTTPS 基础地址和 API Key，点击「保存并检测」获取 `/models`，选择模型后再次检测 `/chat/completions`。选择 Loomex 并保存可恢复账号服务。Loomex 默认使用低推理强度和标准速度。NAS 的模型列表声明支持的选项后，可在聊天模型菜单或 AI 服务设置中修改。AI 配置可粘贴导入和复制导出，复制时默认省略 API Key。Web 依赖服务方的 CORS 配置，刷新后保留服务和模型等设置，自定义服务需重新填写 API Key。Android 和 Windows 将配置保存在系统安全存储。
+
+助手会话登录后复用共用 FastAPI 与 PowerSync 同步，访客历史只保存在本机。首次接入会迁移该账号原先的本地会话；账号、服务 origin 和应用各自隔离。离线时写入本机，恢复网络后由 PowerSync 上传。运行阶段、部分回答、失败重试和上下文摘要随会话保存。草稿、阅读位置与面板展开状态保存在当前设备。退出或切换账号前会等待保存，失败时保留会话。
+
+语音输入使用系统或浏览器识别，需用户授予麦克风权限；回答可朗读并停止。Windows 识别使用 Foundation 中迁入的桌游助手插件，Windows 朗读沿用桌游助手的现有限制。浏览器是否支持识别及可用的朗读语音取决于运行环境。
+
+账号助手使用公共运行接口回查已完成答案、显式取消生成，并在断线后恢复已提交结果。运行 checkpoint 可复用桌游助手的专用 PostgreSQL 数据库，通过 `APP_DATA_AI_CHECKPOINT_DSN` 配置，兼容原 `APP_DATA_BOARD_AGENT_CHECKPOINT_DSN`。健康接口显示 `postgres` 才表示已启用重启恢复；未配置时为 `memory`。公共接入规范见同级 `app_data_service/docs/shared-ai-assistant.md`。
+
+Web 依赖变化后先运行 `dart run app_ai_assistant_services:prepare_web`，再构建。生成的 `web/powersync` 资源需要与锁文件一起更新；CI 用 `--check` 核对。Web 网关及本地预览已配置 `/api/powersync/`、同步上传路由和浏览器隔离标头。启用 NAS 会话同步需要后端迁移到 `0023_xy_car_assistant_sync`，应用新的 PowerSync 同步规则，并更新 Web。该迁移会为已有 XY-CAR 账号补齐个人数据域，无需重新登录。现有账号、凭据、上传网关及默认模型密钥继续使用共用服务的配置。
+
+构建时仍可用 `--dart-define=XY_CAR_ASSISTANT_ENDPOINT=https://<服务地址>/<AG-UI 路径>` 选择其他 AG-UI 服务。服务接收 AG-UI POST 请求，响应为 `text/event-stream`。请求包含聊天消息、语言和模型生成选项，不发送诊断快照。Web 跨域访问需要服务端配置 CORS。模型密钥在服务端配置。
+
 车端页面使用自带资源的 Web 构建。在本仓库执行 `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_BOARD_WEB=true`，将 `build/web` 作为板端 Nginx 的静态根目录。从 `http://<板端局域网 IP>:8089/` 或车端热点 `http://192.168.88.1:8089/` 打开地面站，网页会自动连接板端同源 `/ws`。
 
 Web 界面随包提供 Roboto 和 Noto Sans SC，在车端热点下无需联网下载中英文字体。启动时优先加载小字体 `NotoSansSC-UI.woff2`，它覆盖当前地面站和 Foundation 的界面文案。完整中文字体在后台加载。Roboto 来自 [v2.138](https://github.com/googlefonts/roboto/tree/v2.138)，Noto Sans SC 来自 [Sans2.004](https://github.com/notofonts/noto-cjk/tree/Sans2.004)，许可证随字体一起打包。
@@ -70,4 +88,4 @@ docker compose -f docker-compose.ghcr.yml -f docker-compose.video.yml up -d
 
 升级公网图传时，一起更新地面站、车端网关、Web 镜像和观看会话代理配置，并重新创建观看会话代理容器。WHEP 观看入口在推流活跃期间可公开访问，请按你的部署访问范围决定是否对外开放。
 
-XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。发布须显式选择 GitHub Actions 的 `publish-nas`，或推送匹配 `pubspec.yaml` 的 `web-nas-v<版本>+<构建号>` 附注标签。工作流先验证 Web 镜像，再推送并核对 `:nas` 摘要。日常验证使用 `build` 模式。GHCR 的唯一发布标签为 `:nas`，Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。
+XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。发布须显式选择 GitHub Actions 的 `publish-nas`，或推送匹配 `pubspec.yaml` 的 `web-nas-v<版本>+<构建号>` 附注标签。工作流先验证 Web 镜像，再推送并核对 `:nas` 摘要。日常验证使用 `build` 模式。GHCR 永远只发布 `:nas`，不发布 RC、候选、版本或其他渠道标签。Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。

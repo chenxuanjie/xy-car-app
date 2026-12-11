@@ -20,7 +20,6 @@ const String _styleName = String.fromEnvironment(
 CcyUiStyle get ccyUiStyle =>
     _styleName == 'heavy' ? CcyUiStyle.heavy : CcyUiStyle.lite;
 
-
 /// 把设置页里的 Material 控件压到 CCY 的色板与字体上。
 ThemeData ccySettingsTheme() {
   final heavy = ccyUiStyle == CcyUiStyle.heavy;
@@ -179,10 +178,7 @@ ThemeData ccySettingsTheme() {
       contentTextStyle: sans(TS.caption, T.text1),
       behavior: SnackBarBehavior.floating,
     ),
-    textTheme: base.textTheme.apply(
-      bodyColor: T.text1,
-      displayColor: T.text1,
-    ),
+    textTheme: base.textTheme.apply(bodyColor: T.text1, displayColor: T.text1),
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
   );

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../app_modules.dart';
 import '../ccy/data/store.dart';
-import '../ccy/ui/option_row.dart';
+import '../station/settings_option_row.dart';
 import 'video_profile.dart';
 
 class CameraVideoSettings extends StatefulWidget {
@@ -11,10 +11,12 @@ class CameraVideoSettings extends StatefulWidget {
     super.key,
     required this.store,
     required this.preferences,
+    this.ccy = false,
   });
 
   final Store store;
   final SettingsPreferences preferences;
+  final bool ccy;
 
   @override
   State<CameraVideoSettings> createState() => _CameraVideoSettingsState();
@@ -138,7 +140,9 @@ class _CameraVideoSettingsState extends State<CameraVideoSettings> {
         final english = Localizations.localeOf(context).languageCode == 'en';
         return Column(
           children: [
-            CcyOptionRow<CameraCaptureMode>(
+            StationOptionRow<CameraCaptureMode>(
+              ccy: widget.ccy,
+              controlKey: const ValueKey('camera.captureMode'),
               label: localized(context, '相机采集模式', 'Camera capture mode'),
               value: current,
               hint: widget.store.connectedVehicleId == null
@@ -150,23 +154,22 @@ class _CameraVideoSettingsState extends State<CameraVideoSettings> {
               ],
               onChanged: current == null || _busy ? null : _changeMode,
             ),
-            CcyOptionRow<VideoResolution>(
-              key: const ValueKey(videoResolutionPreference),
+            StationOptionRow<VideoResolution>(
+              ccy: widget.ccy,
+              controlKey: const ValueKey(videoResolutionPreference),
               label: localized(context, '视频分辨率', 'Video resolution'),
               value: profile.resolution,
               choices: [
                 for (final resolution in mode.resolutions)
-                  CcyChoice(
-                    resolution,
-                    resolution.label(english: english),
-                  ),
+                  CcyChoice(resolution, resolution.label(english: english)),
               ],
               onChanged: _busy || mode.resolutions.length == 1
                   ? null
                   : (value) => _save(videoResolutionPreference, value.value),
             ),
-            CcyOptionRow<VideoFrameRate>(
-              key: const ValueKey(videoFrameRatePreference),
+            StationOptionRow<VideoFrameRate>(
+              ccy: widget.ccy,
+              controlKey: const ValueKey(videoFrameRatePreference),
               label: localized(context, '视频帧率', 'Video frame rate'),
               value: profile.frameRate,
               choices: [

@@ -10,9 +10,8 @@ const String _dialogStyleName = String.fromEnvironment(
   defaultValue: 'panel',
 );
 
-CcyDialogStyle get ccyDialogStyle => _dialogStyleName == 'drawer'
-    ? CcyDialogStyle.drawer
-    : CcyDialogStyle.panel;
+CcyDialogStyle get ccyDialogStyle =>
+    _dialogStyleName == 'drawer' ? CcyDialogStyle.drawer : CcyDialogStyle.panel;
 
 /// 仅调试：注入两台虚构车辆，便于本地查看列表与自动连接开关。
 /// 开启方式：--dart-define=CCY_DEMO_VEHICLES=true
@@ -369,7 +368,10 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
             ),
             child: Row(
               children: [
-                Text(tr('当前车辆', 'Connected'), style: mono(TS.micro, T.text3, ls: 1)),
+                Text(
+                  tr('当前车辆', 'Connected'),
+                  style: mono(TS.micro, T.text3, ls: 1),
+                ),
                 const SizedBox(width: 8),
                 Text(connectedId, style: mono(TS.caption, T.accent, ls: 0.4)),
               ],
@@ -554,49 +556,20 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
                   style: sans(TS.micro, T.text3),
                 ),
                 const Spacer(),
-                _ccySwitch(
+                CcySwitch(
+                  key: ValueKey('auto-connect-$id'),
                   on: _demoAuto[id] ?? saved.autoConnect,
-                  enabled: !_saving.contains(id),
-                  onChanged: (value) => kCcyDemoVehicles
-                      ? setState(() => _demoAuto[id] = value)
-                      : _saveAutoConnect(id, value),
+                  onChanged: _saving.contains(id)
+                      ? null
+                      : (value) => kCcyDemoVehicles
+                            ? setState(() => _demoAuto[id] = value)
+                            : _saveAutoConnect(id, value),
                 ),
               ],
             ),
           ),
         const Divider(height: 1, thickness: 1, color: T.hairSoft),
       ],
-    );
-  }
-
-  Widget _ccySwitch({
-    required bool on,
-    required bool enabled,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return GestureDetector(
-      onTap: enabled ? () => onChanged(!on) : null,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: Container(
-          width: 38,
-          height: 18,
-          padding: const EdgeInsets.all(2),
-          alignment: on ? Alignment.centerRight : Alignment.centerLeft,
-          decoration: BoxDecoration(
-            color: on ? T.accent.withValues(alpha: 0.38) : T.slot,
-            border: Border.all(
-              color: on && enabled ? T.accentEdge : T.hair,
-              width: 1,
-            ),
-          ),
-          child: Container(
-            width: 14,
-            height: 12,
-            color: on ? T.accent : T.text3,
-          ),
-        ),
-      ),
     );
   }
 
@@ -673,7 +646,6 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
       ),
     );
   }
-
 }
 
 class _VehicleSearchStatus extends StatefulWidget {

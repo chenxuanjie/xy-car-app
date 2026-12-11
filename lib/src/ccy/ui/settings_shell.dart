@@ -1,7 +1,4 @@
 import 'package:app_module_api/app_module_api.dart';
-
-import 'settings_theme.dart';
-export 'settings_theme.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +6,9 @@ import 'package:flutter/material.dart';
 import '../theme/tokens.dart';
 import '../theme/type.dart';
 import 'kit.dart';
+import 'settings_theme.dart';
+
+export 'settings_theme.dart' show ccySettingsTheme;
 
 /// 通用区块：切角面板 + 标题行 + 内边距，供页面内容统一装箱。
 class CcySection extends StatelessWidget {
@@ -38,13 +38,18 @@ class CcySection extends StatelessWidget {
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: T.hair, width: ccyHair)),
+              border: Border(
+                bottom: BorderSide(color: T.hair, width: ccyHair),
+              ),
             ),
             child: Row(
               children: [
                 Container(width: 2, height: 12, color: T.accent),
                 const SizedBox(width: 8),
-                Text(title, style: sans(TS.caption, T.text1, w: FontWeight.w600)),
+                Text(
+                  title,
+                  style: sans(TS.caption, T.text1, w: FontWeight.w600),
+                ),
                 if (tag != null) ...[
                   const SizedBox(width: 8),
                   Text(tag!, style: mono(TS.micro, T.text3, ls: 1.4)),
@@ -105,9 +110,7 @@ ThemeData ccyPageTheme() {
       titleSpacing: 12,
       titleTextStyle: sans(TS.caption, T.text1, w: FontWeight.w600, ls: 0.4),
       iconTheme: const IconThemeData(color: T.text2, size: 16),
-      shape: const Border(
-        bottom: BorderSide(color: T.hair, width: 1),
-      ),
+      shape: const Border(bottom: BorderSide(color: T.hair, width: 1)),
     ),
     dividerTheme: const DividerThemeData(
       color: T.hair,
@@ -118,19 +121,39 @@ ThemeData ccyPageTheme() {
 }
 
 /// 自绘设置页：外壳、栅格、行分隔都是我们的；条目内容仍由 app_settings 提供。
-class CcySettingsPage extends StatelessWidget {
+class CcySettingsPage extends StatefulWidget {
   const CcySettingsPage({
     super.key,
     required this.title,
     required this.groups,
     required this.preferences,
     required this.options,
+    this.initialGroupId,
   });
 
   final String title;
   final List<SettingsGroup> groups;
   final SettingsPreferences preferences;
   final Map<String, SettingsOption> options;
+  final String? initialGroupId;
+
+  @override
+  State<CcySettingsPage> createState() => _CcySettingsPageState();
+}
+
+class _CcySettingsPageState extends State<CcySettingsPage> {
+  final _initialGroupKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialGroupId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_initialGroupKey.currentContext case final target?) {
+        Scrollable.ensureVisible(target);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -140,11 +163,15 @@ class CcySettingsPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Head(title: title),
+            _Head(title: widget.title),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final columns = box.maxWidth >= 1100
+                  final largeText =
+                      MediaQuery.textScalerOf(context).scale(1) >= 1.5;
+                  final columns = largeText
+                      ? 1
+                      : box.maxWidth >= 1100
                       ? 3
                       : box.maxWidth >= 720
                       ? 2
@@ -158,13 +185,19 @@ class CcySettingsPage extends StatelessWidget {
                       spacing: gap,
                       runSpacing: gap,
                       children: [
-                        for (final group in groups)
+                        for (final group in widget.groups)
                           SizedBox(
+                            key: switch (group.id) {
+                              null => null,
+                              final id when id == widget.initialGroupId =>
+                                _initialGroupKey,
+                              final id => ValueKey(id),
+                            },
                             width: width,
                             child: _Group(
                               group: group,
-                              preferences: preferences,
-                              options: options,
+                              preferences: widget.preferences,
+                              options: widget.options,
                             ),
                           ),
                       ],
@@ -191,7 +224,9 @@ class _Head extends StatelessWidget {
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: T.hair, width: ccyHair)),
+        border: Border(
+          bottom: BorderSide(color: T.hair, width: ccyHair),
+        ),
       ),
       child: Row(
         children: [
@@ -211,7 +246,13 @@ class _Head extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          Text(title, style: sans(TS.title, T.text1, w: FontWeight.w600)),
+          Flexible(
+            child: Text(
+              title,
+              overflow: TextOverflow.ellipsis,
+              style: sans(TS.title, T.text1, w: FontWeight.w600),
+            ),
+          ),
           const SizedBox(width: 10),
           Text(tag, style: mono(TS.micro, T.text3, ls: 1.6)),
         ],
@@ -245,25 +286,31 @@ class _Group extends StatelessWidget {
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: T.hair, width: ccyHair)),
+              border: Border(
+                bottom: BorderSide(color: T.hair, width: ccyHair),
+              ),
             ),
             child: Row(
               children: [
                 Icon(group.icon, size: 14, color: T.accent),
                 const SizedBox(width: 8),
-                Text(
-                  group.title(context),
-                  style: sans(TS.caption, T.text2, w: FontWeight.w600, ls: 0.4),
+                Expanded(
+                  child: Text(
+                    group.title(context),
+                    overflow: TextOverflow.ellipsis,
+                    style: sans(
+                      TS.caption,
+                      T.text2,
+                      w: FontWeight.w600,
+                      ls: 0.4,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
           for (var i = 0; i < rows.length; i++) ...[
-            _Row(
-              entry: rows[i],
-              preferences: preferences,
-              options: options,
-            ),
+            _Row(entry: rows[i], preferences: preferences, options: options),
             if (i != rows.length - 1)
               const Divider(height: ccyHair, thickness: ccyHair, color: T.hair),
           ],
@@ -313,7 +360,10 @@ class _RowState extends State<_Row> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(spec.label(context), style: sans(TS.caption, T.text2)),
+                    child: Text(
+                      spec.label(context),
+                      style: sans(TS.caption, T.text2),
+                    ),
                   ),
                   if (spec.segmented)
                     _Segmented(
@@ -339,13 +389,16 @@ class _RowState extends State<_Row> {
             children: [
               _rowTap(
                 label: o.title(context),
-                trailingWidth: 0,
                 trailing: Text(label, style: sans(TS.caption, T.text1)),
                 onTap: () => setState(() => _open = !_open),
               ),
               if (_open)
                 Padding(
-                  padding: const EdgeInsets.only(left: 12, right: 12, bottom: 8),
+                  padding: const EdgeInsets.only(
+                    left: 12,
+                    right: 12,
+                    bottom: 8,
+                  ),
                   child: Column(
                     children: [
                       for (final e in o.choices.entries)
@@ -412,10 +465,10 @@ class _RowState extends State<_Row> {
           child: Row(
             children: [
               Expanded(child: Text(label, style: sans(TS.caption, T.text2))),
-              SizedBox(width: trailingWidth, child: Align(
-                alignment: Alignment.centerRight,
-                child: trailing,
-              )),
+              SizedBox(
+                width: trailingWidth,
+                child: Align(alignment: Alignment.centerRight, child: trailing),
+              ),
             ],
           ),
         ),
@@ -430,7 +483,8 @@ class _RowState extends State<_Row> {
   ) async {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
-    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (overlay == null) return;
     final origin = box.localToGlobal(Offset.zero, ancestor: overlay);
     final picked = await showMenu<String>(
@@ -459,8 +513,7 @@ class _RowState extends State<_Row> {
                     ),
                   ),
                 ),
-                if (e.key == value)
-                  Text('✓', style: mono(TS.micro, T.accent)),
+                if (e.key == value) Text('✓', style: mono(TS.micro, T.accent)),
               ],
             ),
           ),
@@ -470,6 +523,7 @@ class _RowState extends State<_Row> {
   }
 
   Future<void> _save(String next) async {
+    if (preferences.saving) return;
     try {
       await preferences.update(entry.id, next);
     } catch (_) {
@@ -489,9 +543,8 @@ const String _selectStyleName = String.fromEnvironment(
   defaultValue: 'popup',
 );
 
-CcySelectStyle get ccySelectStyle => _selectStyleName == 'inline'
-    ? CcySelectStyle.inline
-    : CcySelectStyle.popup;
+CcySelectStyle get ccySelectStyle =>
+    _selectStyleName == 'inline' ? CcySelectStyle.inline : CcySelectStyle.popup;
 
 class _SelectButton extends StatelessWidget {
   const _SelectButton({required this.label, required this.onTap});
@@ -552,10 +605,7 @@ final Map<String, _Spec> _specs = {
     'station.wideWebTheme': _Spec(
       label: (c) => _t(c, '宽屏主题', 'Wide-screen theme'),
       segmented: true,
-      choices: {
-        'classic': (c) => _t(c, '经典', 'Classic'),
-        'ccy': (c) => 'CCY',
-      },
+      choices: {'classic': (c) => _t(c, '经典', 'Classic'), 'ccy': (c) => 'CCY'},
     ),
   'station.showVideoLatency': _Spec(
     label: (c) => _t(c, '显示视频延迟', 'Show video latency'),
@@ -582,7 +632,9 @@ class _Segmented extends StatelessWidget {
     final keys = choices.keys.toList();
     return Container(
       height: 26,
-      decoration: BoxDecoration(border: Border.all(color: T.hair, width: ccyHair)),
+      decoration: BoxDecoration(
+        border: Border.all(color: T.hair, width: ccyHair),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -598,10 +650,7 @@ class _Segmented extends StatelessWidget {
                     : Colors.transparent,
                 child: Text(
                   choices[keys[i]]!(context),
-                  style: sans(
-                    TS.caption,
-                    keys[i] == value ? T.text1 : T.text2,
-                  ),
+                  style: sans(TS.caption, keys[i] == value ? T.text1 : T.text2),
                 ),
               ),
             ),
@@ -630,7 +679,10 @@ class _Switch extends StatelessWidget {
           alignment: on ? Alignment.centerRight : Alignment.centerLeft,
           decoration: BoxDecoration(
             color: on ? T.accent.withValues(alpha: 0.38) : T.slot,
-            border: Border.all(color: on ? T.accentEdge : T.hair, width: ccyHair),
+            border: Border.all(
+              color: on ? T.accentEdge : T.hair,
+              width: ccyHair,
+            ),
           ),
           child: Container(
             width: 14,
