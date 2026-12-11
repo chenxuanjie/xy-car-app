@@ -185,21 +185,31 @@ void main() {
         AssistantWorkspace workspace() =>
             tester.widget<AssistantPage>(find.byType(AssistantPage)).workspace!;
         final page = tester.widget<Scaffold>(find.byType(Scaffold).first);
-        expect(page.backgroundColor, hostTheme.scaffoldBackgroundColor);
+        expect(
+          page.backgroundColor,
+          wide ? const Color(0xFF101110) : const Color(0xFF14120F),
+        );
+        expect(find.text('排查连接'), findsOneWidget);
+        expect(find.text('理解日志'), findsOneWidget);
+        expect(find.text('使用步骤'), findsOneWidget);
         expect(find.text('会话已保存在本机，正在等待 NAS 同步。'), findsNothing);
         expect(
           find.byKey(const ValueKey('assistant-account-sync-status')),
           findsNothing,
         );
 
-        await tester.tap(find.byTooltip('更多选项'));
+        await tester.tap(
+          find.byKey(const ValueKey('assistant-context-button')),
+        );
         await tester.pumpAndSettle();
-        expect(find.text('暂无可用选项'), findsOneWidget);
-        expect(find.text('问法与上下文'), findsNothing);
+        expect(find.text('问法与上下文'), findsOneWidget);
         expect(find.text('使用默认回答设置'), findsNothing);
         await tester.tapAt(const Offset(8, 110));
         await tester.pumpAndSettle();
-        expect(find.text('暂无可用选项'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('assistant-context-menu')),
+          findsNothing,
+        );
 
         final sidebar = find.byKey(const ValueKey('assistant-history-sidebar'));
         final composer = find.byKey(
@@ -221,7 +231,17 @@ void main() {
             findsOneWidget,
           );
         }
-        expect(historySearch, wide ? findsOneWidget : findsNothing);
+        expect(historySearch, findsNothing);
+        if (wide) {
+          final filter = find.byKey(
+            const ValueKey('desktop-conversation-search-toggle'),
+          );
+          await tester.tap(filter);
+          await tester.pumpAndSettle();
+          expect(historySearch, findsOneWidget);
+          await tester.tap(filter);
+          await tester.pumpAndSettle();
+        }
         if (!wide) {
           await tester.tap(find.byTooltip('收起会话列表'));
           await tester.pumpAndSettle();

@@ -935,10 +935,11 @@ void main() {
       findsNothing,
     );
     expect(find.text('有什么想问的？'), findsOneWidget);
-    expect(find.text('请登录账号或配置可用的 AI 服务。'), findsOneWidget);
+    expect(find.text('排查连接'), findsOneWidget);
     expect(find.text('车辆连接'), findsNothing);
     expect(find.text('检查车辆连接'), findsNothing);
-    await tap(tester, find.text('AI 服务设置'));
+    await tap(tester, find.byKey(const ValueKey('assistant-context-button')));
+    await tap(tester, find.text('管理 AI 服务'));
     expect(find.byType(SettingsSubPageScaffold), findsOneWidget);
     expect(provider.hitTestable(), findsOneWidget);
     await tap(tester, find.byType(BackButton));

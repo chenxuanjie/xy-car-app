@@ -18,6 +18,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantPage,
         AssistantPageOptions,
         AssistantPageOptionsBuilder,
+        AssistantPrompt,
         AssistantRole,
         AssistantWorkspace,
         DefaultAiServiceSettings,
@@ -261,32 +262,6 @@ final class StationAssistant {
     listenable: _serviceChanges,
     builder: (context, _) => Column(
       children: [
-        if ((_active.provider != accountAiProvider && _customService == null) ||
-            (_active.provider == accountAiProvider &&
-                _currentAccount() == null &&
-                _endpoint == null))
-          Builder(
-            builder: (context) {
-              final strings = AssistantLocalizations.of(context);
-              return MaterialBanner(
-                content: Text(
-                  strings.localized(
-                    '请登录账号或配置可用的 AI 服务。',
-                    'Sign in or configure an available AI service.',
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () =>
-                        options(strings).onConfigureModels?.call(context),
-                    child: Text(
-                      strings.localized('AI 服务设置', 'AI service settings'),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
         ValueListenableBuilder(
           valueListenable: _history,
           builder: (context, failed, _) {
@@ -556,11 +531,38 @@ final class StationAssistant {
         catalog.efforts.isEmpty &&
         catalog.tiers.isEmpty;
     return AssistantPageOptions(
-      useHostTheme: true,
       title: text('XY-CAR 助手', 'XY-CAR Assistant'),
       heading: text('有什么想问的？', 'What would you like to ask?'),
-      subtitle: '',
-      prompts: const [],
+      subtitle: text(
+        '可以从车辆连接、状态日志或使用步骤开始。',
+        'Start with vehicle connectivity, logs, or operating steps.',
+      ),
+      prompts: [
+        AssistantPrompt(
+          Icons.format_list_numbered_rounded,
+          text('排查连接', 'Check the connection'),
+          text(
+            '如果小车连不上，我应该按什么顺序检查热点、局域网和设备地址？',
+            'What should I check first if I cannot connect to the vehicle?',
+          ),
+        ),
+        AssistantPrompt(
+          Icons.menu_book_outlined,
+          text('理解日志', 'Read the logs'),
+          text(
+            '如何通过应用里的状态和日志判断是网络问题还是设备没有响应？',
+            'How do status and logs distinguish network issues from an unresponsive vehicle?',
+          ),
+        ),
+        AssistantPrompt(
+          Icons.forum_outlined,
+          text('使用步骤', 'Get started'),
+          text(
+            '帮我梳理一下首次连接和使用小车的步骤。',
+            'Walk me through connecting to the vehicle for the first time.',
+          ),
+        ),
+      ],
       models: models,
       preferredModel: _active.model.isNotEmpty
           ? _active.model
