@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../station/station_fonts.dart';
 import '../theme/tokens.dart';
 import '../theme/type.dart';
 
@@ -30,10 +31,13 @@ ThemeData ccySettingsTheme() {
     colorScheme: const ColorScheme.dark(
       primary: T.accent,
       onPrimary: T.onAccent,
+      primaryContainer: T.accentDim,
       surface: T.panel,
       onSurface: T.text1,
+      onSurfaceVariant: T.text2,
       surfaceContainerHighest: T.raised,
       outline: T.hair,
+      outlineVariant: T.hair,
       error: T.danger,
       errorContainer: Color(0x2EDE5B5B),
       onErrorContainer: T.danger,
@@ -178,7 +182,11 @@ ThemeData ccySettingsTheme() {
       contentTextStyle: sans(TS.caption, T.text1),
       behavior: SnackBarBehavior.floating,
     ),
-    textTheme: base.textTheme.apply(bodyColor: T.text1, displayColor: T.text1),
+    textTheme: base.textTheme.apply(
+      bodyColor: T.text1,
+      displayColor: T.text1,
+      fontFamilyFallback: const [stationCjkFont, ...stationCjkFallback],
+    ),
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
   );

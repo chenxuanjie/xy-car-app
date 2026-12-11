@@ -132,7 +132,6 @@ void main() {
         expect(control, findsNothing);
         return;
       }
-      if (size.width >= 650) await tap(tester, find.text('视频'));
       await tester.ensureVisible(control);
       expect(tester.widget<SwitchListTile>(control).value, isFalse);
       await tap(tester, control);
@@ -350,13 +349,26 @@ void main() {
       await tap(tester, find.text('日志'));
       expect(find.text('系统日志'), findsOneWidget);
       await tap(tester, find.byTooltip('系统设置'));
-      expect(find.byType(SettingsPageScaffold), findsOneWidget);
+      expect(find.byType(SettingsFlowPageScaffold), findsOneWidget);
+      final stationSection = find.byKey(
+        const ValueKey('settings-flow-section-station.general'),
+      );
+      final videoSection = find.byKey(
+        const ValueKey('settings-flow-section-station.video'),
+      );
+      expect(
+        tester.getTopLeft(stationSection).dx,
+        tester.getTopLeft(videoSection).dx,
+      );
+      expect(
+        tester.getBottomLeft(stationSection).dy,
+        lessThan(tester.getTopLeft(videoSection).dy),
+      );
       expect(find.widgetWithText(SettingsNavRow, '设备连接'), findsOneWidget);
       expect(find.text('导入与导出'), findsNothing);
       expect(find.text('关于'), findsNothing);
       if (!kIsWeb) expect(find.text('宽屏主题'), findsNothing);
       expect(find.text('皮肤商店'), findsNothing);
-      await tap(tester, find.text('AI 服务'));
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('供应商'), findsOneWidget);
       expect(find.text('模型'), findsOneWidget);
@@ -395,9 +407,8 @@ void main() {
       );
       final general = find.text('地面站');
       await tester.ensureVisible(general);
-      await tap(tester, general);
       expect(find.text('设备连接'), findsOneWidget);
-      await tap(tester, find.text('AI 服务'));
+      await tester.ensureVisible(provider);
       expect(find.text('Fixture'), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('desktop-settings-ai-base-url')),
@@ -454,9 +465,9 @@ void main() {
       await tap(tester, find.text('填入设置'));
       expect(tester.widget<TextField>(key).controller!.text, isEmpty);
       expect(find.text('gpt-6.1-sol'), findsOneWidget);
-      await tester.ensureVisible(general);
-      await tap(tester, general);
-      await tap(tester, find.text('设备连接'));
+      final devices = find.text('设备连接');
+      await tester.ensureVisible(devices);
+      await tap(tester, devices);
       expect(find.text('暂无车辆报到'), findsOneWidget);
       expect(find.text('从账号读取'), findsNothing);
       expect(find.text('保存到账号'), findsNothing);
@@ -483,7 +494,6 @@ void main() {
     final developer = find.text('开发');
     expect(developer, enabled ? findsOneWidget : findsNothing);
     if (!enabled) return;
-    await tap(tester, developer);
     final designer = find.text('布局设计器');
     await tester.ensureVisible(designer);
     await tester.tap(designer);
@@ -2024,8 +2034,9 @@ void main() {
   ) async {
     final modules = await start(tester, const Size(1440, 900));
     await tap(tester, find.byTooltip('系统设置'));
-    await tap(tester, find.text('账号与版本'));
-    await tap(tester, find.text('账号'));
+    final account = find.text('账号');
+    await tester.ensureVisible(account);
+    await tap(tester, account);
     expect(
       tester
           .widget<CheckboxListTile>(
@@ -2076,8 +2087,8 @@ void main() {
     expect(modules.identity.isVerified, isTrue);
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('系统设置'));
-    await tap(tester, find.text('账号与版本'));
-    await tap(tester, find.text('账号'));
+    await tester.ensureVisible(account);
+    await tap(tester, account);
     await tap(tester, find.text('退出登录'));
     expect(modules.identity.isVerified, isFalse);
     expect(await modules.savedLogins.accounts(), ['demo']);
@@ -2308,11 +2319,12 @@ void main() {
   ) async {
     await start(tester, const Size(1440, 900));
     await tap(tester, find.byTooltip('系统设置'));
-    await tap(tester, find.text('账号与版本'));
     expect(find.text('关于'), findsNothing);
     expect(find.text('查看版本'), findsOneWidget);
 
-    await tap(tester, find.text('软件更新'));
+    final update = find.text('软件更新');
+    await tester.ensureVisible(update);
+    await tap(tester, update);
     expect(find.text('关于'), findsOneWidget);
     expect(find.text('当前版本'), findsOneWidget);
     expect(find.text('1.0.1 (2)'), findsOneWidget);
@@ -2348,20 +2360,26 @@ void main() {
     transport.reply();
     await tester.pump();
     await tap(tester, find.byTooltip('系统设置'));
-    expect(find.byType(SettingsPageScaffold), findsOneWidget);
+    expect(find.byType(SettingsFlowPageScaffold), findsOneWidget);
     expect(find.text('宽屏主题'), findsOneWidget);
     await tester.tap(find.text('CCY'));
     await tester.pumpAndSettle();
-    expect(find.byType(CcySettingsPage), findsOneWidget);
-    final stationGroup = find.byKey(const ValueKey('station.general'));
-    final videoGroup = find.byKey(const ValueKey('station.video'));
-    expect(
-      tester.getTopLeft(stationGroup).dx,
-      lessThan(tester.getTopLeft(videoGroup).dx),
+    final flow = find.byType(SettingsFlowPageScaffold);
+    expect(flow, findsOneWidget);
+    expect(Theme.of(tester.element(flow)).colorScheme.surface, T.panel);
+    final stationSection = find.byKey(
+      const ValueKey('settings-flow-section-station.general'),
+    );
+    final videoSection = find.byKey(
+      const ValueKey('settings-flow-section-station.video'),
     );
     expect(
-      tester.getTopLeft(stationGroup).dy,
-      tester.getTopLeft(videoGroup).dy,
+      tester.getTopLeft(stationSection).dx,
+      tester.getTopLeft(videoSection).dx,
+    );
+    expect(
+      tester.getBottomLeft(stationSection).dy,
+      lessThan(tester.getTopLeft(videoSection).dy),
     );
     expect(modules.settings.preferences.values[wideWebThemePreference], 'ccy');
     await tester.binding.handlePopRoute();
@@ -2408,6 +2426,8 @@ void main() {
     expect(find.byTooltip('系统设置'), findsOneWidget);
     await tap(tester, find.byTooltip('系统设置'));
     expect(find.byType(CcySettingsPage), findsOneWidget);
+    final stationGroup = find.byKey(const ValueKey('station.general'));
+    final videoGroup = find.byKey(const ValueKey('station.video'));
     expect(
       tester.getTopLeft(stationGroup).dx,
       tester.getTopLeft(videoGroup).dx,
@@ -2426,10 +2446,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('TELOPS'), findsOneWidget);
     await tap(tester, find.text('设置'));
-    expect(find.byType(CcySettingsPage), findsOneWidget);
+    expect(flow, findsOneWidget);
     expect(find.text('宽屏主题'), findsOneWidget);
     await tap(tester, find.text('经典'));
-    expect(find.byType(SettingsPageScaffold), findsOneWidget);
+    expect(flow, findsOneWidget);
     await tap(tester, find.byType(BackButton));
     expect(find.text('TELOPS'), findsNothing);
     expect(

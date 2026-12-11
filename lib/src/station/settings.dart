@@ -12,7 +12,7 @@ Widget _settingsDestination(
     ? CcyPageShell(title: title, tag: tag, child: child)
     : child;
 
-class _StationSettingsPage extends StatefulWidget {
+class _StationSettingsPage extends StatelessWidget {
   const _StationSettingsPage({
     required this.modules,
     required this.store,
@@ -26,23 +26,23 @@ class _StationSettingsPage extends StatefulWidget {
   final String? initialGroupId;
 
   @override
-  State<_StationSettingsPage> createState() => _StationSettingsPageState();
-}
-
-class _StationSettingsPageState extends State<_StationSettingsPage> {
-  late String? _groupId = widget.initialGroupId;
-
-  @override
   Widget build(BuildContext context) => StreamBuilder<Map<String, String>>(
-    stream: widget.modules.settings.preferences.changes,
-    builder: (context, _) =>
-        _buildLayout(context, ccy: widget.modules.usesCcySettings),
+    stream: modules.settings.preferences.changes,
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, constraints) => _buildLayout(
+        context,
+        width: constraints.maxWidth,
+        ccy: modules.usesCcySettings,
+      ),
+    ),
   );
 
-  Widget _buildLayout(BuildContext context, {required bool ccy}) {
-    final modules = widget.modules;
+  Widget _buildLayout(
+    BuildContext context, {
+    required double width,
+    required bool ccy,
+  }) {
     final settings = modules.settings;
-    final width = MediaQuery.sizeOf(context).width;
     final wide = width >= _settingsWideWidth;
     final groups = [
       SettingsGroup(
@@ -56,7 +56,7 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
               ccy: ccy,
               leading: const _StationIcon(_StationGlyph.server),
               title: localized(context, '设备连接', 'Device connection'),
-              onTap: () => widget.onOpenDevices(context),
+              onTap: () => onOpenDevices(context),
             ),
           ),
           SettingsEntry(
@@ -82,7 +82,7 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
           SettingsEntry(
             id: 'station.cameraSettings',
             builder: (context) => CameraVideoSettings(
-              store: widget.store,
+              store: store,
               preferences: settings.preferences,
               ccy: ccy,
             ),
@@ -119,7 +119,7 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
           SettingsEntry(
             id: 'station.visionDetectionSettings',
             builder: (context) => VisionDetectionSettings(
-              store: widget.store,
+              store: store,
               preferences: settings.preferences,
               ccy: ccy,
             ),
@@ -159,7 +159,7 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
           ],
         ),
     ];
-    if (ccy) {
+    if (ccy && !wide) {
       return Theme(
         data: ccySettingsTheme(),
         child: CcySettingsPage(
@@ -167,7 +167,7 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
           groups: groups,
           preferences: settings.preferences,
           options: modules.settingsOptions,
-          initialGroupId: widget.initialGroupId,
+          initialGroupId: initialGroupId,
         ),
       );
     }
@@ -175,8 +175,8 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
       context,
       embedded: wide,
       showTransfer: false,
-      selectedGroupId: _groupId,
-      onSelectGroup: (id) => setState(() => _groupId = id),
+      wideLayoutStyle: SettingsWideLayoutStyle.stackedFlow,
+      selectedGroupId: initialGroupId,
       compactHeader: isBoardWeb
           ? null
           : (context) => Padding(
@@ -185,12 +185,12 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
             ),
       groups: groups,
     );
-    return wide
-        ? Scaffold(
-            appBar: AppBar(leading: const BackButton()),
-            body: page,
-          )
-        : page;
+    if (!wide) return page;
+    final scaffold = Scaffold(
+      appBar: AppBar(leading: const BackButton()),
+      body: page,
+    );
+    return ccy ? Theme(data: ccySettingsTheme(), child: scaffold) : scaffold;
   }
 
   SettingsGroup _developerGroup({required bool ccy}) {
@@ -248,7 +248,7 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
           Icons.sensors_outlined,
           '实时配置卡',
           'Live configuration card',
-          (_) => ConfigLivePage(store: widget.store),
+          (_) => ConfigLivePage(store: store),
           summary: (context) => localized(
             context,
             '用真实遥测驱动同一套渲染器',
@@ -280,7 +280,7 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
 
   Widget _accountEntry(BuildContext context, {bool ccy = false}) =>
       IdentityAccountTile(
-        controller: widget.modules.identity,
+        controller: modules.identity,
         leading: ccy ? const _StationIcon(_StationGlyph.accountCircle) : null,
         onTap: () =>
             StationNavigation.of(context).show(StationLocation.account),
