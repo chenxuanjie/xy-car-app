@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantAppearance;
 import 'package:app_client/app_client.dart';
 import 'package:app_core/settings_ui.dart';
 import 'package:app_update/app_update.dart';
@@ -24,6 +26,7 @@ import 'package:xy_car_app/src/ccy/config/config_designer_page.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/data/transport.dart';
 import 'package:xy_car_app/src/ccy/data/web_socket_transport.dart';
+import 'package:xy_car_app/src/ccy/theme/tokens.dart';
 import 'package:xy_car_app/src/ccy/ui/ccy_button.dart';
 import 'package:xy_car_app/src/ccy/ui/gen_bar.dart';
 import 'package:xy_car_app/src/ccy/ui/module_card.dart';
@@ -953,6 +956,8 @@ void main() {
       find.byKey(const ValueKey('assistant-history-sidebar')),
       findsNothing,
     );
+    final input = tester.element(find.byKey(const ValueKey('assistant-draft')));
+    expect(Theme.of(input).colorScheme.primary, const Color(0xff22d3ee));
     expect(find.text('有什么想问的？'), findsOneWidget);
     expect(find.text('排查连接'), findsOneWidget);
     expect(find.text('车辆连接'), findsNothing);
@@ -973,6 +978,71 @@ void main() {
     await tap(tester, find.text('AI 助手'));
     expect(reply, findsNothing);
   });
+
+  testWidgets('assistant follows the station palette at both widths', (
+    tester,
+  ) async {
+    const wide = Size(1440, 900);
+    const narrow = Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = wide;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final modules = await start(tester, wide);
+    final preferences = modules.settings.preferences;
+    final draft = find.byKey(const ValueKey('assistant-draft'));
+    final wideComposer = find.byKey(const ValueKey('desktop-composer-box'));
+    final narrowComposer = find.byKey(const ValueKey('assistant-composer-box'));
+    final sidebar = find.byKey(const ValueKey('assistant-history-sidebar'));
+
+    void expectPalette(Color background, Color accent) {
+      final context = tester.element(draft);
+      expect(AssistantAppearance.of(context).background, background);
+      expect(Theme.of(context).scaffoldBackgroundColor, background);
+      expect(Theme.of(context).colorScheme.primary, accent);
+    }
+
+    await tap(tester, find.byTooltip('AI 助手'));
+    const classicBackground = Color(0xff020617);
+    const classicAccent = Color(0xff22d3ee);
+    expectPalette(classicBackground, classicAccent);
+    final desktopLayout = (
+      tester.getRect(wideComposer),
+      tester.getRect(sidebar),
+    );
+
+    await preferences.update(wideWebThemePreference, 'ccy');
+    await tester.pumpAndSettle();
+    expectPalette(T.bg, T.accent);
+    expect((
+      tester.getRect(wideComposer),
+      tester.getRect(sidebar),
+    ), desktopLayout);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    if (kIsWeb) {
+      expect(find.byType(CcyPreview), findsOneWidget);
+      await tap(tester, find.byTooltip('AI 助手'));
+      expectPalette(T.bg, T.accent);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    tester.view.physicalSize = narrow;
+    await tester.binding.setSurfaceSize(narrow);
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('AI 助手'));
+    expectPalette(T.bg, T.accent);
+    expect(sidebar, findsNothing);
+    final compactLayout = tester.getRect(narrowComposer);
+
+    await preferences.update(wideWebThemePreference, 'classic');
+    await tester.pumpAndSettle();
+    expectPalette(classicBackground, classicAccent);
+    expect(tester.getRect(narrowComposer), compactLayout);
+  }, skip: !kIsWeb);
 
   testWidgets('desktop connects and disconnects a discovered vehicle', (
     tester,

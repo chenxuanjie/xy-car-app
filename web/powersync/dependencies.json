@@ -2,6 +2,6 @@
   "sha256": "832a38a3f02271ed99d8280ca87fad9d8c15d56fb06267ddd3fee05e42043b80",
   "source": "https://github.com/powersync-ja/powersync.dart/releases/download/v2.5.0/sqlite3.wasm",
   "powersync": "2.5.0",
-  "hostLockSha256": "49bbd5301a244bf17b4abf5419d82ec9a30e52cd6734460ec66ebeb36bac7edf",
+  "hostLockSha256": "bf6f596cd0d86250a4671422ea4f78f349d7892e8c173dec6c99d1f63fa74d6e",
   "workerSha256": "7787d2335a2beac85b01603ceb937090741c12264018e662ab9c5912036829ea"
 }

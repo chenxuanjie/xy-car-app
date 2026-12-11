@@ -8,6 +8,7 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'web_preview_server.py'
@@ -67,6 +68,14 @@ class PreviewSyncTest(unittest.TestCase):
                 with urlopen(base, timeout=5) as response:
                     self.assertEqual(response.headers['Cross-Origin-Opener-Policy'], 'same-origin')
                     self.assertEqual(response.headers['Cross-Origin-Embedder-Policy'], 'require-corp')
+                for path in ('/assistant', '/settings/account', '/logs'):
+                    with urlopen(base + path, timeout=5) as response:
+                        self.assertEqual(response.read(), b'test site')
+                for path in ('/api/unknown', '/assets/missing', '/missing.js'):
+                    with self.assertRaises(HTTPError) as missing:
+                        urlopen(base + path, timeout=5)
+                    self.assertEqual(missing.exception.code, 404)
+                    missing.exception.close()
                 for path in ('capabilities', 'datasets'):
                     with urlopen(Request(f'{base}/api/v1/apps/xy_car_app/{path}', headers={'Authorization':'Bearer fixture'}),timeout=5) as response:
                         self.assertIsNone(response.headers.get('Set-Cookie'))

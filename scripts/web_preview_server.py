@@ -5,7 +5,7 @@ import json
 import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -52,6 +52,18 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             # Flutter uses stable asset URLs across builds.
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
+
+    def send_head(self):
+        path = urlsplit(self.path).path
+        parts = PurePosixPath(path).parts
+        if (
+            len(parts) > 1
+            and parts[1] not in {"api", "assets", "canvaskit", "icons", "powersync"}
+            and not PurePosixPath(path).suffix
+            and not Path(self.translate_path(self.path)).exists()
+        ):
+            self.path = "/index.html"
+        return super().send_head()
 
     def _reject(self, status, message):
         self._reply(status, [("Content-Type", "application/json")], json.dumps({"detail": message}).encode())

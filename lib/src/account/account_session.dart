@@ -56,26 +56,53 @@ final class AccountSession {
 
   String get _signedOutKey =>
       'xy_car_app.signed_out.${_session.client.origin.origin}';
+  String get _identityHintKey => 'xy_car_app.last_verified.${origin.origin}';
 
-  Future<void> _markBrowserSignedOut(bool value) async {
+  String? cachedBrowserUserId(SharedPreferences store) =>
+      _session.browser && store.getBool(_signedOutKey) != true
+      ? store.getString(_identityHintKey)
+      : null;
+
+  Future<void> _rememberBrowserUser(SharedPreferences store, String? id) async {
+    try {
+      if (id != null) {
+        await store.setString(_identityHintKey, id).timeout(_storageTimeout);
+      } else if (store.containsKey(_identityHintKey)) {
+        await store.remove(_identityHintKey).timeout(_storageTimeout);
+      }
+    } catch (_) {
+      // A local display hint does not determine whether a session is valid.
+    }
+  }
+
+  Future<SharedPreferences> _markBrowserSignedOut(bool value) async {
     final store = await preferences().timeout(_storageTimeout);
     if (!await store.setBool(_signedOutKey, value).timeout(_storageTimeout)) {
       throw const AppClientFailure('无法保存本地会话状态', code: 'storage');
     }
+    if (value) await _rememberBrowserUser(store, null);
+    return store;
   }
 
   Future<AccountIdentity?> restore() async {
     final token = await nativeStore?.read();
-    if (_session.browser) {
-      final store = await preferences().timeout(_storageTimeout);
+    final store = _session.browser
+        ? await preferences().timeout(_storageTimeout)
+        : null;
+    if (store != null) {
       if (store.getBool(_signedOutKey) == true) return null;
     } else if (token == null) {
       return null;
     }
     try {
       final result = await _session.refresh(token);
-      return _authorize(result, token);
+      final account = _authorize(result, token);
+      if (store != null) await _rememberBrowserUser(store, account.id);
+      return account;
     } on AppClientFailure catch (error) {
+      if (store != null && (error.status == 401 || error.status == 403)) {
+        await _rememberBrowserUser(store, null);
+      }
       if (error.status != 401) rethrow;
       _authorized = null;
       await nativeStore?.delete();
@@ -94,9 +121,10 @@ final class AccountSession {
     if (!_session.browser && (token is! String || token.isEmpty)) {
       throw const AppClientFailure('登录服务未返回会话凭据', code: 'invalid_response');
     }
+    SharedPreferences? browserStore;
     try {
       if (_session.browser) {
-        await _markBrowserSignedOut(false);
+        browserStore = await _markBrowserSignedOut(false);
       } else {
         await nativeStore!.write(token as String);
       }
@@ -106,6 +134,9 @@ final class AccountSession {
       rethrow;
     }
     _authorize(result, token is String ? token : null, identity: identity);
+    if (browserStore != null) {
+      await _rememberBrowserUser(browserStore, identity.id);
+    }
     return identity;
   }
 

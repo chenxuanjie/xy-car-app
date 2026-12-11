@@ -25,6 +25,7 @@ class AppShell extends StatefulWidget {
     required this.onToggleDemo,
     this.demoMods = false,
     this.demoMode = 'play',
+    this.onModeChanged,
   });
   final Store store;
   final Widget video;
@@ -36,6 +37,7 @@ class AppShell extends StatefulWidget {
   final VoidCallback onToggleDemo;
   final bool demoMods;
   final String demoMode;
+  final ValueChanged<String>? onModeChanged;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -50,6 +52,12 @@ class _AppShellState extends State<AppShell> {
   bool _genTouched = false;
 
   late String _mode = widget.demoMode;
+
+  @override
+  void didUpdateWidget(AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.demoMode != widget.demoMode) _mode = widget.demoMode;
+  }
 
   List<String> _z = <String>['info', 'gen', 'mods'];
 
@@ -218,7 +226,10 @@ class _AppShellState extends State<AppShell> {
                                   openGen: _showGen,
                                   onToggle: _toggle,
                                   mode: _mode,
-                                  onMode: (m) => setState(() => _mode = m),
+                                  onMode: (mode) {
+                                    setState(() => _mode = mode);
+                                    widget.onModeChanged?.call(mode);
+                                  },
                                   showToggles: !monitoring,
                                 ),
                               ),

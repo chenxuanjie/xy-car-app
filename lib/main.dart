@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:app_ai_assistant/app_ai_assistant.dart'
-    show AssistantLocalizations;
+    show AssistantAppearance, AssistantLocalizations;
 import 'package:app_client/app_client.dart' show AppClientFailure;
 import 'package:app_core/app_core.dart';
 import 'package:app_core/settings_ui.dart';
@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'src/app_modules.dart';
 import 'src/ccy/ccy_preview.dart';
@@ -29,6 +30,7 @@ import 'src/ccy/ui/kit.dart';
 import 'src/ccy/ui/settings_shell.dart';
 import 'src/station/station_data.dart';
 import 'src/station/station_fonts.dart';
+import 'src/station/station_navigation.dart';
 import 'src/station/station_vehicles.dart';
 import 'src/station/vehicle_discovery.dart';
 import 'src/station/vehicle_notification_settings.dart';
@@ -52,6 +54,7 @@ part 'src/station/station_icon.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) usePathUrlStrategy();
   final fontFallback = loadStationWebFontFallback();
   unawaited(loadStationWebFont());
   final modules = await StationModules.start();
@@ -71,12 +74,55 @@ const _teal = Color(0xff0891b2);
 const _cyanText = Color(0xffa5f3fc);
 const _yellow = Color(0xffeab308);
 
-ThemeData _stationAppTheme() {
-  final theme = createAppTheme(
-    seedColor: _cyan,
-    brightness: Brightness.dark,
-    fontFamily: kIsWeb ? stationCjkFont : null,
-  );
+const _classicAssistantAppearance = AssistantAppearance(
+  background: _background,
+  surface: _surface,
+  surfaceContainer: _line,
+  text: _text,
+  muted: _muted,
+  outline: _border,
+  primary: _cyan,
+  onPrimary: _background,
+  primaryContainer: _line,
+  onPrimaryContainer: _cyanText,
+  error: Colors.redAccent,
+  disabledForeground: _dim,
+  disabledBackground: _line,
+  shadow: Colors.black,
+  historySurface: _surface,
+  referenceSurface: _surface,
+);
+
+const _ccyAssistantAppearance = AssistantAppearance(
+  background: T.bg,
+  surface: T.panel,
+  surfaceContainer: T.raised,
+  text: T.text1,
+  muted: T.text2,
+  outline: T.hair,
+  primary: T.accent,
+  onPrimary: T.onAccent,
+  primaryContainer: T.accentDim,
+  onPrimaryContainer: T.text1,
+  error: T.danger,
+  disabledForeground: T.text3,
+  disabledBackground: T.raised,
+  shadow: Colors.black,
+  historySurface: T.panel,
+  referenceSurface: T.panel,
+);
+
+ThemeData _stationAppTheme({required bool ccy}) {
+  final theme =
+      createAppTheme(
+        seedColor: _cyan,
+        brightness: Brightness.dark,
+        fontFamily: kIsWeb ? stationCjkFont : null,
+      ).copyWith(
+        extensions: [
+          ccy ? _ccyAssistantAppearance : _classicAssistantAppearance,
+        ],
+      );
   if (!kIsWeb) return theme;
   return theme.copyWith(
     textTheme: theme.textTheme.apply(fontFamilyFallback: stationCjkFallback),
@@ -102,8 +148,11 @@ class XYCarApp extends StatefulWidget {
 
 class _XYCarAppState extends State<XYCarApp> {
   final _videoRoutes = RouteObserver<PageRoute<dynamic>>();
+  late final _navigation = StationNavigation(_buildStation);
+
   @override
   void dispose() {
+    _navigation.dispose();
     unawaited(widget.modules.close());
     super.dispose();
   }
@@ -115,7 +164,7 @@ class _XYCarAppState extends State<XYCarApp> {
     return StreamBuilder<Map<String, String>>(
       stream: preferences.changes,
       initialData: preferences.values,
-      builder: (context, snapshot) => MaterialApp(
+      builder: (context, snapshot) => MaterialApp.router(
         title: 'XY-CAR',
         debugShowCheckedModeBanner: false,
         locale: Locale(snapshot.requireData[languagePreference]!),
@@ -125,80 +174,44 @@ class _XYCarAppState extends State<XYCarApp> {
           AssistantLocalizations.delegate,
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
-        theme: _stationAppTheme(),
-        navigatorObservers: [_videoRoutes],
-        home: Builder(
-          builder: (routeContext) => Theme(
-            data: ThemeData(
-              brightness: Brightness.dark,
-              colorScheme: const ColorScheme.dark(
-                primary: _cyan,
-                surface: _surface,
-                onSurface: _text,
-              ),
-              scaffoldBackgroundColor: _background,
-              dividerColor: _line,
-              fontFamily: kIsWeb ? 'JetBrainsMono' : 'monospace',
-              fontFamilyFallback: kIsWeb
-                  ? const [stationCjkFont, ...stationCjkFallback]
-                  : const ['Noto Sans SC', 'Microsoft YaHei', 'sans-serif'],
-            ),
-            child: _Station(
-              modules: modules,
-              videoRoutes: _videoRoutes,
-              checkStartupUpdate: () =>
-                  modules.checkStartupUpdate(routeContext),
-              newVehicleTransport: widget.newVehicleTransport,
-              ccyThemeSelected:
-                  snapshot.requireData[wideWebThemePreference] == 'ccy',
-              videoProfile: VideoProfile(
-                resolution: VideoResolution.fromPreference(
-                  snapshot.requireData[videoResolutionPreference]!,
-                ),
-                frameRate: VideoFrameRate.fromPreference(
-                  snapshot.requireData[videoFrameRatePreference]!,
-                ),
-              ),
-              showVideoLatency:
-                  kIsWeb &&
-                  snapshot.requireData[videoLatencyPreference] == 'on',
-              visionMode: VisionMode.values.byName(
-                snapshot.requireData[videoDetectionPreference]!,
-              ),
-              onlyPeople:
-                  snapshot.requireData[videoDetectionClassesPreference] ==
-                  'person',
-              videoFit: VideoFit.values.byName(
-                snapshot.requireData[videoFitPreference]!,
-              ),
-            ),
-          ),
+        theme: _stationAppTheme(
+          ccy: snapshot.requireData[wideWebThemePreference] == 'ccy',
         ),
-        routes: {
-          accountRoute: (context) => _settingsDestination(
-            modules,
-            title: localized(context, '账号', 'Account'),
-            tag: 'ACCOUNT',
-            child: IdentityPage(
-              controller: modules.identity,
-              savedLogins: modules.savedLogins,
-              signedInStatus: modules.assistant.buildAccountSyncStatus(),
-              serviceAddress: modules.canConfigureAccount
-                  ? modules.accountOrigin
-                  : null,
-              onSaveServiceAddress: modules.canConfigureAccount
-                  ? modules.configureAccount
-                  : null,
+        routerConfig: _navigation.config,
+      ),
+    );
+  }
+
+  Widget _buildStation(BuildContext context) {
+    final modules = widget.modules;
+    final preferences = modules.settings.preferences;
+    return StreamBuilder<Map<String, String>>(
+      stream: preferences.changes,
+      initialData: preferences.values,
+      builder: (context, snapshot) {
+        final values = snapshot.requireData;
+        return _Station(
+          modules: modules,
+          navigation: _navigation,
+          videoRoutes: _videoRoutes,
+          newVehicleTransport: widget.newVehicleTransport,
+          ccyThemeSelected: values[wideWebThemePreference] == 'ccy',
+          videoProfile: VideoProfile(
+            resolution: VideoResolution.fromPreference(
+              values[videoResolutionPreference]!,
+            ),
+            frameRate: VideoFrameRate.fromPreference(
+              values[videoFrameRatePreference]!,
             ),
           ),
-          updateRoute: (context) => _settingsDestination(
-            modules,
-            title: localized(context, '软件更新', 'Software update'),
-            tag: 'UPDATE',
-            child: _UpdateScreen(modules: modules),
+          showVideoLatency: kIsWeb && values[videoLatencyPreference] == 'on',
+          visionMode: VisionMode.values.byName(
+            values[videoDetectionPreference]!,
           ),
-        },
-      ),
+          onlyPeople: values[videoDetectionClassesPreference] == 'person',
+          videoFit: VideoFit.values.byName(values[videoFitPreference]!),
+        );
+      },
     );
   }
 }
@@ -228,13 +241,11 @@ class _UpdateScreen extends StatelessWidget {
   }
 }
 
-enum _Section { map, camera, assistant, logs }
-
 class _Station extends StatefulWidget {
   const _Station({
     required this.modules,
+    required this.navigation,
     required this.videoRoutes,
-    required this.checkStartupUpdate,
     required this.newVehicleTransport,
     required this.ccyThemeSelected,
     required this.videoProfile,
@@ -245,8 +256,8 @@ class _Station extends StatefulWidget {
   });
 
   final StationModules modules;
+  final StationNavigation navigation;
   final RouteObserver<PageRoute<dynamic>> videoRoutes;
-  final Future<void> Function() checkStartupUpdate;
   final Transport Function() newVehicleTransport;
   final bool ccyThemeSelected;
   final VideoProfile videoProfile;
@@ -273,7 +284,7 @@ class _StationState extends State<_Station> {
       setState(() => _cameraFullscreen = false);
     }
   });
-  bool _wideCamera = true;
+  late bool _wideCamera = _section != StationLocation.map;
   bool _cameraFullscreen = false;
   int _videoSelectionRevision = 0;
   CameraCaptureMode? _captureMode;
@@ -296,15 +307,19 @@ class _StationState extends State<_Station> {
   bool _accountMission = false;
   bool get _english => Localizations.localeOf(context).languageCode == 'en';
   String? _verifiedAccount;
+  String? _assistantAccount;
   int _accountGeneration = 0;
-  bool _showLogs = false;
+  bool get _showLogs => _section == StationLocation.logs;
   bool _developerLogs = false;
   bool _stream = false;
   bool _receive = true;
   bool _automatic = false;
   bool _loop = false;
   bool _adding = false;
-  _Section _section = _Section.map;
+  StationNavigation get _navigation => widget.navigation;
+  StationLocation get _section => _navigation.section;
+  BuildContext get _navigatorContext =>
+      _navigation.navigatorKey.currentState!.context;
 
   @override
   void initState() {
@@ -330,7 +345,7 @@ class _StationState extends State<_Station> {
         );
         _syncVehicleNotifications();
       }
-      unawaited(widget.checkStartupUpdate());
+      unawaited(_modules.checkStartupUpdate(_navigatorContext));
     });
   }
 
@@ -354,9 +369,17 @@ class _StationState extends State<_Station> {
     final identity = _modules.identity;
     if (identity.phase == IdentityStatus.restoring) return;
     final next = identity.isVerified ? identity.user?.id : null;
-    if (_verifiedAccount == next) return;
-    _verifiedAccount = next;
-    _accountChanged();
+    final historyAccount = identity.phase == IdentityStatus.offlineCached
+        ? identity.user?.id
+        : next;
+    if (_assistantAccount != historyAccount || _verifiedAccount != next) {
+      _assistantAccount = historyAccount;
+      _modules.assistant.reset();
+    }
+    if (_verifiedAccount != next) {
+      _verifiedAccount = next;
+      _accountChanged();
+    }
   }
 
   void _observeVideoSelection() {
@@ -372,6 +395,8 @@ class _StationState extends State<_Station> {
   void didUpdateWidget(_Station oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoFit != widget.videoFit) _videoZoom.reset();
+    if (_section == StationLocation.map) _wideCamera = false;
+    if (_section == StationLocation.camera) _wideCamera = true;
   }
 
   @override
@@ -452,7 +477,6 @@ class _StationState extends State<_Station> {
   void _accountChanged() {
     _accountGeneration++;
     _stationData.reset();
-    _modules.assistant.reset();
     setState(() {
       if (_accountMission) {
         _missionName = '';
@@ -465,7 +489,7 @@ class _StationState extends State<_Station> {
   Future<void> _openMissionArchive() async {
     final generation = _accountGeneration;
     final result = await showDialog<StationMission>(
-      context: context,
+      context: _navigatorContext,
       builder: (context) => _MissionArchive(
         tr: tr,
         client: _stationData,
@@ -484,7 +508,7 @@ class _StationState extends State<_Station> {
 
   void _chart() {
     showDialog<void>(
-      context: context,
+      context: _navigatorContext,
       builder: (context) => Dialog(
         backgroundColor: _surface,
         clipBehavior: Clip.antiAlias,
@@ -501,36 +525,16 @@ class _StationState extends State<_Station> {
     );
   }
 
-  void _settings({bool revealAiService = false}) {
-    final opensCompactAiPage =
-        revealAiService &&
-        !_modules.usesCcySettings &&
-        MediaQuery.sizeOf(context).width < _settingsWideWidth;
-    unawaited(
-      Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (context) => opensCompactAiPage
-              ? _StationAiServiceSettings(modules: _modules, fullPage: true)
-              : _StationSettingsPage(
-                  modules: _modules,
-                  store: _vehicleLink,
-                  onOpenDevices: _deviceSettings,
-                  onOpenWifi: _wifiSettings,
-                  initialGroupId: revealAiService ? _aiServiceGroup : null,
-                ),
-        ),
-      ),
-    );
-  }
+  void _settings() => _navigation.show(StationLocation.settings);
 
   void _openAssistantSettings(BuildContext _) =>
-      _settings(revealAiService: true);
+      _navigation.show(StationLocation.aiService);
 
   void _showThemeSettings() {
     final entry = _modules.settings.preferenceEntry(wideWebThemePreference);
     unawaited(
       showDialog<void>(
-        context: context,
+        context: _navigatorContext,
         builder: (context) => AlertDialog(
           content: SizedBox(
             width: 320,
@@ -544,7 +548,7 @@ class _StationState extends State<_Station> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     Navigator.pop(context);
-                    _wifiSettings(this.context);
+                    _navigation.show(StationLocation.wifi);
                   },
                 ),
               ],
@@ -561,31 +565,9 @@ class _StationState extends State<_Station> {
     );
   }
 
-  void _wifiSettings(BuildContext context) {
-    unawaited(
-      Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => _settingsDestination(
-            _modules,
-            title: 'Wi-Fi',
-            tag: 'NETWORK',
-            child: WifiPage(
-              link: _vehicleLink,
-              identity: _modules.identity,
-              profiles: _modules.wifiProfiles,
-              serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
-              onSelectVehicle: _deviceSettings,
-              showAppBar: !_modules.usesCcySettings,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _deviceSettings(BuildContext context) async {
     final selection = await showDialog<VehicleSelection>(
-      context: context,
+      context: Navigator.maybeOf(context) == null ? _navigatorContext : context,
       builder: (context) => _DeviceSettings(
         tr: (zh, en) => localized(context, zh, en),
         vehicles: _vehicles,
@@ -597,16 +579,157 @@ class _StationState extends State<_Station> {
   }
 
   void _openAssistant() {
-    unawaited(
-      _modules.assistant.open(
-        context,
-        onConfigureModels: _openAssistantSettings,
-      ),
-    );
+    _navigation.show(StationLocation.assistant);
+    unawaited(_modules.assistant.loadModels());
   }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _buildNavigator(
+      context,
+      compact:
+          constraints.maxWidth - MediaQuery.paddingOf(context).horizontal <
+          _desktopMinimumWidth,
+    ),
+  );
+
+  Widget _buildNavigator(BuildContext context, {required bool compact}) {
+    return Navigator(
+      key: _navigation.navigatorKey,
+      observers: [widget.videoRoutes],
+      pages: [
+        MaterialPage<void>(
+          key: const ValueKey('station'),
+          child: Theme(
+            data: ThemeData(
+              brightness: Brightness.dark,
+              colorScheme: const ColorScheme.dark(
+                primary: _cyan,
+                surface: _surface,
+                onSurface: _text,
+              ),
+              scaffoldBackgroundColor: _background,
+              dividerColor: _line,
+              fontFamily: kIsWeb ? 'JetBrainsMono' : 'monospace',
+              fontFamilyFallback: kIsWeb
+                  ? const [stationCjkFont, ...stationCjkFallback]
+                  : const ['Noto Sans SC', 'Microsoft YaHei', 'sans-serif'],
+            ),
+            child: _home(),
+          ),
+        ),
+        if (_section == StationLocation.assistant && !compact) _assistantPage(),
+        for (final location in _navigation.pages) _settingsPage(location),
+      ],
+      onDidRemovePage: (page) => Router.neglect(
+        context,
+        () => _navigation.didPop(StationLocation.fromPath(page.name ?? '/')),
+      ),
+    );
+  }
+
+  MaterialPage<void> _assistantPage() => MaterialPage<void>(
+    key: const ValueKey(StationLocation.assistant),
+    name: StationLocation.assistant.path,
+    child: _assistant(),
+  );
+
+  Widget _assistant() => ListenableBuilder(
+    listenable: _modules.identity,
+    child: _modules.assistant.buildTab(
+      onConfigureModels: _openAssistantSettings,
+    ),
+    builder: (context, chat) {
+      final phase = _modules.identity.phase;
+      if (phase == IdentityStatus.initial ||
+          phase == IdentityStatus.restoring) {
+        return Scaffold(
+          appBar: AppBar(title: Text(tr('AI 助手', 'AI Assistant'))),
+          body: Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: tr('正在恢复对话', 'Restoring conversations'),
+            ),
+          ),
+        );
+      }
+      return Column(
+        children: [
+          if (phase == IdentityStatus.offlineCached)
+            MaterialBanner(
+              content: Text(
+                tr('正在显示本机保存的对话', 'Showing chats saved on this device'),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _modules.identity.restore,
+                  child: Text(tr('重试登录', 'Retry sign-in')),
+                ),
+              ],
+            ),
+          Expanded(child: chat!),
+        ],
+      );
+    },
+  );
+
+  MaterialPage<void> _settingsPage(StationLocation location) =>
+      MaterialPage<void>(
+        key: ValueKey(location),
+        name: location.path,
+        child: Builder(
+          builder: (context) => switch (location) {
+            StationLocation.account => _settingsDestination(
+              _modules,
+              title: localized(context, '账号', 'Account'),
+              tag: 'ACCOUNT',
+              child: IdentityPage(
+                controller: _modules.identity,
+                savedLogins: _modules.savedLogins,
+                signedInStatus: _modules.assistant.buildAccountSyncStatus(),
+                serviceAddress: _modules.canConfigureAccount
+                    ? _modules.accountOrigin
+                    : null,
+                onSaveServiceAddress: _modules.canConfigureAccount
+                    ? _modules.configureAccount
+                    : null,
+              ),
+            ),
+            StationLocation.update => _settingsDestination(
+              _modules,
+              title: localized(context, '软件更新', 'Software update'),
+              tag: 'UPDATE',
+              child: _UpdateScreen(modules: _modules),
+            ),
+            StationLocation.wifi => _settingsDestination(
+              _modules,
+              title: 'Wi-Fi',
+              tag: 'NETWORK',
+              child: WifiPage(
+                link: _vehicleLink,
+                identity: _modules.identity,
+                profiles: _modules.wifiProfiles,
+                serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
+                onSelectVehicle: _deviceSettings,
+                showAppBar: !_modules.usesCcySettings,
+              ),
+            ),
+            StationLocation.aiService
+                when !_modules.usesCcySettings &&
+                    MediaQuery.sizeOf(context).width < _settingsWideWidth =>
+              _StationAiServiceSettings(modules: _modules, fullPage: true),
+            _ => _StationSettingsPage(
+              modules: _modules,
+              store: _vehicleLink,
+              onOpenDevices: _deviceSettings,
+              initialGroupId: location == StationLocation.aiService
+                  ? _aiServiceGroup
+                  : null,
+            ),
+          },
+        ),
+      );
+
+  Widget _home() => LayoutBuilder(
     builder: (context, constraints) {
       if (kIsWeb &&
           widget.ccyThemeSelected &&
@@ -619,6 +742,12 @@ class _StationState extends State<_Station> {
           onThemeSettings: _showThemeSettings,
           onVehicleSettings: () => unawaited(_deviceSettings(context)),
           onAssistant: _openAssistant,
+          mode: _section == StationLocation.monitor ? 'monitor' : 'play',
+          onModeChanged: (mode) => _navigation.show(
+            mode == 'monitor'
+                ? StationLocation.monitor
+                : StationLocation.camera,
+          ),
         );
       }
       return _classicStation();
@@ -638,7 +767,7 @@ class _StationState extends State<_Station> {
                 title: const _Brand(),
                 trailing: IconButton(
                   tooltip: tr('关闭', 'Close'),
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => _navigation.navigatorKey.currentState!.pop(),
                   icon: const _StationIcon(_StationGlyph.x),
                 ),
               ),
@@ -698,7 +827,7 @@ class _StationState extends State<_Station> {
   }
 
   Widget _workspace({required bool mobile}) {
-    final camera = mobile ? _section == _Section.camera : _wideCamera;
+    final camera = mobile ? _section == StationLocation.camera : _wideCamera;
     final fullscreen = !mobile && _cameraFullscreen;
     return LayoutBuilder(
       builder: (context, box) => _Workspace(
@@ -709,10 +838,12 @@ class _StationState extends State<_Station> {
         fullscreen: fullscreen,
         video: _video(shown: camera),
         fullscreenVideoActions: fullscreen ? _videoActions() : null,
-        foreground: mobile && _section == _Section.logs ? _logPanel() : null,
+        foreground: mobile && _showLogs ? _logPanel() : null,
         adding: _adding,
         waypoints: _waypoints,
-        onSelectView: (camera) => setState(() => _wideCamera = camera),
+        onSelectView: (camera) => _navigation.show(
+          camera ? StationLocation.camera : StationLocation.map,
+        ),
         onToggleFullscreen: !mobile && camera ? _toggleCameraFullscreen : null,
         onChangeMode: (adding) => setState(() => _adding = adding),
         onAdd: _addWaypoint,
@@ -788,9 +919,7 @@ class _StationState extends State<_Station> {
                   if (_showLogs && !_cameraFullscreen)
                     SizedBox(
                       width: 320,
-                      child: _logPanel(
-                        onClose: () => setState(() => _showLogs = false),
-                      ),
+                      child: _logPanel(onClose: _toggleLogs),
                     ),
                 ],
               ),
@@ -855,7 +984,7 @@ class _StationState extends State<_Station> {
           _Control(
             label: tr('日志', 'LOG'),
             icon: const _StationIcon(_StationGlyph.sidebar),
-            onPressed: () => setState(() => _showLogs = !_showLogs),
+            onPressed: _toggleLogs,
             selected: _showLogs,
             height: 40,
           ),
@@ -865,8 +994,8 @@ class _StationState extends State<_Station> {
   }
 
   Widget _mobile({required bool stackVideoActions}) {
-    final camera = _section == _Section.camera;
-    final assistant = _section == _Section.assistant;
+    final camera = _section == StationLocation.camera;
+    final assistant = _section == StationLocation.assistant;
     return Column(
       children: [
         if (!assistant)
@@ -946,10 +1075,8 @@ class _StationState extends State<_Station> {
                 visible: assistant,
                 maintainState: true,
                 child: Theme(
-                  data: _stationAppTheme(),
-                  child: _modules.assistant.buildTab(
-                    onConfigureModels: _openAssistantSettings,
-                  ),
+                  data: _stationAppTheme(ccy: widget.ccyThemeSelected),
+                  child: _assistant(),
                 ),
               ),
             ],
@@ -964,22 +1091,22 @@ class _StationState extends State<_Station> {
           child: Row(
             children: [
               _nav(
-                _Section.map,
+                StationLocation.map,
                 const _StationIcon(_StationGlyph.map),
                 tr('地图', 'MAP'),
               ),
               _nav(
-                _Section.camera,
+                StationLocation.camera,
                 const _StationIcon(_StationGlyph.video),
                 tr('视频', 'VIDEO'),
               ),
               _nav(
-                _Section.assistant,
+                StationLocation.assistant,
                 const Icon(Icons.support_agent_outlined),
                 tr('AI 助手', 'AI ASSISTANT'),
               ),
               _nav(
-                _Section.logs,
+                StationLocation.logs,
                 const _StationIcon(_StationGlyph.fileText),
                 tr('日志', 'LOG'),
               ),
@@ -990,18 +1117,23 @@ class _StationState extends State<_Station> {
     );
   }
 
-  Widget _nav(_Section section, Widget icon, String label) {
-    final active = section == _section;
+  void _toggleLogs() => _navigation.show(
+    _showLogs
+        ? (_wideCamera ? StationLocation.camera : StationLocation.map)
+        : StationLocation.logs,
+  );
+
+  Widget _nav(StationLocation section, Widget icon, String label) {
+    final active =
+        section == _section ||
+        (section == StationLocation.map && _section == StationLocation.home);
     return Expanded(
       child: Semantics(
         selected: active,
         child: InkWell(
-          onTap: () {
-            setState(() => _section = section);
-            if (section == _Section.assistant) {
-              unawaited(_modules.assistant.loadModels());
-            }
-          },
+          onTap: section == StationLocation.assistant
+              ? _openAssistant
+              : () => _navigation.show(section),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: active ? const Color(0xff08202d) : null,

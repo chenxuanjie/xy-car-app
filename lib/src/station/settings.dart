@@ -17,14 +17,12 @@ class _StationSettingsPage extends StatefulWidget {
     required this.modules,
     required this.store,
     required this.onOpenDevices,
-    required this.onOpenWifi,
     this.initialGroupId,
   });
 
   final StationModules modules;
   final Store store;
   final ValueChanged<BuildContext> onOpenDevices;
-  final ValueChanged<BuildContext> onOpenWifi;
   final String? initialGroupId;
 
   @override
@@ -67,7 +65,8 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
               ccy: ccy,
               leading: const Icon(Icons.wifi),
               title: 'Wi-Fi',
-              onTap: () => widget.onOpenWifi(context),
+              onTap: () =>
+                  StationNavigation.of(context).show(StationLocation.wifi),
             ),
           ),
           settings.preferenceEntry(languagePreference),
@@ -102,8 +101,8 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
         icon: Icons.auto_awesome_rounded,
         wideCard: false,
         compactSummary: (_) => modules.assistant.settingsSummary,
-        compactPageBuilder: (_) =>
-            _StationAiServiceSettings(modules: modules, fullPage: true),
+        onOpenCompactPage: (context) =>
+            StationNavigation.of(context).show(StationLocation.aiService),
         entries: [
           SettingsEntry(
             id: 'station.assistant',
@@ -283,7 +282,8 @@ class _StationSettingsPageState extends State<_StationSettingsPage> {
       IdentityAccountTile(
         controller: widget.modules.identity,
         leading: ccy ? const _StationIcon(_StationGlyph.accountCircle) : null,
-        onTap: () => Navigator.of(context).pushNamed(accountRoute),
+        onTap: () =>
+            StationNavigation.of(context).show(StationLocation.account),
       );
 
   Widget _navigationRow({
@@ -323,10 +323,8 @@ class _StationAiServiceSettings extends StatelessWidget {
     builder: (context, _) => modules.assistant.buildServiceSettings(
       context,
       fullPage: fullPage,
-      onOpenAccount: () async {
-        await Navigator.of(context).pushNamed<void>(accountRoute);
-        if (context.mounted) await modules.assistant.loadModels();
-      },
+      onOpenAccount: () =>
+          StationNavigation.of(context).show(StationLocation.account),
     ),
   );
 }

@@ -17,6 +17,7 @@ import 'account/identity_gateway.dart';
 import 'network/local_station_service.dart';
 import 'network/service_config.dart';
 import 'station/station_assistant.dart';
+import 'station/station_navigation.dart';
 import 'station/custom_ai_service.dart';
 import 'station/station_data.dart';
 import 'station/station_vehicles.dart';
@@ -34,8 +35,6 @@ const videoFitPreference = 'station.videoFit';
 const videoLatencyPreference = 'station.showVideoLatency';
 const videoDetectionPreference = 'station.videoDetection';
 const videoDetectionClassesPreference = 'station.videoDetectionClasses';
-const accountRoute = '/settings/account';
-const updateRoute = '/settings/update';
 bool get isBoardWeb =>
     kIsWeb &&
     Uri.base.port == vehicleBoardWebPort &&
@@ -207,6 +206,7 @@ final class StationModules {
               storage,
               offline: isBoardWeb,
             ).connect(browser: kIsWeb),
+      storage,
     );
     StationAssistant? pendingAssistant;
     final identity = IdentityController(
@@ -239,7 +239,7 @@ final class StationModules {
       apkInstaller: apkInstaller,
     );
     void navigateToUpdate(BuildContext context) =>
-        Navigator.of(context).pushNamed(updateRoute);
+        StationNavigation.of(context).show(StationLocation.update);
 
     final updates = source == null
         ? UpdateModule.versionOnly(
@@ -268,6 +268,15 @@ final class StationModules {
       readAccount: () {
         if (!identity.isVerified || identity.user == null) return null;
         return (session: gateway.session, userId: identity.user!.id);
+      },
+      readHistoryAccount: () {
+        final user = identity.user;
+        if (user == null ||
+            (!identity.isVerified &&
+                identity.phase != IdentityStatus.offlineCached)) {
+          return null;
+        }
+        return (session: gateway.session, userId: user.id);
       },
     );
     pendingAssistant = assistant;

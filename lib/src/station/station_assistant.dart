@@ -52,10 +52,12 @@ final class StationAssistant {
   StationAssistant({
     required this.useAccountService,
     required AssistantAccount? Function() readAccount,
+    AssistantAccount? Function()? readHistoryAccount,
     required SharedPreferences historyPreferences,
     http.Client? transport,
     AiServicePreferences? servicePreferences,
   }) : _readAccount = readAccount,
+       _readHistoryAccount = readHistoryAccount ?? readAccount,
        _history = AssistantHistoryStore(historyPreferences),
        _webPreferences = kIsWeb ? historyPreferences : null,
        _servicePreferences = ValueNotifier(
@@ -89,6 +91,8 @@ final class StationAssistant {
 
   final bool useAccountService;
   final AssistantAccount? Function() _readAccount;
+  final AssistantAccount? Function() _readHistoryAccount;
+  AssistantAccount? _historyAccount;
   final AssistantHistoryStore _history;
   final SharedPreferences? _webPreferences;
   final ValueNotifier<AiServicePreferences> _servicePreferences;
@@ -144,9 +148,7 @@ final class StationAssistant {
     final account = _currentAccount();
     final state = _models.value;
     if (_modelLoading case final loading?) return loading;
-    if (_closed ||
-        account == null ||
-        (!refresh && state.connectionState == ConnectionState.done)) {
+    if (_closed || account == null || (!refresh && state.hasData)) {
       return Future.value();
     }
     late final Future<void> loading;
@@ -327,10 +329,11 @@ final class StationAssistant {
     },
   );
 
-  void _cacheLocalHistory() => _history.save(
+  void _cacheLocalHistory({bool fromSync = false}) => _history.save(
     _workspace.savedThreads,
     activeThreadId: _workspace.current.state.threadId,
     viewState: _workspace.viewState,
+    fromSync: fromSync,
   );
 
   void _saveHistory() {
@@ -342,7 +345,35 @@ final class StationAssistant {
     _cacheLocalHistory();
     await _history.retry();
     if (_history.value) throw StateError('Could not save assistant history.');
-    await _sync?.flush();
+    final binding = _sync;
+    if (binding == null) return;
+    try {
+      await binding.flush();
+    } catch (error) {
+      // The conversation and its pending change already committed locally.
+      if (identical(_sync, binding)) {
+        binding.store.syncError = error;
+        _syncStatus.value = 'offline';
+      }
+    }
+  }
+
+  Future<void> _commitSyncChanges(
+    AssistantSyncStore store,
+    bool Function() active,
+  ) async {
+    final changes = _history.syncChanges;
+    if (changes.isEmpty) return;
+    await _history.retry();
+    if (!active()) return;
+    try {
+      if (_history.value) throw StateError('Could not save assistant history.');
+      await store.saveChanges(changes);
+      if (active()) _history.confirmSync(changes);
+    } catch (_) {
+      if (active()) _syncStatus.value = 'offline';
+      rethrow;
+    }
   }
 
   Future<void> prepareAccountChange() async {
@@ -359,11 +390,11 @@ final class StationAssistant {
         !_closed && generation == _syncGeneration && _readAccount() == account;
     final previous = _sync;
     _sync = null;
-    if (previous != null) await previous.close();
-    if (!active()) return;
     _syncStatus.value = 'connecting';
     AssistantSyncStore? store;
     try {
+      await previous?.close(flushPending: false);
+      if (!active()) return;
       final capabilities = await account.session.request(
         '/v1/capabilities',
         expectedUser: account.userId,
@@ -393,32 +424,25 @@ final class StationAssistant {
         await store.close();
         return;
       }
-      await store.importLegacy(_workspace.savedThreads);
+      await store.importLegacy(_history.legacyThreads);
       final projection = await store.readProjection();
       if (!active()) {
         await store.close();
         return;
       }
-      store.adopt(
-        projection,
-        preserveThreadIds: _workspace.history
-            .where((chat) => chat.state.isRunning)
-            .map((chat) => chat.state.threadId)
-            .toSet(),
-      );
-      _workspace.reconcile(
-        projection.threads,
-        preserveThreadIds: projection.pendingThreadIds,
-      );
-      _cacheLocalHistory();
+      store.adopt(projection);
       final owned = store;
       final binding = AssistantSyncBinding(
         store: owned,
         workspace: _workspace,
         active: active,
-        onProjected: _cacheLocalHistory,
+        onProjected: () => _cacheLocalHistory(fromSync: true),
+        commitLocalChanges: () => _commitSyncChanges(owned, active),
+        pendingLocalThreadIds: () => _history.pendingThreadIds,
       );
       _sync = binding;
+      await binding.refresh();
+      if (!active()) return;
       owned.addListener(() {
         if (active()) {
           _syncStatus.value = owned.syncError != null
@@ -456,39 +480,39 @@ final class StationAssistant {
     }
   }
 
-  void _restoreHistory() {
+  void _restoreHistory({bool keepCurrentScope = false}) {
+    final historyAccount = _readHistoryAccount();
+    if (!keepCurrentScope || historyAccount != _historyAccount) {
+      _historyAccount = historyAccount;
+      final saved = _history.load(
+        origin: historyAccount?.session.origin,
+        userId: historyAccount?.userId,
+        syncHistory: historyAccount != null && useAccountService,
+      );
+      _workspace.reset(
+        snapshots: saved.threads,
+        activeThreadId: saved.activeThreadId,
+        viewState: saved.viewState,
+      );
+    }
     final account = _readAccount();
-    final saved = _history.load(
-      origin: account?.session.origin,
-      userId: account?.userId,
-    );
-    _workspace.reset(
-      snapshots: saved.threads,
-      activeThreadId: saved.activeThreadId,
-      viewState: saved.viewState,
-    );
     if (account != null && useAccountService) unawaited(_openSync(account));
   }
 
   void reset() {
-    _saveHistory();
+    _cacheLocalHistory();
     final previous = _sync;
     _sync = null;
     _syncGeneration++;
     if (previous != null) {
-      final snapshots = _workspace.savedThreads.toList();
-      unawaited(
-        previous.store
-            .save(snapshots)
-            .then((_) => previous.close())
-            .catchError((Object _) {}),
-      );
+      unawaited(previous.close(flushPending: false).catchError((Object _) {}));
     }
     _syncStatus.value = 'local';
     _modelLoadRevision++;
     _modelLoading = null;
     _models.value = const AsyncSnapshot.nothing();
-    _restoreHistory();
+    _restoreHistory(keepCurrentScope: true);
+    unawaited(loadModels());
   }
 
   Future<void> close() => _closing ??= _close();

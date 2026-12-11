@@ -109,7 +109,7 @@ void main() {
 
         String? sentModel;
         Map? lastRun;
-        String? currentUser = 'alice';
+        String? currentUser;
         var settingsRequested = false;
         StationAssistant createAssistant() => StationAssistant(
           useAccountService: true,
@@ -157,8 +157,6 @@ void main() {
         );
         final assistant = createAssistant();
         addTearDown(assistant.close);
-        await tester.runAsync(assistant.loadModels);
-        expect(requestPaths.last, '$base/ai/agent/models');
         final hostTheme = ThemeData.dark();
         late BuildContext routeContext;
         Future<void> showAssistant(StationAssistant instance) =>
@@ -182,6 +180,48 @@ void main() {
               ),
             );
         await showAssistant(assistant);
+        if (wide) {
+          unawaited(
+            assistant.open(
+              routeContext,
+              onConfigureModels: (_) => settingsRequested = true,
+            ),
+          );
+          await tester.pumpAndSettle();
+        } else {
+          await tester.runAsync(assistant.loadModels);
+        }
+        const modelsPath = '$base/ai/agent/models';
+        expect(requestPaths, isNot(contains(modelsPath)));
+
+        final modelPicker = find.byKey(
+          const ValueKey('desktop-model-selector'),
+        );
+        final draft = find.byKey(const ValueKey('assistant-draft'));
+        if (!wide) {
+          await tester.tap(draft);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(modelPicker);
+        await tester.pumpAndSettle();
+        expect(find.text('暂无可用模型'), findsOneWidget);
+        final restoredAccount = await tester.runAsync(session.restore);
+        expect(restoredAccount?.id, 'alice');
+        currentUser = 'alice';
+        assistant.reset();
+        await tester.pumpAndSettle();
+        expect(requestPaths.where((path) => path == modelsPath), hasLength(1));
+        expect(
+          find.byKey(const ValueKey('assistant-model-gpt-6.1-sol')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byTooltip('关闭'));
+        await tester.pumpAndSettle();
+        if (wide) {
+          Navigator.of(routeContext).pop();
+          await tester.pumpAndSettle();
+        }
+
         AssistantWorkspace workspace() =>
             tester.widget<AssistantPage>(find.byType(AssistantPage)).workspace!;
         final page = tester.widget<Scaffold>(find.byType(Scaffold).first);
@@ -246,12 +286,8 @@ void main() {
           await tester.tap(find.byTooltip('收起会话列表'));
           await tester.pumpAndSettle();
         }
-        final draft = find.byKey(const ValueKey('assistant-draft'));
         await tester.enterText(draft, '检查连接');
         await tester.pumpAndSettle();
-        final modelPicker = find.byKey(
-          const ValueKey('desktop-model-selector'),
-        );
         await tester.tap(modelPicker);
         await tester.pumpAndSettle();
         expect(find.text('NAS 默认模型'), findsNothing);
