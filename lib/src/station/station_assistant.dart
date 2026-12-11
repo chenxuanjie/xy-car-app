@@ -255,19 +255,25 @@ final class StationAssistant {
     }
   }
 
-  Widget buildTab({ValueChanged<BuildContext>? onConfigureModels}) =>
-      _buildPage(
-        (strings) => _options(strings, onConfigureModels: onConfigureModels),
-      );
+  Widget buildTab({
+    ValueChanged<BuildContext>? onConfigureModels,
+    bool historyLoading = false,
+  }) => _buildPage(
+    (strings) => _options(strings, onConfigureModels: onConfigureModels),
+    historyLoading: historyLoading,
+  );
 
-  Widget _buildPage(AssistantPageOptionsBuilder options) => ListenableBuilder(
+  Widget _buildPage(
+    AssistantPageOptionsBuilder options, {
+    bool historyLoading = false,
+  }) => ListenableBuilder(
     listenable: _serviceChanges,
     builder: (context, _) => Column(
       children: [
         ValueListenableBuilder(
           valueListenable: _history,
           builder: (context, failed, _) {
-            if (!failed) return const SizedBox.shrink();
+            if (!failed || historyLoading) return const SizedBox.shrink();
             final text = AssistantLocalizations.of(context).localized;
             return MaterialBanner(
               content: Text(text('无法保存会话历史', 'Could not save chat history')),
@@ -285,6 +291,7 @@ final class StationAssistant {
             conversation: _conversation,
             workspace: _workspace,
             options: options,
+            historyLoading: historyLoading,
           ),
         ),
       ],

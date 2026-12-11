@@ -636,22 +636,8 @@ class _StationState extends State<_Station> {
 
   Widget _assistant() => ListenableBuilder(
     listenable: _modules.identity,
-    child: _modules.assistant.buildTab(
-      onConfigureModels: _openAssistantSettings,
-    ),
-    builder: (context, chat) {
+    builder: (context, _) {
       final phase = _modules.identity.phase;
-      if (phase == IdentityStatus.initial ||
-          phase == IdentityStatus.restoring) {
-        return Scaffold(
-          appBar: AppBar(title: Text(tr('AI 助手', 'AI Assistant'))),
-          body: Center(
-            child: CircularProgressIndicator(
-              semanticsLabel: tr('正在恢复对话', 'Restoring conversations'),
-            ),
-          ),
-        );
-      }
       return Column(
         children: [
           if (phase == IdentityStatus.offlineCached)
@@ -666,7 +652,14 @@ class _StationState extends State<_Station> {
                 ),
               ],
             ),
-          Expanded(child: chat!),
+          Expanded(
+            child: _modules.assistant.buildTab(
+              onConfigureModels: _openAssistantSettings,
+              historyLoading:
+                  phase == IdentityStatus.initial ||
+                  phase == IdentityStatus.restoring,
+            ),
+          ),
         ],
       );
     },
