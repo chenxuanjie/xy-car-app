@@ -175,7 +175,7 @@ class _StationSettingsPage extends StatelessWidget {
       context,
       embedded: wide,
       showTransfer: false,
-      wideLayoutStyle: SettingsWideLayoutStyle.stackedFlow,
+      wideLayoutStyle: SettingsWideLayoutStyle.paradigm2,
       selectedGroupId: initialGroupId,
       compactHeader: isBoardWeb
           ? null

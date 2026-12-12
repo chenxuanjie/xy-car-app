@@ -20,12 +20,13 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantPageOptionsBuilder,
         AssistantPrompt,
         AssistantRole,
+        AssistantThreadSnapshot,
         AssistantWorkspace,
         DefaultAiServiceSettings,
         accountAiProvider,
         defaultAiServicePresets,
         newAiProvider;
-import 'package:app_ai_client/app_ai_client.dart' show AiClientException;
+import 'package:app_ai_assistant/model_access.dart' show AiClientException;
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:app_client/app_client.dart'
     show AppClientFailure, SyncCredentialScope;
@@ -114,8 +115,7 @@ final class StationAssistant {
     _syncStatus,
     _voice,
   ]);
-  var _modelLoadRevision = 0;
-  Future<void>? _modelLoading;
+  final _modelLoader = AssistantModelLoader<AssistantAccount, void>();
   bool _closed = false;
   Future<void>? _closing;
   bool _open = false;
@@ -147,20 +147,20 @@ final class StationAssistant {
   Future<void> loadModels({bool refresh = false}) {
     final account = _currentAccount();
     final state = _models.value;
-    if (_modelLoading case final loading?) return loading;
-    if (_closed || account == null || (!refresh && state.hasData)) {
-      return Future.value();
-    }
-    late final Future<void> loading;
-    loading = _loadAccountModels(account).whenComplete(() {
-      if (identical(loading, _modelLoading)) _modelLoading = null;
-    });
-    return _modelLoading = loading;
+    if (_closed || account == null) return Future.value();
+    if (_modelLoader.pending(account) case final loading?) return loading;
+    if (!refresh && state.hasData) return Future.value();
+    return _modelLoader.load(
+      account,
+      (current) => _loadAccountModels(account, current),
+    );
   }
 
-  Future<void> _loadAccountModels(AssistantAccount account) async {
+  Future<void> _loadAccountModels(
+    AssistantAccount account,
+    bool Function() current,
+  ) async {
     final state = _models.value;
-    final revision = ++_modelLoadRevision;
     _models.value = state.inState(ConnectionState.waiting);
     try {
       final result = await account.session.request(
@@ -190,9 +190,7 @@ final class StationAssistant {
         }
         models.add(entry['id'] as String);
       }
-      if (!_closed &&
-          revision == _modelLoadRevision &&
-          _currentAccount() == account) {
+      if (!_closed && current() && _currentAccount() == account) {
         _models.value = AsyncSnapshot.withData(ConnectionState.done, (
           defaultModel: defaultModel,
           models: models.toList()..sort(),
@@ -201,16 +199,18 @@ final class StationAssistant {
         ));
       }
     } on AppClientFailure catch (error) {
-      _modelLoadFailed(revision, account, error);
+      _modelLoadFailed(current, account, error);
     } on FormatException catch (error) {
-      _modelLoadFailed(revision, account, error);
+      _modelLoadFailed(current, account, error);
     }
   }
 
-  void _modelLoadFailed(int revision, AssistantAccount account, Object error) {
-    if (!_closed &&
-        revision == _modelLoadRevision &&
-        _currentAccount() == account) {
+  void _modelLoadFailed(
+    bool Function() current,
+    AssistantAccount account,
+    Object error,
+  ) {
+    if (!_closed && current() && _currentAccount() == account) {
       _models.value = AsyncSnapshot.withError(ConnectionState.done, error);
     }
   }
@@ -366,7 +366,8 @@ final class StationAssistant {
   }
 
   Future<void> _commitSyncChanges(
-    AssistantSyncStore store,
+    AssistantHistoryStorage<AssistantThreadSnapshot, AssistantSyncProjection>
+    store,
     bool Function() active,
   ) async {
     final changes = _history.syncChanges;
@@ -515,8 +516,7 @@ final class StationAssistant {
       unawaited(previous.close(flushPending: false).catchError((Object _) {}));
     }
     _syncStatus.value = 'local';
-    _modelLoadRevision++;
-    _modelLoading = null;
+    _modelLoader.invalidate();
     _models.value = const AsyncSnapshot.nothing();
     _restoreHistory(keepCurrentScope: true);
     unawaited(loadModels());
@@ -531,6 +531,7 @@ final class StationAssistant {
     _syncGeneration++;
     await _voice.close();
     _closed = true;
+    _modelLoader.invalidate();
     _servicePreferences.dispose();
     _models.dispose();
     _customModels.dispose();
@@ -1133,8 +1134,7 @@ final class StationAssistant {
     await next.save(webStorage: _webPreferences);
     if (_closed) return;
     if (!keepCatalog) {
-      _modelLoadRevision++;
-      _modelLoading = null;
+      _modelLoader.invalidate();
       _models.value = const AsyncSnapshot.nothing();
       _customModels.value = const [];
     }

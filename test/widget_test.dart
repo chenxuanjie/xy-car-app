@@ -379,14 +379,15 @@ void main() {
       );
       final model = find.byKey(const ValueKey('desktop-settings-ai-model'));
       final transfer = find.byTooltip('导入 / 导出');
-      expect(find.text('导入 / 导出'), findsOneWidget);
+      expect(find.text('导入 / 导出 AI'), findsOneWidget);
       expect(
         tester.getBottomLeft(transfer).dy,
         lessThan(tester.getTopLeft(provider).dy),
       );
+      expect(tester.getTopLeft(provider).dy, tester.getTopLeft(model).dy);
       expect(
-        tester.getTopLeft(provider).dy,
-        lessThan(tester.getTopLeft(model).dy),
+        tester.getTopRight(provider).dx,
+        lessThan(tester.getTopLeft(model).dx),
       );
       expect(tester.getSize(model).width, tester.getSize(provider).width);
       await tester.ensureVisible(provider);

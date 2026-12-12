@@ -11,8 +11,6 @@ dependencies:
     path: ../app-foundation/packages/app_ai_assistant_services
   app_ai_assistant:
     path: ../app-foundation/packages/app_ai_assistant
-  app_ai_client:
-    path: ../app-foundation/packages/app_ai_client
   app_client:
     path: ../app-foundation/packages/app_client
   app_core:

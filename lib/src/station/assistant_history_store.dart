@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:app_ai_assistant/logic.dart';
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart'
-    show AssistantSyncChange;
+    show AssistantSyncChange, AssistantHistoryBatch;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -112,13 +112,7 @@ final class AssistantHistoryStore extends ValueNotifier<bool> {
           thread.threadId: thread,
     };
     if (fromSync) {
-      for (final entry in _syncChanges.entries) {
-        if (entry.value.thread case final thread?) {
-          next[entry.key] = thread;
-        } else {
-          next.remove(entry.key);
-        }
-      }
+      AssistantHistoryBatch(_syncChanges).applyTo(next);
     }
     for (final entry in next.entries) {
       if (identical(entry.value, _known[entry.key]) &&
