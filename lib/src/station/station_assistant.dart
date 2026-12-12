@@ -25,7 +25,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         accountAiProvider,
         defaultAiServicePresets,
         newAiProvider;
-import 'package:app_ai_client/app_ai_client.dart' show AiClientException;
+import 'package:app_ai_assistant/model_access.dart' show AiClientException;
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:app_client/app_client.dart'
     show AppClientFailure, SyncCredentialScope;
