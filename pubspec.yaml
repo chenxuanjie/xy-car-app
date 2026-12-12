@@ -1,7 +1,7 @@
 name: xy_car_app
 description: "XY-CAR ground station interface."
 publish_to: 'none'
-version: 1.2.1+9
+version: 1.2.1+10
 
 environment:
   sdk: ^3.11.5
