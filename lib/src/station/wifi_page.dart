@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:app_identity/app_identity.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_modules.dart' show localized;
 import '../ccy/data/store.dart';
@@ -12,14 +12,15 @@ import '../ccy/theme/type.dart';
 import '../ccy/ui/ccy_button.dart';
 import '../ccy/ui/option_row.dart';
 import '../ccy/ui/settings_shell.dart';
+import '../state/foundation_providers.dart';
+import '../state/station_providers.dart';
 import 'vehicle_discovery.dart';
 import 'wifi_profiles.dart';
 
-class WifiPage extends StatefulWidget {
+class WifiPage extends ConsumerStatefulWidget {
   const WifiPage({
     super.key,
     required this.link,
-    required this.identity,
     required this.profiles,
     required this.serviceScope,
     required this.onSelectVehicle,
@@ -27,17 +28,16 @@ class WifiPage extends StatefulWidget {
   });
 
   final Store link;
-  final IdentityController identity;
   final WifiProfiles profiles;
   final String serviceScope;
   final Future<void> Function(BuildContext) onSelectVehicle;
   final bool showAppBar;
 
   @override
-  State<WifiPage> createState() => _WifiPageState();
+  ConsumerState<WifiPage> createState() => _WifiPageState();
 }
 
-class _WifiPageState extends State<WifiPage> {
+class _WifiPageState extends ConsumerState<WifiPage> {
   static const _pollInterval = Duration(seconds: 1);
   static const _maxDhcpTimeout = 2147483646;
   final _form = GlobalKey<FormState>();
@@ -74,17 +74,15 @@ class _WifiPageState extends State<WifiPage> {
   @override
   void initState() {
     super.initState();
-    _account = widget.identity.isVerified ? widget.identity.user?.id : null;
-    _linkState = widget.link.link;
-    _selectionRevision = widget.link.vehicleSelectionRevision;
-    widget.identity.addListener(_accountChanged);
-    widget.link.addListener(_linkChanged);
+    final snapshot = ref.read(accountSnapshotProvider);
+    _account = snapshot.isVerified ? snapshot.verifiedUserId : null;
+    _linkState = ref.read(vehicleLinkStatusProvider).link;
+    _selectionRevision = ref.read(vehicleSelectionRevisionProvider);
     _poller = Timer.periodic(_pollInterval, (_) => unawaited(_refresh()));
     unawaited(_refresh());
   }
 
-  void _accountChanged() {
-    final next = widget.identity.isVerified ? widget.identity.user?.id : null;
+  void _onAccountChanged(String? next) {
     if (next == _account) return;
     _account = next;
     _generation++;
@@ -96,9 +94,7 @@ class _WifiPageState extends State<WifiPage> {
     });
   }
 
-  void _linkChanged() {
-    final next = widget.link.link;
-    final revision = widget.link.vehicleSelectionRevision;
+  void _onLinkChanged({required Link next, required int revision}) {
     final selectionChanged = revision != _selectionRevision;
     if (next == _linkState && !selectionChanged) return;
     setState(() {
@@ -451,17 +447,19 @@ class _WifiPageState extends State<WifiPage> {
     };
   }
 
-  Widget _appLink() => ListenableBuilder(
-    listenable: widget.link,
-    builder: (context, _) {
+  Widget _appLink() => Consumer(
+    builder: (context, ref, _) {
+      final status = ref.watch(vehicleLinkStatusProvider);
       final target = widget.link.activeTarget;
-      if (target == null) return const SizedBox.shrink();
+      if (status.link != Link.connected || target == null) {
+        return const SizedBox.shrink();
+      }
       final route = switch (target.route) {
         VehicleRoute.hotspot => tr('车端热点', 'Vehicle hotspot'),
         VehicleRoute.remote => tr('云端中继', 'Cloud relay'),
         VehicleRoute.lan => tr('局域网', 'LAN'),
       };
-      final rtt = widget.link.rttMs;
+      final rtt = status.rttMs;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -688,85 +686,104 @@ class _WifiPageState extends State<WifiPage> {
     );
   }
 
-  Widget _fullConfiguration({
-    required bool canApply,
-    required bool canSave,
-  }) => ExpansionTile(
-    tilePadding: EdgeInsets.zero,
-    childrenPadding: const EdgeInsets.only(bottom: 8),
-    collapsedIconColor: T.text3,
-    iconColor: T.text3,
-    shape: const Border(),
-    collapsedShape: const Border(),
-    title: Text(
-      tr('整车网络配置与个人预设', 'Full network settings and personal profile'),
-      style: sans(TS.caption, T.text1, w: FontWeight.w600),
-    ),
-    children: [
-      Form(
-        key: _form,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_account == null)
-              Text(
-                tr('登录后可保存个人配置', 'Sign in to save a personal profile'),
-                style: sans(TS.micro, T.text3),
-              ),
-            CcyOptionRow<String>(
-              label: tr('模式', 'Mode'),
-              value: _mode,
-              choices: [
-                for (final mode in const ['sta_ap', 'sta', 'ap'])
-                  CcyChoice(mode, _modeLabel(mode)),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (value) => setState(() => _mode = value),
-            ),
-            const SizedBox(height: 16),
-            _networkFields(
-              tr('上行 Wi-Fi（STA）', 'Uplink Wi-Fi (STA)'),
-              _sta,
-              _staPassword,
-              _mode != 'ap',
-            ),
-            if (WifiProfiles.canRememberPasswords && _account != null)
-              CcySwitchRow(
-                label: tr('在本机记住密码', 'Remember passwords on this device'),
-                value: _remember,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _remember = value),
-              ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: canSave ? _save : null,
-                  child: Text(tr('保存到我的配置', 'Save my profile')),
-                ),
-                if (WifiProfiles.canRememberPasswords && canSave)
-                  TextButton(
-                    onPressed: _loadPasswords,
-                    child: Text(tr('填入我的密码', 'Use my saved passwords')),
-                  ),
-                OutlinedButton(
-                  onPressed: canApply ? _applyFullConfiguration : null,
-                  child: Text(tr('应用整车配置', 'Apply full configuration')),
-                ),
-              ],
-            ),
-          ],
+  Widget _fullConfiguration({required bool canApply, required bool canSave}) =>
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        collapsedIconColor: T.text3,
+        iconColor: T.text3,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text(
+          tr('整车网络配置与个人预设', 'Full network settings and personal profile'),
+          style: sans(TS.caption, T.text1, w: FontWeight.w600),
         ),
-      ),
-    ],
-  );
+        children: [
+          Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_account == null)
+                  Text(
+                    tr('登录后可保存个人配置', 'Sign in to save a personal profile'),
+                    style: sans(TS.micro, T.text3),
+                  ),
+                CcyOptionRow<String>(
+                  label: tr('模式', 'Mode'),
+                  value: _mode,
+                  choices: [
+                    for (final mode in const ['sta_ap', 'sta', 'ap'])
+                      CcyChoice(mode, _modeLabel(mode)),
+                  ],
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _mode = value),
+                ),
+                const SizedBox(height: 16),
+                _networkFields(
+                  tr('上行 Wi-Fi（STA）', 'Uplink Wi-Fi (STA)'),
+                  _sta,
+                  _staPassword,
+                  _mode != 'ap',
+                ),
+                if (WifiProfiles.canRememberPasswords && _account != null)
+                  CcySwitchRow(
+                    label: tr('在本机记住密码', 'Remember passwords on this device'),
+                    value: _remember,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _remember = value),
+                  ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: canSave ? _save : null,
+                      child: Text(tr('保存到我的配置', 'Save my profile')),
+                    ),
+                    if (WifiProfiles.canRememberPasswords && canSave)
+                      TextButton(
+                        onPressed: _loadPasswords,
+                        child: Text(tr('填入我的密码', 'Use my saved passwords')),
+                      ),
+                    OutlinedButton(
+                      onPressed: canApply ? _applyFullConfiguration : null,
+                      child: Text(tr('应用整车配置', 'Apply full configuration')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      accountSnapshotProvider.select(
+        (snapshot) => snapshot.isVerified ? snapshot.verifiedUserId : null,
+      ),
+      (_, next) => _onAccountChanged(next),
+    );
+    ref.listen(
+      vehicleLinkStatusProvider.select((status) => status.link),
+      (_, next) => _onLinkChanged(
+        next: next,
+        revision: ref.read(vehicleSelectionRevisionProvider),
+      ),
+    );
+    ref.listen(
+      vehicleSelectionRevisionProvider,
+      (_, revision) => _onLinkChanged(
+        next: ref.read(vehicleLinkStatusProvider).link,
+        revision: revision,
+      ),
+    );
+
     final canSave = !_busy && _account != null && _vehicle != null;
     final phase = _operation['phase'] as String?;
     final error = _error ?? _operation['error'] as String?;
@@ -789,104 +806,110 @@ class _WifiPageState extends State<WifiPage> {
               title: tr('车辆当前配置', 'Vehicle configuration'),
               tag: 'VEHICLE',
               child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _appLink(),
-                if (_status == null) ...[
-                  Text(_statusLabel(), style: sans(TS.caption, T.text2)),
-                  if (_statusError case final String statusError)
-                    Text(_errorLabel(statusError)),
-                ] else ...[
-                  Text(
-                    '${tr('车辆配置模式', 'Configured mode')} · '
-                    '${_modeLabel(_status?['mode'])}',
-                    style: sans(TS.caption, T.text2),
-                  ),
-                  Text('STA · ${_networkLabel('sta')}', style: mono(TS.micro, T.text3, ls: 0.6)),
-                  Text('AP · ${_networkLabel('ap')}', style: mono(TS.micro, T.text3, ls: 0.6)),
-                ],
-                if (_linkState != Link.connected) ...[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: CcyButton(
-                      label: tr('查找车辆', 'Find vehicles'),
-                      icon: Icons.search,
-                      onTap: _linkState == Link.connecting
-                          ? null
-                          : () => widget.onSelectVehicle(context),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _appLink(),
+                  if (_status == null) ...[
+                    Text(_statusLabel(), style: sans(TS.caption, T.text2)),
+                    if (_statusError case final String statusError)
+                      Text(_errorLabel(statusError)),
+                  ] else ...[
+                    Text(
+                      '${tr('车辆配置模式', 'Configured mode')} · '
+                      '${_modeLabel(_status?['mode'])}',
+                      style: sans(TS.caption, T.text2),
                     ),
-                  ),
-                ],
-                const Divider(height: 32),
-                Form(
-                  key: _hotspotForm,
-                  child: _networkFields(
-                    tr('车端热点（AP）', 'Vehicle hotspot (AP)'),
-                    _ap,
-                    _apPassword,
-                    true,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    CcyButton(
-                      label: hotspotRunning
-                          ? tr('更新热点', 'Update hotspot')
-                          : tr('开启热点', 'Enable hotspot'),
-                      primary: true,
-                      onTap: canApply ? _applyHotspot : null,
+                    Text(
+                      'STA · ${_networkLabel('sta')}',
+                      style: mono(TS.micro, T.text3, ls: 0.6),
                     ),
-                    if (needsConfirmation && local)
-                      CcyButton(
-                        label: tr('确认并保留', 'Confirm and keep'),
-                        primary: true,
-                        onTap: _busy ? null : () => _confirm(pending),
-                      ),
+                    Text(
+                      'AP · ${_networkLabel('ap')}',
+                      style: mono(TS.micro, T.text3, ls: 0.6),
+                    ),
                   ],
-                ),
-                if (_busy)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: LinearProgressIndicator(),
-                  ),
-                if (phase != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(_phaseLabel(phase)),
-                  ),
-                if (needsConfirmation && !local)
-                  Text(
-                    tr(
-                      '请通过车辆局域网或热点确认配置',
-                      'Confirm from the vehicle LAN or hotspot',
-                    ),
-                  ),
-                if (_message case final message?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(message),
-                  ),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      _errorLabel(error),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                  if (_linkState != Link.connected) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: CcyButton(
+                        label: tr('查找车辆', 'Find vehicles'),
+                        icon: Icons.search,
+                        onTap: _linkState == Link.connecting
+                            ? null
+                            : () => widget.onSelectVehicle(context),
                       ),
                     ),
-                  ),
-                if (_savedIpv4 != null) ...[
+                  ],
                   const Divider(height: 32),
-                  _ipv4Configuration(!_busy && !waiting && _status != null),
+                  Form(
+                    key: _hotspotForm,
+                    child: _networkFields(
+                      tr('车端热点（AP）', 'Vehicle hotspot (AP)'),
+                      _ap,
+                      _apPassword,
+                      true,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      CcyButton(
+                        label: hotspotRunning
+                            ? tr('更新热点', 'Update hotspot')
+                            : tr('开启热点', 'Enable hotspot'),
+                        primary: true,
+                        onTap: canApply ? _applyHotspot : null,
+                      ),
+                      if (needsConfirmation && local)
+                        CcyButton(
+                          label: tr('确认并保留', 'Confirm and keep'),
+                          primary: true,
+                          onTap: _busy ? null : () => _confirm(pending),
+                        ),
+                    ],
+                  ),
+                  if (_busy)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: LinearProgressIndicator(),
+                    ),
+                  if (phase != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(_phaseLabel(phase)),
+                    ),
+                  if (needsConfirmation && !local)
+                    Text(
+                      tr(
+                        '请通过车辆局域网或热点确认配置',
+                        'Confirm from the vehicle LAN or hotspot',
+                      ),
+                    ),
+                  if (_message case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(message),
+                    ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        _errorLabel(error),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  if (_savedIpv4 != null) ...[
+                    const Divider(height: 32),
+                    _ipv4Configuration(!_busy && !waiting && _status != null),
+                  ],
+                  const SizedBox(height: 12),
+                  _fullConfiguration(canApply: canApply, canSave: canSave),
                 ],
-                const SizedBox(height: 12),
-                _fullConfiguration(canApply: canApply, canSave: canSave),
-              ],
-            ),
+              ),
             ),
           ),
         ),
@@ -897,8 +920,6 @@ class _WifiPageState extends State<WifiPage> {
   @override
   void dispose() {
     _poller?.cancel();
-    widget.link.removeListener(_linkChanged);
-    widget.identity.removeListener(_accountChanged);
     _sta.dispose();
     _ap.dispose();
     _staPassword.dispose();

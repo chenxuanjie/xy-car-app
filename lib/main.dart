@@ -18,6 +18,7 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'src/app_modules.dart';
 import 'src/state/foundation_providers.dart';
+import 'src/state/mission_archive_providers.dart';
 import 'src/state/station_providers.dart';
 import 'src/ccy/ccy_preview.dart';
 import 'src/ccy/config/config_designer_page.dart';
@@ -243,7 +244,6 @@ class _StationState extends ConsumerState<_Station> {
   static const _desktopMinimumWidth = 960.0;
 
   StationModules get _modules => ref.read(stationModulesProvider);
-  StationDataClient get _stationData => ref.read(stationDataClientProvider);
   Store get _vehicleLink => ref.read(vehicleStoreProvider);
   StationVehicles get _vehicles => ref.read(stationVehiclesProvider);
   final _videoKey = GlobalKey<VehicleVideoState>();
@@ -387,11 +387,7 @@ class _StationState extends ConsumerState<_Station> {
     final generation = mission.accountGeneration;
     final result = await showDialog<StationMission>(
       context: _navigatorContext,
-      builder: (context) => _MissionArchive(
-        tr: tr,
-        client: _stationData,
-        current: mission.snapshot,
-      ),
+      builder: (context) => _MissionArchive(tr: tr, current: mission.snapshot),
     );
     if (!mounted || result == null) return;
     ref
@@ -609,7 +605,6 @@ class _StationState extends ConsumerState<_Station> {
                 tag: 'NETWORK',
                 child: WifiPage(
                   link: _vehicleLink,
-                  identity: _modules.identity,
                   profiles: _modules.wifiProfiles,
                   serviceScope: kIsWeb
                       ? Uri.base.origin

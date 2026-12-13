@@ -1,36 +1,32 @@
-import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_modules.dart';
-import '../ccy/data/store.dart';
+import '../state/foundation_providers.dart';
+import '../state/station_providers.dart';
 import '../station/settings_option_row.dart';
 import 'video_profile.dart';
 
-class VisionDetectionSettings extends StatefulWidget {
-  const VisionDetectionSettings({
-    super.key,
-    required this.store,
-    required this.preferences,
-    this.ccy = false,
-  });
+class VisionDetectionSettings extends ConsumerStatefulWidget {
+  const VisionDetectionSettings({super.key, this.ccy = false});
 
-  final Store store;
-  final SettingsPreferences preferences;
   final bool ccy;
 
   @override
-  State<VisionDetectionSettings> createState() =>
+  ConsumerState<VisionDetectionSettings> createState() =>
       _VisionDetectionSettingsState();
 }
 
-class _VisionDetectionSettingsState extends State<VisionDetectionSettings> {
+class _VisionDetectionSettingsState
+    extends ConsumerState<VisionDetectionSettings> {
   bool _busy = false;
 
   Future<void> _save(String key, String value) async {
-    if (_busy || widget.preferences.saving) return;
+    final preferences = ref.read(settingsPreferencesProvider);
+    if (_busy || preferences.saving) return;
     setState(() => _busy = true);
     try {
-      await widget.preferences.update(key, value);
+      await preferences.update(key, value);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -72,59 +68,50 @@ class _VisionDetectionSettingsState extends State<VisionDetectionSettings> {
   );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.store,
-    builder: (context, _) => StreamBuilder<Map<String, String>>(
-      stream: widget.preferences.changes,
-      initialData: widget.preferences.values,
-      builder: (context, snapshot) {
-        final current = widget.store.captureMode;
-        final supportsDetection = current == CameraCaptureMode.fullHd;
-        final detection = supportsDetection
-            ? snapshot.requireData[videoDetectionPreference]!
-            : 'none';
-        final unavailable = localized(
+  Widget build(BuildContext context) {
+    final current = ref.watch(cameraCaptureModeProvider);
+    final supportsDetection = current == CameraCaptureMode.fullHd;
+    final storedDetection =
+        ref.watch(preferenceProvider(videoDetectionPreference)) ?? 'none';
+    final detection = supportsDetection ? storedDetection : 'none';
+    final classes =
+        ref.watch(preferenceProvider(videoDetectionClassesPreference)) ?? 'all';
+    final unavailable = localized(
+      context,
+      '仅支持 1080p 和 720p',
+      'Available in 1080p and 720p',
+    );
+    return Column(
+      children: [
+        _detectionChoice(
           context,
-          '仅支持 1080p 和 720p',
-          'Available in 1080p and 720p',
-        );
-        return Column(
-          children: [
-            _detectionChoice(
-              context,
-              title: localized(context, '识别模式', 'Detection mode'),
-              preference: videoDetectionPreference,
-              value: detection,
-              labels: {
-                'none': localized(context, '无', 'None'),
-                'objects': localized(context, '目标检测', 'Object detection'),
-                'pose': localized(context, '人体关键点', 'Human pose'),
-              },
-              available: supportsDetection,
-              disabledMessage: unavailable,
-            ),
-            _detectionChoice(
-              context,
-              title: localized(context, '画框范围', 'Show boxes for'),
-              preference: videoDetectionClassesPreference,
-              value: snapshot.requireData[videoDetectionClassesPreference]!,
-              labels: {
-                'person': localized(context, '人', 'People'),
-                'all': localized(context, '全部', 'All classes'),
-              },
-              available: detection == 'objects',
-              disabledMessage: supportsDetection
-                  ? localized(
-                      context,
-                      '选择目标检测后可用',
-                      'Enable object detection first',
-                    )
-                  : unavailable,
-            ),
-            if (_busy) const LinearProgressIndicator(),
-          ],
-        );
-      },
-    ),
-  );
+          title: localized(context, '识别模式', 'Detection mode'),
+          preference: videoDetectionPreference,
+          value: detection,
+          labels: {
+            'none': localized(context, '无', 'None'),
+            'objects': localized(context, '目标检测', 'Object detection'),
+            'pose': localized(context, '人体关键点', 'Human pose'),
+          },
+          available: supportsDetection,
+          disabledMessage: unavailable,
+        ),
+        _detectionChoice(
+          context,
+          title: localized(context, '画框范围', 'Show boxes for'),
+          preference: videoDetectionClassesPreference,
+          value: classes,
+          labels: {
+            'person': localized(context, '人', 'People'),
+            'all': localized(context, '全部', 'All classes'),
+          },
+          available: detection == 'objects',
+          disabledMessage: supportsDetection
+              ? localized(context, '选择目标检测后可用', 'Enable object detection first')
+              : unavailable,
+        ),
+        if (_busy) const LinearProgressIndicator(),
+      ],
+    );
+  }
 }

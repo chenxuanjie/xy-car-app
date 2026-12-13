@@ -81,17 +81,12 @@ class _StationSettingsPage extends ConsumerWidget {
         entries: [
           SettingsEntry(
             id: 'station.cameraSettings',
-            builder: (context) => CameraVideoSettings(
-              store: store,
-              preferences: settings.preferences,
-              ccy: ccy,
-            ),
+            builder: (_) => CameraVideoSettings(ccy: ccy),
           ),
           if (kIsWeb)
             SettingsEntry(
               id: videoLatencyPreference,
-              builder: (context) =>
-                  VideoLatencySetting(preferences: settings.preferences),
+              builder: (_) => const VideoLatencySetting(),
             ),
         ],
       ),
@@ -117,11 +112,7 @@ class _StationSettingsPage extends ConsumerWidget {
         entries: [
           SettingsEntry(
             id: 'station.visionDetectionSettings',
-            builder: (context) => VisionDetectionSettings(
-              store: store,
-              preferences: settings.preferences,
-              ccy: ccy,
-            ),
+            builder: (_) => VisionDetectionSettings(ccy: ccy),
           ),
         ],
       ),
@@ -133,9 +124,7 @@ class _StationSettingsPage extends ConsumerWidget {
           entries: [
             SettingsEntry(
               id: vehicleOnlineNotificationPreference,
-              builder: (context) => VehicleNotificationSettings(
-                preferences: settings.preferences,
-              ),
+              builder: (_) => const VehicleNotificationSettings(),
             ),
           ],
         ),

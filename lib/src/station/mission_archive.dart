@@ -27,35 +27,18 @@ String _stationDataError(Object error, _Translate tr) {
   return tr('账号存档暂不可用，请重试', 'Account storage is unavailable. Try again.');
 }
 
-class _MissionArchive extends StatefulWidget {
-  const _MissionArchive({
-    required this.tr,
-    required this.client,
-    required this.current,
-  });
+class _MissionArchive extends ConsumerStatefulWidget {
+  const _MissionArchive({required this.tr, required this.current});
 
   final _Translate tr;
-  final StationDataClient client;
   final StationMission current;
 
   @override
-  State<_MissionArchive> createState() => _MissionArchiveState();
+  ConsumerState<_MissionArchive> createState() => _MissionArchiveState();
 }
 
-class _MissionArchiveState extends State<_MissionArchive> {
+class _MissionArchiveState extends ConsumerState<_MissionArchive> {
   late final _name = TextEditingController(text: widget.current.name);
-  final _names = <String>[];
-  String? _next;
-  String? _notice;
-  bool _working = false;
-  bool _saving = false;
-  bool _listed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_list());
-  }
 
   @override
   void dispose() {
@@ -63,65 +46,39 @@ class _MissionArchiveState extends State<_MissionArchive> {
     super.dispose();
   }
 
-  Future<void> _run(
-    Future<void> Function() action, {
-    bool saving = false,
-  }) async {
-    if (_working) return;
-    setState(() {
-      _working = true;
-      _saving = saving;
-      _notice = null;
-    });
-    try {
-      await action();
-    } catch (error) {
-      if (mounted) {
-        setState(() => _notice = _stationDataError(error, widget.tr));
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _working = false;
-          _saving = false;
-        });
-      }
+  Future<void> _load(String name) async {
+    final mission = await ref
+        .read(missionArchiveProvider.notifier)
+        .readMission(name);
+    if (mounted && mission != null) {
+      Navigator.pop(context, mission);
     }
   }
 
-  Future<void> _list({bool more = false}) => _run(() async {
-    final page = await widget.client.listMissions(after: more ? _next : null);
-    if (!mounted) return;
-    setState(() {
-      if (!more) _names.clear();
-      _names.addAll(page.names);
-      _next = page.next;
-      _listed = true;
-    });
-  });
-
-  Future<void> _load(String name) => _run(() async {
-    final mission = await widget.client.readMission(name);
-    if (mounted) {
-      Navigator.pop(context, mission);
-    }
-  });
-
-  Future<void> _save() => _run(() async {
-    final mission = await widget.client.saveMission((
-      name: _name.text.trim(),
-      waypoints: widget.current.waypoints,
-    ));
-    if (!mounted) return;
+  Future<void> _save() async {
+    final mission = await ref.read(missionArchiveProvider.notifier).saveMission(
+      (name: _name.text.trim(), waypoints: widget.current.waypoints),
+    );
+    if (!mounted || mission == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(widget.tr('任务已保存', 'Mission saved'))),
     );
     Navigator.pop(context, mission);
-  }, saving: true);
+  }
 
   @override
   Widget build(BuildContext context) {
     final tr = widget.tr;
+    final asyncArchive = ref.watch(missionArchiveProvider);
+    final archive = asyncArchive.value;
+    final working = asyncArchive.isLoading || (archive?.busy ?? false);
+    final saving = archive?.saving ?? false;
+    final listed = archive?.listed ?? false;
+    final names = archive?.names ?? const <String>[];
+    final next = archive?.nextCursor;
+    final error = asyncArchive.error ?? archive?.actionError;
+    final notice = error == null ? null : _stationDataError(error, tr);
+
     final dialog = AlertDialog(
       backgroundColor: _surface,
       title: Text(tr('任务存档', 'Saved missions')),
@@ -134,7 +91,7 @@ class _MissionArchiveState extends State<_MissionArchive> {
             children: [
               TextField(
                 controller: _name,
-                enabled: !_working,
+                enabled: !working,
                 maxLength: 80,
                 decoration: InputDecoration(
                   labelText: tr('任务名称', 'Mission name'),
@@ -146,32 +103,37 @@ class _MissionArchiveState extends State<_MissionArchive> {
                 ),
               ),
               const Divider(),
-              if (_working) const LinearProgressIndicator(),
-              if (_notice case final text?) Text(text),
-              if (!_listed && !_working)
+              if (working) const LinearProgressIndicator(),
+              if (notice case final text?) Text(text),
+              if (!listed && !working)
                 TextButton(
-                  onPressed: _list,
+                  onPressed: () =>
+                      ref.read(missionArchiveProvider.notifier).reload(),
                   child: Text(tr('重试读取列表', 'Retry loading missions')),
                 ),
-              if (_listed && _names.isEmpty)
+              if (listed && names.isEmpty)
                 Text(tr('账号下暂无任务存档', 'No missions saved yet.')),
-              if (_names.isNotEmpty)
+              if (names.isNotEmpty)
                 Text(
                   tr(
                     '选择存档会替换当前航点',
                     'Loading a mission replaces the current waypoints.',
                   ),
                 ),
-              for (final name in _names)
+              for (final name in names)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(name),
                   trailing: const _StationIcon(_StationGlyph.cloudDownload),
-                  onTap: _working ? null : () => _load(name),
+                  onTap: working ? null : () => _load(name),
                 ),
-              if (_next != null)
+              if (next != null)
                 TextButton(
-                  onPressed: _working ? null : () => _list(more: true),
+                  onPressed: working
+                      ? null
+                      : () => unawaited(
+                          ref.read(missionArchiveProvider.notifier).loadMore(),
+                        ),
                   child: Text(tr('加载更多', 'Load more')),
                 ),
             ],
@@ -180,19 +142,19 @@ class _MissionArchiveState extends State<_MissionArchive> {
       ),
       actions: [
         TextButton(
-          onPressed: _saving
+          onPressed: saving
               ? null
               : () {
-                  if (!_saving) Navigator.pop(context);
+                  if (!saving) Navigator.pop(context);
                 },
           child: Text(tr('关闭', 'Close')),
         ),
         FilledButton(
-          onPressed: _working ? null : _save,
+          onPressed: working ? null : _save,
           child: Text(tr('保存当前航点', 'Save current waypoints')),
         ),
       ],
     );
-    return PopScope<StationMission>(canPop: !_saving, child: dialog);
+    return PopScope<StationMission>(canPop: !saving, child: dialog);
   }
 }

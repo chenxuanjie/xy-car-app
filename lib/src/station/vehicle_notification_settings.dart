@@ -1,22 +1,21 @@
-import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_modules.dart';
+import '../state/foundation_providers.dart';
 import 'vehicle_notifications.dart';
 
-class VehicleNotificationSettings extends StatefulWidget {
-  const VehicleNotificationSettings({super.key, required this.preferences});
-
-  final SettingsPreferences preferences;
+class VehicleNotificationSettings extends ConsumerStatefulWidget {
+  const VehicleNotificationSettings({super.key});
 
   @override
-  State<VehicleNotificationSettings> createState() =>
+  ConsumerState<VehicleNotificationSettings> createState() =>
       _VehicleNotificationSettingsState();
 }
 
 class _VehicleNotificationSettingsState
-    extends State<VehicleNotificationSettings> {
+    extends ConsumerState<VehicleNotificationSettings> {
   late final AppLifecycleListener _lifecycle;
   bool? _allowed;
   bool _saving = false;
@@ -84,10 +83,11 @@ class _VehicleNotificationSettingsState
   }
 
   Future<void> _setEnabled(bool enabled) async {
-    if (_saving || widget.preferences.saving) return;
+    final preferences = ref.read(settingsPreferencesProvider);
+    if (_saving || preferences.saving) return;
     setState(() => _saving = true);
     try {
-      await widget.preferences.update(
+      await preferences.update(
         vehicleOnlineNotificationPreference,
         enabled ? 'on' : 'off',
       );
@@ -100,59 +100,54 @@ class _VehicleNotificationSettingsState
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<Map<String, String>>(
-    stream: widget.preferences.changes,
-    initialData: widget.preferences.values,
-    builder: (context, snapshot) {
-      final enabled =
-          snapshot.requireData[vehicleOnlineNotificationPreference] == 'on';
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SwitchListTile.adaptive(
-            title: Text(localized(context, '小车上线', 'Vehicle online')),
-            subtitle: Text(
-              enabled && _allowed == false
-                  ? localized(
-                      context,
-                      '系统通知权限未开启',
-                      'System notifications are disabled',
-                    )
-                  : localized(
-                      context,
-                      '地面站运行时提醒',
-                      'Notify while the ground station is open',
-                    ),
-            ),
-            value: enabled,
-            onChanged: _saving || _permissionBusy ? null : _setEnabled,
+  Widget build(BuildContext context) {
+    final enabled = ref.watch(vehicleOnlineNotificationEnabledProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile.adaptive(
+          title: Text(localized(context, '小车上线', 'Vehicle online')),
+          subtitle: Text(
+            enabled && _allowed == false
+                ? localized(
+                    context,
+                    '系统通知权限未开启',
+                    'System notifications are disabled',
+                  )
+                : localized(
+                    context,
+                    '地面站运行时提醒',
+                    'Notify while the ground station is open',
+                  ),
           ),
-          if (enabled && _allowed == false)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Wrap(
-                children: [
-                  TextButton(
-                    onPressed: _permissionBusy ? null : _requestPermission,
-                    child: Text(
-                      localized(context, '允许系统通知', 'Allow notifications'),
+          value: enabled,
+          onChanged: _saving || _permissionBusy ? null : _setEnabled,
+        ),
+        if (enabled && _allowed == false)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              children: [
+                TextButton(
+                  onPressed: _permissionBusy ? null : _requestPermission,
+                  child: Text(
+                    localized(context, '允许系统通知', 'Allow notifications'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _openSettings,
+                  child: Text(
+                    localized(
+                      context,
+                      '系统通知设置',
+                      'System notification settings',
                     ),
                   ),
-                  TextButton(
-                    onPressed: _openSettings,
-                    child: Text(
-                      localized(
-                        context,
-                        '系统通知设置',
-                        'System notification settings',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-        ],
-      );
-    },
-  );
+          ),
+      ],
+    );
+  }
 }

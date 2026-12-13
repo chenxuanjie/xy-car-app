@@ -49,10 +49,17 @@
 - 切换并销毁旧数据源对象时，将旧对象的 `dispose()` 延迟到 `addPostFrameCallback`（并在宿主 `dispose()` 兜底），确保旧 `ProviderScope` 卸载并完成 `removeListener` 后再销毁底层 `ChangeNotifier`；
 - 对高频刷新的可变集合切片（如 `alerts`、`logs`、`modules`），在通知前先做 `listEquals` 短路判断，未变化时直接跳过拷贝，避免 20 Hz 遥测下的无谓对象分配。
 
+### 3.6 异步列表 + 提交页范式（`AsyncNotifierProvider.autoDispose` + `ref.mounted`）
+对于弹窗/二级页的异步列表、分页、读取和提交（见 `lib/src/state/mission_archive_providers.dart` 的 `MissionArchiveNotifier`）：
+- 用 `AsyncNotifierProvider.autoDispose`（Riverpod 3 已将 `AutoDisposeAsyncNotifier` 统一为 `AsyncNotifier`），页面关闭后自动清理，再次打开时重新拉取；
+- 首屏拉取写在 `Future<T> build()`；分页加载和提交失败时将错误写入状态对象的 `actionError` 字段而非把整个 `state` 覆写为 `AsyncError`，以保留已加载列表供用户重试；
+- 每个 `await` 之后先判断 `if (!ref.mounted) return;`，防止弹窗关闭触发 `autoDispose` 后回写状态；
+- 重表单页（如 `lib/src/station/wifi_page.dart`）保留 `TextEditingController` 和 `FormState` 在 `ConsumerState` 内，仅将账号/连接等跨模块依赖改为 `ref.listen` / 切片 `Consumer`。
+
 ## 4. 目录与测试约定
 
 - `lib/src/state/foundation_providers.dart`：根 `Modules` 注入 + `app-foundation` 桥接（各业务 App 结构保持一致）。
-- `lib/src/state/<domain>_providers.dart`：业务域 Provider 与状态模型（如 `station_providers.dart`、`ccy_providers.dart`）。
-- 单元测试统一使用 Riverpod 3 内置的 `ProviderContainer.test(retry: noProviderRetry, overrides: [...])`（自动释放，无需手写 `addTearDown(container.dispose)`），见 `test/station_providers_test.dart`、`test/ccy_providers_test.dart`。
+- `lib/src/state/<domain>_providers.dart`：业务域 Provider 与状态模型（如 `station_providers.dart`、`ccy_providers.dart`、`mission_archive_providers.dart`）。
+- 单元测试统一使用 Riverpod 3 内置的 `ProviderContainer.test(retry: noProviderRetry, overrides: [...])`（自动释放，无需手写 `addTearDown(container.dispose)`），见 `test/station_providers_test.dart`、`test/ccy_providers_test.dart`、`test/mission_archive_providers_test.dart`。
 - 单页/单组件测试通过 `ProviderScope(overrides: [...])` 只覆写所需切片 Provider，不必构造完整 `StationModules`。
 - 增删依赖后（尤其是 Web 交付工程）记得执行 `dart run app_ai_assistant_services:prepare_web` 并用 `--check` 校验。
