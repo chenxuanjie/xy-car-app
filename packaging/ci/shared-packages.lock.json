@@ -1,61 +1,61 @@
 {
   "schemaVersion": 1,
-  "archiveSha256": "ade9581c08f3bb17c07cd4bee24e94c72d1bedfee73f546e643d510a4544942a",
-  "workspaceCommit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2",
+  "archiveSha256": "a95bb15d12339d085965bf5db34e9fe74c2cf28fc3132a88f6e22045960a5d98",
+  "workspaceCommit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4",
   "packages": [
     {
       "path": "app-foundation/packages/app_ai_assistant",
       "name": "app_ai_assistant",
       "version": "0.1.0",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/app_ai_assistant_services",
       "name": "app_ai_assistant_services",
       "version": "0.1.0",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/app_client",
       "name": "app_client",
       "version": "0.4.0",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/app_core",
       "name": "app_core",
       "version": "0.1.0",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/app_identity",
       "name": "app_identity",
       "version": "0.4.2",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/app_module_api",
       "name": "app_module_api",
       "version": "0.1.0",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/app_settings",
       "name": "app_settings",
       "version": "0.1.0",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/app_update",
       "name": "app_update",
       "version": "0.1.0",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     },
     {
       "path": "app-foundation/packages/speech_to_text_windows",
       "name": "speech_to_text_windows",
       "version": "1.0.0+beta.8",
-      "commit": "ef04ea5779d02c43f068fe9ff4e85fb97919caf2"
+      "commit": "115e2dd55cf8f42fd859af6ac34f3f83a131aef4"
     }
   ],
   "files": {
@@ -183,15 +183,27 @@
     "app-foundation/packages/app_settings/lib/src/settings_transfer_page.dart": "75f7c7e96143650fac2b64d38f2404f782929694b9471af9cb714b0cd5e43ef6",
     "app-foundation/packages/app_settings/lib/src/settings_wide_layout.dart": "948984764a318663d8fb266def2b28158c6622b31944fa3177873c53383b022e",
     "app-foundation/packages/app_settings/pubspec.yaml": "775f271c36ed0e95148e8fbcdedb099bcdd494e7a4da5435b43687d1d11207cd",
-    "app-foundation/packages/app_update/lib/app_update.dart": "97fc44ff9b0ec1f5f4ffeb5421a66bbb272f313506666de962f84048022a66d8",
-    "app-foundation/packages/app_update/lib/installer.dart": "fbe618dedd607a8fabb422d7526cbdc5f666063e8d399511035ff33257e56e1f",
+    "app-foundation/packages/app_update/lib/app_update.dart": "ac999f3191aa7dddf0da0e64da0afcf296781e6c23b1dc2e99d8348d54efe46d",
+    "app-foundation/packages/app_update/lib/installer.dart": "837ed2359fd1003a4d6396577edc3653d83e919ba1dd2a4d420ca8bd840e1c43",
     "app-foundation/packages/app_update/lib/logic.dart": "ac485af107935885a06bf575684541176864280e5cc83a3d4d1a87dd2df3eef6",
+    "app-foundation/packages/app_update/lib/service.dart": "b95a9496d2d23ba1011fc1b273fc1dc5682c13f7852717a0712aa87542c21adb",
     "app-foundation/packages/app_update/lib/src/logic/installed_app_version.dart": "dd9ec81a2e70f7484068a36dd8d34fe277776b56928d746191d01682775fb420",
     "app-foundation/packages/app_update/lib/src/logic/update_artifact.dart": "3b8d1769b03a63855b509465dce2db0d0b3106df73c3c76d36ca851a351d0cc7",
     "app-foundation/packages/app_update/lib/src/logic/update_candidate.dart": "8e6661c51ab9b1c07a9ef0cd330698d18503a66e2adc75356b12821747e32402",
     "app-foundation/packages/app_update/lib/src/logic/update_manifest.dart": "0b3c5304eccb1c897da2320bf5aef678d07c7f75e1c341ca3af8277cc3fe5aef",
     "app-foundation/packages/app_update/lib/src/logic/update_repository.dart": "2e6f6a1eb49f22b5496e4e9c40e9bc7530004f1be4b0d84b32326bbbf9485d65",
+    "app-foundation/packages/app_update/lib/src/service/app_update_models.dart": "3032b7deca5f9f21066d6c17303198719eb34e9c4444efd60e67c7d06ebaf5bf",
+    "app-foundation/packages/app_update/lib/src/service/app_update_service.dart": "db56a73ee3ed899b0cca37a9b22336d894b71b192b244152e2a4ddd68a6bc5b3",
+    "app-foundation/packages/app_update/lib/src/service/app_update_suppression_store.dart": "c349275ec9433729666447d1aac6b9c7534716d44ad9655b974cd49560b92387",
+    "app-foundation/packages/app_update/lib/src/service/native_android_update_service.dart": "1ffa3751d98a353924f1bf90a46eba27d6fa00d475108f67174155b727894e49",
+    "app-foundation/packages/app_update/lib/src/service/native_android_update_service_io.dart": "c6453bf32d25417ff83853d8b811e38c5f12bf51220cb90e1b6655d30c6e1de6",
+    "app-foundation/packages/app_update/lib/src/service/native_android_update_service_stub.dart": "480480e8dbe01c1b49a01a827642bc7a9f127a845437b153bce57d77c133ca15",
+    "app-foundation/packages/app_update/lib/src/service/native_app_update_config.dart": "4c67496292de03ad41545e821952077a32a15b14bd2ea9177aa447e4cba6d65c",
+    "app-foundation/packages/app_update/lib/src/service/native_app_update_service.dart": "22803d7ea50a8113a91bb8b9397e0ce145b069e1622ddc470ddb9eaf7b4eb0dc",
+    "app-foundation/packages/app_update/lib/src/service/native_app_update_service_io.dart": "5590187ac8469f9fdc21534b0196dd334d3e4bcc7bb9af0fc6a27b1fe698038d",
+    "app-foundation/packages/app_update/lib/src/service/native_app_update_service_stub.dart": "7757e02a3ba3a7e806a0cd0dbd4c73557086a15979ad04f18463ab592e88282b",
     "app-foundation/packages/app_update/lib/src/transfer/android_update_installer.dart": "ee6fe019d2082a27e363dbce5544e3d954cf410608a59ac312b6a37c547ea919",
+    "app-foundation/packages/app_update/lib/src/transfer/platform_android_install_permission_handler.dart": "20f6b32da30dbacc3a28523f1c2547769b7ae33f6ee33e78b2bb904e107e1c46",
     "app-foundation/packages/app_update/lib/src/transfer/remote_update_exception.dart": "2907ae36cf971f88813a740f3c7ad6f632b1ecbd6fe7250c7181c13d7be5eb88",
     "app-foundation/packages/app_update/lib/src/transfer/remote_updater.dart": "4cfb4e0c92f6754907cc4e937538aa9932c95f4cf753ce0fbb2b623d045483a4",
     "app-foundation/packages/app_update/lib/src/transfer/update_cancellation_token.dart": "423eeb73076b6d12317c3e750f450aaca894e3f6afc24a5a0bec6239750db7e9",
@@ -200,15 +212,24 @@
     "app-foundation/packages/app_update/lib/src/transfer/update_source.dart": "853365149f11e4971ee20199a5a3a355ba160e18f0ef9d7ed37619a39889440a",
     "app-foundation/packages/app_update/lib/src/transfer/update_state.dart": "89e8b92027fa32f0edadfe32e7c6cf606a3cb16c37f8d2adee0e58b94330307a",
     "app-foundation/packages/app_update/lib/src/transfer/windows_update_installer.dart": "6a8fb4c1a675a81d0ea572de219af7360c37aeb46a667989fd8a81299ad3d788",
-    "app-foundation/packages/app_update/lib/src/update_localizations.dart": "54fa4ea499cf5f9225d69e74d945e5b270da06c1533890a3f0aa4abaeba464de",
+    "app-foundation/packages/app_update/lib/src/ui/app_about_config.dart": "21d614bd0c30b43f663db6e53481663a4ed8db38d4653b8e58a424a1f71a1fe0",
+    "app-foundation/packages/app_update/lib/src/ui/app_about_page.dart": "7eb7f08bcca91a6912e75f6970260d853a7710fdd418e5f617c408ff07f4fb82",
+    "app-foundation/packages/app_update/lib/src/ui/app_about_settings_tile.dart": "bb69824421b99c6c507441a2555e888b908edb055c0e01db2a98850c592105a8",
+    "app-foundation/packages/app_update/lib/src/ui/app_startup_update_prompt.dart": "d5808a72c76c0a62a7af100af189337f4ea15322aef3213143fe286f7ac597c4",
+    "app-foundation/packages/app_update/lib/src/ui/app_update_content.dart": "ca628f35ce2fb7494b19c96614d525c4d50fc28739a25956fc3284929045e996",
+    "app-foundation/packages/app_update/lib/src/ui/app_update_theme.dart": "770f957149f9006757778b0b0ac8b7c6d971c9ec89ab845f2032b29e1127e4ed",
+    "app-foundation/packages/app_update/lib/src/ui/update_about_scaffold.dart": "99a8f83537932071c5d67fe323d4b9a35d61584b3403872266bc59a229cc7224",
+    "app-foundation/packages/app_update/lib/src/ui/update_release_body.dart": "297b741874fe56fbe0295780843c16548d299551af920b6fda532e7fbb832e9f",
+    "app-foundation/packages/app_update/lib/src/ui/update_startup_dialog.dart": "a86532250415db492412ef1bc0919e5e72f29d17f2df9a6ca206e7d65111d7eb",
+    "app-foundation/packages/app_update/lib/src/update_localizations.dart": "f9e9116fab7a3a1944793727b002f1571dac02928792f5fa0153104a93d05dda",
     "app-foundation/packages/app_update/lib/src/update_module.dart": "f2e4b8748a348c81c73157c225b68382d25feed1f0e6db10ce8b829a6a58fa9e",
-    "app-foundation/packages/app_update/lib/src/update_page.dart": "b2c97a7eb1ff3d739f4ee0108543eafbe42296477c4fb83abf930c338a80ef17",
-    "app-foundation/packages/app_update/lib/src/update_release_content.dart": "feed23e734c342a1b8ec581161c2ca0950f7849f994045d4de502c56a1d68148",
-    "app-foundation/packages/app_update/lib/src/update_startup_prompt.dart": "6127c999077d0520dddaad7577e2c56e2e9ad162ab9e43755efe986961860e20",
+    "app-foundation/packages/app_update/lib/src/update_page.dart": "1ce01531d51251bd17d522178bc943262d67e386043d8b53d899970415b94dfe",
+    "app-foundation/packages/app_update/lib/src/update_release_content.dart": "f1914f2c7bd40c8e989126cc99acaee9cd559c84fe756c742a87b5207a3ff828",
+    "app-foundation/packages/app_update/lib/src/update_startup_prompt.dart": "656417103cb4b5c699dbe8a2ed0414c06e12ee8799f36092c3e78d5fbdc3db58",
     "app-foundation/packages/app_update/lib/src/update_transfer_feedback.dart": "3e390b4c5e14575dad21f56a0d81db069742ed793709287ee01ebe8650406d44",
     "app-foundation/packages/app_update/lib/src/update_view_model.dart": "3f0404a0c9701c87b7dbec4f2a6a2e7c1cbe43add67dd126cbeba763e2bf5c3a",
     "app-foundation/packages/app_update/lib/transfer.dart": "0e912c961d5b6dcd27210bd0553a7c395d4f5e493808c50ae216a06e0765e11c",
-    "app-foundation/packages/app_update/pubspec.yaml": "bee2404f2c3811b7e362d8ff8b43b9b3619d0e1a41667e167dcfe63bdfedb212",
+    "app-foundation/packages/app_update/pubspec.yaml": "4a6b6bc357d3c0679bb265d9f65428ebf3af12987108e02cf3d2d15434abb1de",
     "app-foundation/packages/speech_to_text_windows/LICENSE": "1bfdd91c9890caeca156f925ac83f92e615c05a9279e43c5f85abbbf3a3402fc",
     "app-foundation/packages/speech_to_text_windows/lib/speech_to_text_windows.dart": "26ea841d3f04b8934e72e7784b40f34c340b674edcdf14c1763ee69383d67c9c",
     "app-foundation/packages/speech_to_text_windows/pubspec.yaml": "7934190c069ff20245a3f6d5a69df97f667ed2f2555601719421b47a65b099b2",
