@@ -11,10 +11,14 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'src/app_modules.dart';
+import 'src/state/foundation_providers.dart';
+import 'src/state/station_providers.dart';
 import 'src/ccy/ccy_preview.dart';
 import 'src/ccy/config/config_designer_page.dart';
 import 'src/ccy/config/config_live_page.dart';
@@ -136,10 +140,12 @@ class XYCarApp extends StatefulWidget {
     super.key,
     required this.modules,
     this.newVehicleTransport = WebSocketTransport.new,
+    this.providerOverrides = const [],
   });
 
   final StationModules modules;
   final Transport Function() newVehicleTransport;
+  final List<Override> providerOverrides;
 
   @override
   State<XYCarApp> createState() => _XYCarAppState();
@@ -157,71 +163,54 @@ class _XYCarAppState extends State<XYCarApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final modules = widget.modules;
-    final preferences = modules.settings.preferences;
-    return StreamBuilder<Map<String, String>>(
-      stream: preferences.changes,
-      initialData: preferences.values,
-      builder: (context, snapshot) => MaterialApp.router(
-        title: 'XY-CAR',
-        debugShowCheckedModeBanner: false,
-        locale: Locale(snapshot.requireData[languagePreference]!),
-        localizationsDelegates: [
-          ...GlobalMaterialLocalizations.delegates,
-          ...modules.updates.localizationsDelegates,
-          AssistantLocalizations.delegate,
-        ],
-        supportedLocales: const [Locale('zh'), Locale('en')],
-        theme: _stationAppTheme(
-          ccy: snapshot.requireData[wideWebThemePreference] == 'ccy',
-        ),
-        routerConfig: _navigation.config,
+  Widget build(BuildContext context) => ProviderScope(
+    retry: noProviderRetry,
+    overrides: [
+      stationModulesProvider.overrideWithValue(widget.modules),
+      vehicleTransportFactoryProvider.overrideWithValue(
+        widget.newVehicleTransport,
       ),
-    );
-  }
+      ...widget.providerOverrides,
+    ],
+    child: _StationMaterialApp(navigation: _navigation),
+  );
 
-  Widget _buildStation(BuildContext context) {
-    final modules = widget.modules;
-    final preferences = modules.settings.preferences;
-    return StreamBuilder<Map<String, String>>(
-      stream: preferences.changes,
-      initialData: preferences.values,
-      builder: (context, snapshot) {
-        final values = snapshot.requireData;
-        return _Station(
-          modules: modules,
-          navigation: _navigation,
-          videoRoutes: _videoRoutes,
-          newVehicleTransport: widget.newVehicleTransport,
-          ccyThemeSelected: values[wideWebThemePreference] == 'ccy',
-          videoProfile: VideoProfile(
-            resolution: VideoResolution.fromPreference(
-              values[videoResolutionPreference]!,
-            ),
-            frameRate: VideoFrameRate.fromPreference(
-              values[videoFrameRatePreference]!,
-            ),
-          ),
-          showVideoLatency: kIsWeb && values[videoLatencyPreference] == 'on',
-          visionMode: VisionMode.values.byName(
-            values[videoDetectionPreference]!,
-          ),
-          onlyPeople: values[videoDetectionClassesPreference] == 'person',
-          videoFit: VideoFit.values.byName(values[videoFitPreference]!),
-        );
-      },
+  Widget _buildStation(BuildContext context) =>
+      _Station(navigation: _navigation, videoRoutes: _videoRoutes);
+}
+
+class _StationMaterialApp extends ConsumerWidget {
+  const _StationMaterialApp({required this.navigation});
+
+  final StationNavigation navigation;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final modules = ref.watch(stationModulesProvider);
+    final locale = ref.watch(localeProvider);
+    final ccy = ref.watch(ccyThemeSelectedProvider);
+    return MaterialApp.router(
+      title: 'XY-CAR',
+      debugShowCheckedModeBanner: false,
+      locale: locale,
+      localizationsDelegates: [
+        ...GlobalMaterialLocalizations.delegates,
+        ...modules.updates.localizationsDelegates,
+        AssistantLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('zh'), Locale('en')],
+      theme: _stationAppTheme(ccy: ccy),
+      routerConfig: navigation.config,
     );
   }
 }
 
-class _UpdateScreen extends StatelessWidget {
-  const _UpdateScreen({required this.modules});
-
-  final StationModules modules;
+class _UpdateScreen extends ConsumerWidget {
+  const _UpdateScreen();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final modules = ref.watch(stationModulesProvider);
     final source = modules.updateSource;
     return StreamBuilder<StationUpdateTransfer?>(
       stream: source?.transfers,
@@ -240,42 +229,23 @@ class _UpdateScreen extends StatelessWidget {
   }
 }
 
-class _Station extends StatefulWidget {
-  const _Station({
-    required this.modules,
-    required this.navigation,
-    required this.videoRoutes,
-    required this.newVehicleTransport,
-    required this.ccyThemeSelected,
-    required this.videoProfile,
-    required this.showVideoLatency,
-    required this.visionMode,
-    required this.onlyPeople,
-    required this.videoFit,
-  });
+class _Station extends ConsumerStatefulWidget {
+  const _Station({required this.navigation, required this.videoRoutes});
 
-  final StationModules modules;
   final StationNavigation navigation;
   final RouteObserver<PageRoute<dynamic>> videoRoutes;
-  final Transport Function() newVehicleTransport;
-  final bool ccyThemeSelected;
-  final VideoProfile videoProfile;
-  final bool showVideoLatency;
-  final VisionMode visionMode;
-  final bool onlyPeople;
-  final VideoFit videoFit;
 
   @override
-  State<_Station> createState() => _StationState();
+  ConsumerState<_Station> createState() => _StationState();
 }
 
-class _StationState extends State<_Station> {
+class _StationState extends ConsumerState<_Station> {
   static const _desktopMinimumWidth = 960.0;
 
-  StationModules get _modules => widget.modules;
-  StationDataClient get _stationData => _modules.data;
-  late final _vehicleLink = Store(newTransport: widget.newVehicleTransport);
-  final _videoZoom = VideoZoom();
+  StationModules get _modules => ref.read(stationModulesProvider);
+  StationDataClient get _stationData => ref.read(stationDataClientProvider);
+  Store get _vehicleLink => ref.read(vehicleStoreProvider);
+  StationVehicles get _vehicles => ref.read(stationVehiclesProvider);
   final _videoKey = GlobalKey<VehicleVideoState>();
   final _fullscreenFocus = FocusNode();
   late final _browserFullscreen = CameraFullscreen(() {
@@ -285,29 +255,9 @@ class _StationState extends State<_Station> {
   });
   late bool _wideCamera = _section != StationLocation.map;
   bool _cameraFullscreen = false;
-  int _videoSelectionRevision = 0;
-  CameraCaptureMode? _captureMode;
-  late final _vehicles = StationVehicles(
-    directory: _modules.vehicleDirectory,
-    link: _vehicleLink,
-    saved: _modules.savedVehicles,
-    autoConnectOnStartup: !isBoardWeb,
-    onlineMonitor: VehicleNotifications.supported
-        ? VehicleOnlineMonitor(
-            (id) => VehicleNotifications.showOnline(id, english: _english),
-          )
-        : null,
-  );
   AppLifecycleListener? _notificationLifecycle;
-  StreamSubscription<Map<String, String>>? _notificationPreference;
-  final _waypoints = <Offset>[];
   final _logs = <String>[];
-  String _missionName = '';
-  bool _accountMission = false;
   bool get _english => Localizations.localeOf(context).languageCode == 'en';
-  String? _verifiedAccount;
-  String? _assistantAccount;
-  int _accountGeneration = 0;
   bool get _showLogs => _section == StationLocation.logs;
   bool _developerLogs = false;
   bool _stream = false;
@@ -323,22 +273,19 @@ class _StationState extends State<_Station> {
   @override
   void initState() {
     super.initState();
-    _modules.identity.addListener(_observeAccount);
-    _observeAccount();
-    _vehicleLink.addListener(_observeVideoSelection);
+    // Activate reactive listeners for mission cleanup and video zoom resets
+    // before startup callbacks trigger identity/vehicle changes.
+    ref.read(stationMissionProvider);
+    ref.read(videoZoomProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_modules.identity.initialize());
+      unawaited(ref.read(identityControllerProvider).initialize());
       if (isBoardWeb) {
         _vehicles.connect(_boardVehicle);
       } else {
         _vehicles.start();
       }
       if (VehicleNotifications.supported) {
-        final preferences = _modules.settings.preferences;
-        _notificationPreference = preferences.changes.listen(
-          (_) => _syncVehicleNotifications(),
-        );
         _notificationLifecycle = AppLifecycleListener(
           onStateChange: (_) => _syncVehicleNotifications(),
         );
@@ -355,45 +302,13 @@ class _StationState extends State<_Station> {
         state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive;
     _vehicles.monitorOnline(
-      foreground &&
-          _modules
-                  .settings
-                  .preferences
-                  .values[vehicleOnlineNotificationPreference] ==
-              'on',
+      foreground && ref.read(vehicleOnlineNotificationEnabledProvider),
     );
-  }
-
-  void _observeAccount() {
-    final identity = _modules.identity;
-    if (identity.phase == IdentityStatus.restoring) return;
-    final next = identity.isVerified ? identity.user?.id : null;
-    final historyAccount = identity.phase == IdentityStatus.offlineCached
-        ? identity.user?.id
-        : next;
-    if (_assistantAccount != historyAccount || _verifiedAccount != next) {
-      _assistantAccount = historyAccount;
-      _modules.assistant.reset();
-    }
-    if (_verifiedAccount != next) {
-      _verifiedAccount = next;
-      _accountChanged();
-    }
-  }
-
-  void _observeVideoSelection() {
-    final revision = _vehicleLink.vehicleSelectionRevision;
-    final mode = _vehicleLink.captureMode;
-    if (_captureMode != mode) setState(() => _captureMode = mode);
-    if (_videoSelectionRevision == revision) return;
-    _videoSelectionRevision = revision;
-    _videoZoom.reset();
   }
 
   @override
   void didUpdateWidget(_Station oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.videoFit != widget.videoFit) _videoZoom.reset();
     if (_section == StationLocation.map) _wideCamera = false;
     if (_section == StationLocation.camera) _wideCamera = true;
   }
@@ -411,13 +326,7 @@ class _StationState extends State<_Station> {
 
   @override
   void dispose() {
-    _modules.identity.removeListener(_observeAccount);
     _notificationLifecycle?.dispose();
-    unawaited(_notificationPreference?.cancel());
-    _vehicles.dispose();
-    _vehicleLink.removeListener(_observeVideoSelection);
-    _vehicleLink.dispose();
-    _videoZoom.dispose();
     _fullscreenFocus.dispose();
     if (_cameraFullscreen) unawaited(_browserFullscreen.exit());
     super.dispose();
@@ -470,39 +379,24 @@ class _StationState extends State<_Station> {
   }
 
   void _addWaypoint(Offset point) {
-    setState(() => _waypoints.add(point));
-  }
-
-  void _accountChanged() {
-    _accountGeneration++;
-    _stationData.reset();
-    setState(() {
-      if (_accountMission) {
-        _missionName = '';
-        _waypoints.clear();
-        _accountMission = false;
-      }
-    });
+    ref.read(stationMissionProvider.notifier).addWaypoint(point);
   }
 
   Future<void> _openMissionArchive() async {
-    final generation = _accountGeneration;
+    final mission = ref.read(stationMissionProvider);
+    final generation = mission.accountGeneration;
     final result = await showDialog<StationMission>(
       context: _navigatorContext,
       builder: (context) => _MissionArchive(
         tr: tr,
         client: _stationData,
-        current: (name: _missionName, waypoints: List.of(_waypoints)),
+        current: mission.snapshot,
       ),
     );
-    if (!mounted || result == null || generation != _accountGeneration) return;
-    setState(() {
-      _missionName = result.name;
-      _accountMission = true;
-      _waypoints
-        ..clear()
-        ..addAll(result.waypoints);
-    });
+    if (!mounted || result == null) return;
+    ref
+        .read(stationMissionProvider.notifier)
+        .applyAccountMission(result, expectedGeneration: generation);
   }
 
   void _chart() {
@@ -583,14 +477,26 @@ class _StationState extends State<_Station> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => _buildNavigator(
-      context,
-      compact:
-          constraints.maxWidth - MediaQuery.paddingOf(context).horizontal <
-          _desktopMinimumWidth,
-    ),
-  );
+  Widget build(BuildContext context) {
+    ref.listen(assistantAccountScopeProvider, (previous, next) {
+      if (previous != next) {
+        ref.read(stationAssistantProvider).reset();
+      }
+    });
+    if (VehicleNotifications.supported) {
+      ref.listen(vehicleOnlineNotificationEnabledProvider, (_, _) {
+        _syncVehicleNotifications();
+      });
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildNavigator(
+        context,
+        compact:
+            constraints.maxWidth - MediaQuery.paddingOf(context).horizontal <
+            _desktopMinimumWidth,
+      ),
+    );
+  }
 
   Widget _buildNavigator(BuildContext context, {required bool compact}) {
     return Navigator(
@@ -633,10 +539,13 @@ class _StationState extends State<_Station> {
     child: _assistant(),
   );
 
-  Widget _assistant() => ListenableBuilder(
-    listenable: _modules.identity,
-    builder: (context, _) {
-      final phase = _modules.identity.phase;
+  Widget _assistant() => Consumer(
+    builder: (context, ref, _) {
+      final phase = ref.watch(
+        accountSnapshotProvider.select((snapshot) => snapshot.phase),
+      );
+      final identity = ref.watch(identityControllerProvider);
+      final assistant = ref.watch(stationAssistantProvider);
       return Column(
         children: [
           if (phase == IdentityStatus.offlineCached)
@@ -646,13 +555,13 @@ class _StationState extends State<_Station> {
               ),
               actions: [
                 TextButton(
-                  onPressed: _modules.identity.restore,
+                  onPressed: identity.restore,
                   child: Text(tr('重试登录', 'Retry sign-in')),
                 ),
               ],
             ),
           Expanded(
-            child: _modules.assistant.buildTab(
+            child: assistant.buildTab(
               onConfigureModels: _openAssistantSettings,
               historyLoading:
                   phase == IdentityStatus.initial ||
@@ -668,81 +577,89 @@ class _StationState extends State<_Station> {
       MaterialPage<void>(
         key: ValueKey(location),
         name: location.path,
-        child: Builder(
-          builder: (context) => switch (location) {
-            StationLocation.account => _settingsDestination(
-              _modules,
-              title: localized(context, '账号', 'Account'),
-              tag: 'ACCOUNT',
-              child: IdentityPage(
-                controller: _modules.identity,
-                savedLogins: _modules.savedLogins,
-                signedInStatus: _modules.assistant.buildAccountSyncStatus(),
-                serviceAddress: _modules.canConfigureAccount
-                    ? _modules.accountOrigin
-                    : null,
-                onSaveServiceAddress: _modules.canConfigureAccount
-                    ? _modules.configureAccount
+        child: Consumer(
+          builder: (context, ref, _) {
+            final ccy = ref.watch(ccyThemeSelectedProvider);
+            return switch (location) {
+              StationLocation.account => _settingsDestination(
+                ccy: ccy,
+                title: localized(context, '账号', 'Account'),
+                tag: 'ACCOUNT',
+                child: IdentityPage(
+                  controller: _modules.identity,
+                  savedLogins: _modules.savedLogins,
+                  signedInStatus: _modules.assistant.buildAccountSyncStatus(),
+                  serviceAddress: _modules.canConfigureAccount
+                      ? _modules.accountOrigin
+                      : null,
+                  onSaveServiceAddress: _modules.canConfigureAccount
+                      ? _modules.configureAccount
+                      : null,
+                ),
+              ),
+              StationLocation.update => _settingsDestination(
+                ccy: ccy,
+                title: localized(context, '软件更新', 'Software update'),
+                tag: 'UPDATE',
+                child: const _UpdateScreen(),
+              ),
+              StationLocation.wifi => _settingsDestination(
+                ccy: ccy,
+                title: 'Wi-Fi',
+                tag: 'NETWORK',
+                child: WifiPage(
+                  link: _vehicleLink,
+                  identity: _modules.identity,
+                  profiles: _modules.wifiProfiles,
+                  serviceScope: kIsWeb
+                      ? Uri.base.origin
+                      : _modules.accountOrigin,
+                  onSelectVehicle: _deviceSettings,
+                  showAppBar: !ccy,
+                ),
+              ),
+              StationLocation.aiService
+                  when !ccy &&
+                      MediaQuery.sizeOf(context).width < _settingsWideWidth =>
+                const _StationAiServiceSettings(fullPage: true),
+              _ => _StationSettingsPage(
+                onOpenDevices: _deviceSettings,
+                initialGroupId: location == StationLocation.aiService
+                    ? _aiServiceGroup
                     : null,
               ),
-            ),
-            StationLocation.update => _settingsDestination(
-              _modules,
-              title: localized(context, '软件更新', 'Software update'),
-              tag: 'UPDATE',
-              child: _UpdateScreen(modules: _modules),
-            ),
-            StationLocation.wifi => _settingsDestination(
-              _modules,
-              title: 'Wi-Fi',
-              tag: 'NETWORK',
-              child: WifiPage(
-                link: _vehicleLink,
-                identity: _modules.identity,
-                profiles: _modules.wifiProfiles,
-                serviceScope: kIsWeb ? Uri.base.origin : _modules.accountOrigin,
-                onSelectVehicle: _deviceSettings,
-                showAppBar: !_modules.usesCcySettings,
-              ),
-            ),
-            StationLocation.aiService
-                when !_modules.usesCcySettings &&
-                    MediaQuery.sizeOf(context).width < _settingsWideWidth =>
-              _StationAiServiceSettings(modules: _modules, fullPage: true),
-            _ => _StationSettingsPage(
-              modules: _modules,
-              store: _vehicleLink,
-              onOpenDevices: _deviceSettings,
-              initialGroupId: location == StationLocation.aiService
-                  ? _aiServiceGroup
-                  : null,
-            ),
+            };
           },
         ),
       );
 
-  Widget _home() => LayoutBuilder(
-    builder: (context, constraints) {
-      if (kIsWeb &&
-          widget.ccyThemeSelected &&
-          constraints.maxWidth >= ccyMinimumWidth) {
-        return CcyPreview(
-          store: _vehicleLink,
-          video: _video(),
-          videoActions: _videoActions(dense: true),
-          onStationSettings: _settings,
-          onThemeSettings: _showThemeSettings,
-          onVehicleSettings: () => unawaited(_deviceSettings(context)),
-          onAssistant: _openAssistant,
-          mode: _section == StationLocation.monitor ? 'monitor' : 'play',
-          onModeChanged: (mode) => _navigation.show(
-            mode == 'monitor'
-                ? StationLocation.monitor
-                : StationLocation.camera,
-          ),
-        );
-      }
-      return _classicStation();
+  Widget _home() => Consumer(
+    builder: (context, ref, _) {
+      final ccyThemeSelected = ref.watch(ccyThemeSelectedProvider);
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          if (kIsWeb &&
+              ccyThemeSelected &&
+              constraints.maxWidth >= ccyMinimumWidth) {
+            return CcyPreview(
+              store: _vehicleLink,
+              video: _video(),
+              videoActions: _videoActions(dense: true),
+              onStationSettings: _settings,
+              onThemeSettings: _showThemeSettings,
+              onVehicleSettings: () => unawaited(_deviceSettings(context)),
+              onAssistant: _openAssistant,
+              mode: _section == StationLocation.monitor ? 'monitor' : 'play',
+              onModeChanged: (mode) => _navigation.show(
+                mode == 'monitor'
+                    ? StationLocation.monitor
+                    : StationLocation.camera,
+              ),
+            );
+          }
+          return _classicStation();
+        },
+      );
     },
   );
 
@@ -788,23 +705,24 @@ class _StationState extends State<_Station> {
     );
   }
 
-  Widget _sidebar() {
-    return _Sidebar(
+  Widget _sidebar() => Consumer(
+    builder: (context, ref, _) => _Sidebar(
       tr: tr,
-      vehicleLink: _vehicleLink,
       stream: _stream,
       receive: _receive,
       automatic: _automatic,
       loop: _loop,
-      waypointCount: _waypoints.length,
+      waypointCount: ref.watch(
+        stationMissionProvider.select((mission) => mission.waypoints.length),
+      ),
       onStream: () => setState(() => _stream = !_stream),
       onReceive: () => setState(() => _receive = !_receive),
       onMode: (value) => setState(() => _automatic = value),
       onLoop: (value) => setState(() => _loop = value),
       onSend: _unavailable,
       onOpenMissions: _openMissionArchive,
-    );
-  }
+    ),
+  );
 
   Widget _logPanel({VoidCallback? onClose}) {
     return _Logs(
@@ -821,53 +739,73 @@ class _StationState extends State<_Station> {
   Widget _workspace({required bool mobile}) {
     final camera = mobile ? _section == StationLocation.camera : _wideCamera;
     final fullscreen = !mobile && _cameraFullscreen;
-    return LayoutBuilder(
-      builder: (context, box) => _Workspace(
-        tr: tr,
-        mobile: mobile,
-        compact: box.maxWidth < 400,
-        camera: camera,
-        fullscreen: fullscreen,
-        video: _video(shown: camera),
-        fullscreenVideoActions: fullscreen ? _videoActions() : null,
-        foreground: mobile && _showLogs ? _logPanel() : null,
-        adding: _adding,
-        waypoints: _waypoints,
-        onSelectView: (camera) => _navigation.show(
-          camera ? StationLocation.camera : StationLocation.map,
-        ),
-        onToggleFullscreen: !mobile && camera ? _toggleCameraFullscreen : null,
-        onChangeMode: (adding) => setState(() => _adding = adding),
-        onAdd: _addWaypoint,
-        onRemove: (index) => setState(() => _waypoints.removeAt(index)),
-        onClear: () => setState(_waypoints.clear),
-        onOpenChart: _chart,
-      ),
+    return Consumer(
+      builder: (context, ref, _) {
+        final waypoints = ref.watch(
+          stationMissionProvider.select((mission) => mission.waypoints),
+        );
+        return LayoutBuilder(
+          builder: (context, box) => _Workspace(
+            tr: tr,
+            mobile: mobile,
+            compact: box.maxWidth < 400,
+            camera: camera,
+            fullscreen: fullscreen,
+            video: _video(shown: camera),
+            fullscreenVideoActions: fullscreen ? _videoActions() : null,
+            foreground: mobile && _showLogs ? _logPanel() : null,
+            adding: _adding,
+            waypoints: waypoints,
+            onSelectView: (camera) => _navigation.show(
+              camera ? StationLocation.camera : StationLocation.map,
+            ),
+            onToggleFullscreen: !mobile && camera
+                ? _toggleCameraFullscreen
+                : null,
+            onChangeMode: (adding) => setState(() => _adding = adding),
+            onAdd: _addWaypoint,
+            onRemove: (index) => ref
+                .read(stationMissionProvider.notifier)
+                .removeWaypointAt(index),
+            onClear: () =>
+                ref.read(stationMissionProvider.notifier).clearWaypoints(),
+            onOpenChart: _chart,
+          ),
+        );
+      },
     );
   }
 
-  Widget _video({bool shown = true}) => VehicleVideo(
-    key: _videoKey,
-    store: _vehicleLink,
-    routes: widget.videoRoutes,
-    profile: (_captureMode ?? CameraCaptureMode.fullHd).output(
-      widget.videoProfile,
-    ),
-    showLatency: widget.showVideoLatency,
-    visionMode: _captureMode == CameraCaptureMode.fullHd
-        ? widget.visionMode
-        : VisionMode.none,
-    onlyPeople: widget.onlyPeople,
-    zoom: _videoZoom,
-    fit: widget.videoFit,
-    shown: shown,
+  Widget _video({bool shown = true}) => Consumer(
+    builder: (context, ref, _) {
+      final video = ref.watch(videoConfigProvider);
+      final captureMode = ref.watch(cameraCaptureModeProvider);
+      return VehicleVideo(
+        key: _videoKey,
+        store: ref.watch(vehicleStoreProvider),
+        routes: widget.videoRoutes,
+        profile: (captureMode ?? CameraCaptureMode.fullHd).output(
+          video.profile,
+        ),
+        showLatency: video.showLatency,
+        visionMode: captureMode == CameraCaptureMode.fullHd
+            ? video.visionMode
+            : VisionMode.none,
+        onlyPeople: video.onlyPeople,
+        zoom: ref.watch(videoZoomProvider),
+        fit: video.fit,
+        shown: shown,
+      );
+    },
   );
 
-  Widget _videoActions({bool dense = false}) => VideoToolbarActions(
-    zoom: _videoZoom,
-    fit: widget.videoFit,
-    onToggleFit: _toggleVideoFit,
-    dense: dense,
+  Widget _videoActions({bool dense = false}) => Consumer(
+    builder: (context, ref, _) => VideoToolbarActions(
+      zoom: ref.watch(videoZoomProvider),
+      fit: ref.watch(videoConfigProvider.select((video) => video.fit)),
+      onToggleFit: _toggleVideoFit,
+      dense: dense,
+    ),
   );
 
   void _toggleCameraFullscreen() {
@@ -1021,13 +959,9 @@ class _StationState extends State<_Station> {
                     children: [
                       _VehicleLinkStatus(
                         tr: tr,
-                        store: _vehicleLink,
                         idleLabel: tr('车辆连接', 'Vehicle link'),
                       ),
-                      _DeviceTemperatureText(
-                        store: _vehicleLink,
-                        label: tr('设备温度', 'Device temp.'),
-                      ),
+                      _DeviceTemperatureText(label: tr('设备温度', 'Device temp.')),
                     ],
                   ),
                 ),
@@ -1066,9 +1000,13 @@ class _StationState extends State<_Station> {
               Visibility(
                 visible: assistant,
                 maintainState: true,
-                child: Theme(
-                  data: _stationAppTheme(ccy: widget.ccyThemeSelected),
-                  child: _assistant(),
+                child: Consumer(
+                  builder: (context, ref, _) => Theme(
+                    data: _stationAppTheme(
+                      ccy: ref.watch(ccyThemeSelectedProvider),
+                    ),
+                    child: _assistant(),
+                  ),
                 ),
               ),
             ],

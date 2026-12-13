@@ -247,72 +247,60 @@ class _PanelTitle extends StatelessWidget {
   }
 }
 
-class _VehicleLinkStatus extends StatelessWidget {
-  const _VehicleLinkStatus({
-    required this.tr,
-    required this.store,
-    this.idleLabel,
-  });
+class _VehicleLinkStatus extends ConsumerWidget {
+  const _VehicleLinkStatus({required this.tr, this.idleLabel});
 
   final _Translate tr;
-  final Store store;
   final String? idleLabel;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
-    builder: (context, _) {
-      final rtt = store.rttMs;
-      final error = store.linkError;
-      final label = switch (store.link) {
-        Link.disconnected when error != null => tr('连接失败', 'LINK ERROR'),
-        Link.disconnected => idleLabel ?? tr('离线', 'OFFLINE'),
-        Link.connecting => tr('连接中', 'CONNECTING'),
-        Link.connected when rtt == null => tr('等待延迟', 'WAITING'),
-        Link.connected => switch (store.activeRoute) {
-          VehicleRoute.lan => '${tr('局域网', 'LAN')} · $rtt ms',
-          VehicleRoute.remote => '${tr('外网', 'Remote')} · $rtt ms',
-          VehicleRoute.hotspot => '${tr('热点', 'Hotspot')} · $rtt ms',
-          null => '$rtt ms',
-        },
-      };
-      final color = rtt == null ? _yellow : _cyan;
-      return Tooltip(
-        message: error ?? tr('WebSocket 往返延迟', 'WebSocket round-trip latency'),
-        child: Text(label, style: TextStyle(color: color, fontSize: 11)),
-      );
-    },
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(vehicleLinkStatusProvider);
+    final rtt = status.rttMs;
+    final error = status.linkError;
+    final label = switch (status.link) {
+      Link.disconnected when error != null => tr('连接失败', 'LINK ERROR'),
+      Link.disconnected => idleLabel ?? tr('离线', 'OFFLINE'),
+      Link.connecting => tr('连接中', 'CONNECTING'),
+      Link.connected when rtt == null => tr('等待延迟', 'WAITING'),
+      Link.connected => switch (status.activeRoute) {
+        VehicleRoute.lan => '${tr('局域网', 'LAN')} · $rtt ms',
+        VehicleRoute.remote => '${tr('外网', 'Remote')} · $rtt ms',
+        VehicleRoute.hotspot => '${tr('热点', 'Hotspot')} · $rtt ms',
+        null => '$rtt ms',
+      },
+    };
+    final color = rtt == null ? _yellow : _cyan;
+    return Tooltip(
+      message: error ?? tr('WebSocket 往返延迟', 'WebSocket round-trip latency'),
+      child: Text(label, style: TextStyle(color: color, fontSize: 11)),
+    );
+  }
 }
 
-class _DeviceTemperatureText extends StatelessWidget {
-  const _DeviceTemperatureText({required this.store, this.label});
+class _DeviceTemperatureText extends ConsumerWidget {
+  const _DeviceTemperatureText({this.label});
 
-  final Store store;
   final String? label;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
-    builder: (_, _) {
-      final temperature = store.deviceTemperature;
-      final reading = formatDeviceTemperature(temperature);
-      return Text(
-        label == null ? reading : '$label $reading',
-        style: TextStyle(
-          color: temperature == null ? _muted : _cyanText,
-          fontSize: 10,
-        ),
-      );
-    },
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final temperature = ref.watch(deviceTemperatureProvider);
+    final reading = formatDeviceTemperature(temperature);
+    return Text(
+      label == null ? reading : '$label $reading',
+      style: TextStyle(
+        color: temperature == null ? _muted : _cyanText,
+        fontSize: 10,
+      ),
+    );
+  }
 }
 
 class _StatusPanel extends StatelessWidget {
-  const _StatusPanel({required this.tr, required this.vehicleLink});
+  const _StatusPanel({required this.tr});
 
   final _Translate tr;
-  final Store vehicleLink;
 
   Widget _coordinate(String label, CrossAxisAlignment align) {
     return Expanded(
@@ -382,7 +370,7 @@ class _StatusPanel extends StatelessWidget {
                 tr('链路延迟', 'LINK LATENCY'),
                 style: const TextStyle(fontSize: 10, color: _muted),
               ),
-              _VehicleLinkStatus(tr: tr, store: vehicleLink),
+              _VehicleLinkStatus(tr: tr),
             ],
           ),
           const SizedBox(height: 8),
@@ -393,7 +381,7 @@ class _StatusPanel extends StatelessWidget {
                 tr('设备温度', 'DEVICE TEMPERATURE'),
                 style: const TextStyle(fontSize: 10, color: _muted),
               ),
-              _DeviceTemperatureText(store: vehicleLink),
+              const _DeviceTemperatureText(),
             ],
           ),
           const SizedBox(height: 17),
@@ -499,7 +487,6 @@ class _StatusPanel extends StatelessWidget {
 class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.tr,
-    required this.vehicleLink,
     required this.stream,
     required this.receive,
     required this.automatic,
@@ -514,7 +501,6 @@ class _Sidebar extends StatelessWidget {
   });
 
   final _Translate tr;
-  final Store vehicleLink;
   final bool stream, receive, automatic, loop;
   final int waypointCount;
   final VoidCallback onStream, onReceive, onSend, onOpenMissions;
@@ -547,7 +533,7 @@ class _Sidebar extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 19, 16),
         children: [
-          _StatusPanel(tr: tr, vehicleLink: vehicleLink),
+          _StatusPanel(tr: tr),
           const SizedBox(height: 16),
           _Panel(
             child: Column(

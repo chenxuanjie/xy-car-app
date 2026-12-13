@@ -42,6 +42,15 @@ final class VideoProfile {
   final VideoFrameRate frameRate;
 
   String get path => 'cam_${resolution.value}_${frameRate.fps}';
+
+  @override
+  bool operator ==(Object other) =>
+      other is VideoProfile &&
+      other.resolution == resolution &&
+      other.frameRate == frameRate;
+
+  @override
+  int get hashCode => Object.hash(resolution, frameRate);
 }
 
 enum CameraCaptureMode {

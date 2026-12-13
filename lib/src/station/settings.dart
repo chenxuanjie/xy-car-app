@@ -3,42 +3,42 @@ part of '../../main.dart';
 const _settingsWideWidth = 650.0;
 const _aiServiceGroup = 'station.ai';
 
-Widget _settingsDestination(
-  StationModules modules, {
+Widget _settingsDestination({
+  required bool ccy,
   required String title,
   required String tag,
   required Widget child,
-}) => modules.usesCcySettings
-    ? CcyPageShell(title: title, tag: tag, child: child)
-    : child;
+}) => ccy ? CcyPageShell(title: title, tag: tag, child: child) : child;
 
-class _StationSettingsPage extends StatelessWidget {
+class _StationSettingsPage extends ConsumerWidget {
   const _StationSettingsPage({
-    required this.modules,
-    required this.store,
     required this.onOpenDevices,
     this.initialGroupId,
   });
 
-  final StationModules modules;
-  final Store store;
   final ValueChanged<BuildContext> onOpenDevices;
   final String? initialGroupId;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<Map<String, String>>(
-    stream: modules.settings.preferences.changes,
-    builder: (context, _) => LayoutBuilder(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final modules = ref.watch(stationModulesProvider);
+    final store = ref.watch(vehicleStoreProvider);
+    final ccy = ref.watch(ccyThemeSelectedProvider);
+    return LayoutBuilder(
       builder: (context, constraints) => _buildLayout(
         context,
+        modules: modules,
+        store: store,
         width: constraints.maxWidth,
-        ccy: modules.usesCcySettings,
+        ccy: ccy,
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildLayout(
     BuildContext context, {
+    required StationModules modules,
+    required Store store,
     required double width,
     required bool ccy,
   }) {
@@ -106,8 +106,7 @@ class _StationSettingsPage extends StatelessWidget {
         entries: [
           SettingsEntry(
             id: 'station.assistant',
-            builder: (_) =>
-                _StationAiServiceSettings(modules: modules, fullPage: false),
+            builder: (_) => const _StationAiServiceSettings(fullPage: false),
           ),
         ],
       ),
@@ -141,7 +140,7 @@ class _StationSettingsPage extends StatelessWidget {
           ],
         ),
       if (const bool.fromEnvironment('CCY_CONFIG_SPIKE'))
-        _developerGroup(ccy: ccy),
+        _developerGroup(store: store, ccy: ccy),
       if (!isBoardWeb)
         SettingsGroup(
           id: 'station.accountAndVersion',
@@ -153,7 +152,7 @@ class _StationSettingsPage extends StatelessWidget {
             if (ccy || wide)
               SettingsEntry(
                 id: 'identity.account',
-                builder: (context) => _accountEntry(context, ccy: ccy),
+                builder: (context) => _accountEntry(context, modules, ccy: ccy),
               ),
             ...modules.updates.settingsEntries,
           ],
@@ -181,7 +180,7 @@ class _StationSettingsPage extends StatelessWidget {
           ? null
           : (context) => Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: _accountEntry(context),
+              child: _accountEntry(context, modules),
             ),
       groups: groups,
     );
@@ -193,7 +192,7 @@ class _StationSettingsPage extends StatelessWidget {
     return ccy ? Theme(data: ccySettingsTheme(), child: scaffold) : scaffold;
   }
 
-  SettingsGroup _developerGroup({required bool ccy}) {
+  SettingsGroup _developerGroup({required Store store, required bool ccy}) {
     SettingsEntry entry(
       String id,
       IconData icon,
@@ -278,13 +277,15 @@ class _StationSettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _accountEntry(BuildContext context, {bool ccy = false}) =>
-      IdentityAccountTile(
-        controller: modules.identity,
-        leading: ccy ? const _StationIcon(_StationGlyph.accountCircle) : null,
-        onTap: () =>
-            StationNavigation.of(context).show(StationLocation.account),
-      );
+  Widget _accountEntry(
+    BuildContext context,
+    StationModules modules, {
+    bool ccy = false,
+  }) => IdentityAccountTile(
+    controller: modules.identity,
+    leading: ccy ? const _StationIcon(_StationGlyph.accountCircle) : null,
+    onTap: () => StationNavigation.of(context).show(StationLocation.account),
+  );
 
   Widget _navigationRow({
     required bool ccy,
@@ -308,23 +309,20 @@ class _StationSettingsPage extends StatelessWidget {
         );
 }
 
-class _StationAiServiceSettings extends StatelessWidget {
-  const _StationAiServiceSettings({
-    required this.modules,
-    required this.fullPage,
-  });
+class _StationAiServiceSettings extends ConsumerWidget {
+  const _StationAiServiceSettings({required this.fullPage});
 
-  final StationModules modules;
   final bool fullPage;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: modules.identity,
-    builder: (context, _) => modules.assistant.buildServiceSettings(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final assistant = ref.watch(stationAssistantProvider);
+    ref.watch(accountSnapshotProvider);
+    return assistant.buildServiceSettings(
       context,
       fullPage: fullPage,
       onOpenAccount: () =>
           StationNavigation.of(context).show(StationLocation.account),
-    ),
-  );
+    );
+  }
 }
