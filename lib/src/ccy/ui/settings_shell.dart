@@ -1,4 +1,4 @@
-import 'package:app_module_api/app_module_api.dart';
+import 'package:app_core/app_core.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

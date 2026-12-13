@@ -17,8 +17,6 @@ dependencies:
     path: ../app-foundation/packages/app_core
   app_identity:
     path: ../app-foundation/packages/app_identity
-  app_module_api:
-    path: ../app-foundation/packages/app_module_api
   app_settings:
     path: ../app-foundation/packages/app_settings
   app_update:

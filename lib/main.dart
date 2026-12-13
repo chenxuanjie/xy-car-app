@@ -6,7 +6,6 @@ import 'package:app_client/app_client.dart' show AppClientFailure;
 import 'package:app_core/app_core.dart';
 import 'package:app_core/settings_ui.dart';
 import 'package:app_identity/app_identity.dart';
-import 'package:app_module_api/app_module_api.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';

@@ -149,7 +149,10 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
         ),
         child: Row(
           children: [
-            Text('${(index + 1).toString().padLeft(2, '0')}', style: mono(8.5, T.text3)),
+            Text(
+              (index + 1).toString().padLeft(2, '0'),
+              style: mono(8.5, T.text3),
+            ),
             const SizedBox(width: 6),
             Expanded(
               child: Column(
@@ -259,7 +262,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
       children: [
         for (var i = 0; i < draft.controls.length; i++)
           DragTarget<int>(
-            key: ValueKey('slot-${i}'),
+            key: ValueKey('slot-$i'),
             onWillAcceptWithDetails: (details) {
               final control = _draggingControl;
               if (control == null) return false;
@@ -292,7 +295,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              '${(index + 1).toString().padLeft(2, '0')}',
+              (index + 1).toString().padLeft(2, '0'),
               style: mono(8, T.text3, ls: 0.6),
             ),
             Text(
@@ -311,7 +314,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
         dragAnchorStrategy: pointerDragAnchorStrategy,
         onDragStarted: () => setState(() => _draggingControl = control),
         onDragEnd: (_) => setState(() => _draggingControl = null),
-        onDraggableCanceled: (_, __) =>
+        onDraggableCanceled: (_, _) =>
             setState(() => _draggingControl = null),
         feedback: Material(color: Colors.transparent, child: face(opacity: 0.9)),
         childWhenDragging: face(opacity: 0.25),

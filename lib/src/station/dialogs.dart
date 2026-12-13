@@ -454,6 +454,9 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
     final time = localizations.formatTimeOfDay(
       TimeOfDay.fromDateTime(lastSeen),
     );
+    final lastSeenLabel = vehicle == null
+        ? tr('最后连接', 'Last connected')
+        : tr('最后活跃', 'Last seen');
     final connected = _vehicles.link.connectedVehicleId == id;
     final available =
         vehicle != null && (vehicle.online || vehicle.lanIp != null);
@@ -505,15 +508,9 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
                       Text(
                         [
                           status,
-                          if (mode != null) mode,
-                          if (vehicle?.lanIp case final ip?) ip,
-                          (vehicle == null
-                                  ? tr('最后连接', 'Last connected')
-                                  : tr('最后活跃', 'Last seen')) +
-                              ' ' +
-                              day +
-                              ' ' +
-                              time,
+                          ?mode,
+                          ?vehicle?.lanIp,
+                          '$lastSeenLabel $day $time',
                         ].join(' · '),
                         style: sans(TS.micro, T.text3),
                       ),
