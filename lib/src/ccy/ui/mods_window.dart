@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/ccy_providers.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
@@ -82,102 +84,113 @@ class _ModsWindowState extends State<ModsWindow> {
 
   @override
   Widget build(BuildContext context) {
-    // 顺序由 _state.order 持有：导航栏长按排序后，卡片列表跟着换序
-    _state.syncModules(store.modules.map((m) => m.identity).toList());
-    if (_state.selected == null && store.modules.isNotEmpty) {
-      _state.selected = store.modules.first.identity;
-    }
-    store.syncSelection(_state.selected);
+    return CcyStoreScope(
+      store: store,
+      child: Consumer(
+        builder: (context, ref, _) {
+          final modules = ref.watch(ccyModulesProvider);
+          final stale = ref.watch(ccyDataStaleProvider);
 
-    final byId = {for (final m in store.modules) m.identity: m};
-    final ordered = [
-      for (final id in _state.order)
-        if (byId[id] != null) byId[id]!,
-    ];
+          // 顺序由 _state.order 持有：导航栏长按排序后，卡片列表跟着换序
+          _state.syncModules(modules.map((m) => m.identity).toList());
+          if (_state.selected == null && modules.isNotEmpty) {
+            _state.selected = modules.first.identity;
+          }
+          store.syncSelection(_state.selected);
 
-    if (ordered.isEmpty) {
-      return WindowFrame(
-        width: widget.width,
-        height: widget.height,
-        fill: T.slot,
-        title: S.modules,
-        dimmed: store.dataStale,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(S.noModuleData, style: sans(12, T.text2)),
-              if (!store.isDemo)
-                TextButton(
-                  onPressed: widget.onOpenDemo,
-                  child: const Text(S.openDemoModules),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
+          final byId = {for (final m in modules) m.identity: m};
+          final ordered = [
+            for (final id in _state.order)
+              if (byId[id] != null) byId[id]!,
+          ];
 
-    return WindowFrame(
-      width: widget.width,
-      height: widget.height,
-      fill: T.slot,
-      title: S.modules,
-      dimmed: store.dataStale,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _iconBtn(Icons.unfold_more, _expandAll, S.expandAll),
-          const SizedBox(width: 6),
-          _iconBtn(Icons.unfold_less, _collapseAll, S.collapseAll),
-        ],
-      ),
-      child: Row(
-        // 关键：默认 crossAxisAlignment.center 会让卡片列按内容高度收缩后
-        // 在窗口里垂直居中；必须拉伸，列表才从顶部开始
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ModuleNav(
-            modules: ordered,
-            numberOf: _state.numberOf,
-            selectedId: _state.selected,
-            stale: store.dataStale,
-            onTap: _open,
-            onMove: (oldIndex, newIndex) =>
-                setState(() => _state.move(oldIndex, newIndex)),
-          ),
-          Expanded(
-            child: Container(
-              color: T.slot,
-              height: double.infinity,
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-              // 卡片 ≤ 9 张，全量构建：懒加载会让屏幕外的卡没有 context，
-              // ensureVisible 就滚不过去
-              child: SingleChildScrollView(
-                controller: _scroll,
+          if (ordered.isEmpty) {
+            return WindowFrame(
+              width: widget.width,
+              height: widget.height,
+              fill: T.slot,
+              title: S.modules,
+              dimmed: stale,
+              child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < ordered.length; i++)
-                      KeyedSubtree(
-                        key: _keyFor(ordered[i]),
-                        child: ModuleCard(
-                          store: store,
-                          m: ordered[i],
-                          index: _state.numberOf(ordered[i].identity),
-                          open: _state.isOpen(ordered[i].identity),
-                          selected: _state.selected == ordered[i].identity,
-                          onToggle: () => _toggle(ordered[i]),
-                          onSelect: () => _select(ordered[i]),
-                        ),
+                    Text(S.noModuleData, style: sans(12, T.text2)),
+                    if (!store.isDemo)
+                      TextButton(
+                        onPressed: widget.onOpenDemo,
+                        child: const Text(S.openDemoModules),
                       ),
                   ],
                 ),
               ),
+            );
+          }
+
+          return WindowFrame(
+            width: widget.width,
+            height: widget.height,
+            fill: T.slot,
+            title: S.modules,
+            dimmed: stale,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _iconBtn(Icons.unfold_more, _expandAll, S.expandAll),
+                const SizedBox(width: 6),
+                _iconBtn(Icons.unfold_less, _collapseAll, S.collapseAll),
+              ],
             ),
-          ),
-        ],
+            child: Row(
+              // 关键：默认 crossAxisAlignment.center 会让卡片列按内容高度收缩后
+              // 在窗口里垂直居中；必须拉伸，列表才从顶部开始
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ModuleNav(
+                  modules: ordered,
+                  numberOf: _state.numberOf,
+                  selectedId: _state.selected,
+                  stale: stale,
+                  onTap: _open,
+                  onMove: (oldIndex, newIndex) =>
+                      setState(() => _state.move(oldIndex, newIndex)),
+                ),
+                Expanded(
+                  child: Container(
+                    color: T.slot,
+                    height: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                    // 卡片 ≤ 9 张，全量构建：懒加载会让屏幕外的卡没有 context，
+                    // ensureVisible 就滚不过去
+                    child: SingleChildScrollView(
+                      controller: _scroll,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < ordered.length; i++)
+                            KeyedSubtree(
+                              key: _keyFor(ordered[i]),
+                              child: ModuleCard(
+                                store: store,
+                                m: ordered[i],
+                                index: _state.numberOf(ordered[i].identity),
+                                open: _state.isOpen(ordered[i].identity),
+                                selected:
+                                    _state.selected == ordered[i].identity,
+                                onToggle: () => _toggle(ordered[i]),
+                                onSelect: () => _select(ordered[i]),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

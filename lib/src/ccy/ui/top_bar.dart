@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_modules.dart' show formatDeviceTemperature, localized;
+import '../../state/ccy_providers.dart';
 import '../../station/vehicle_discovery.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
@@ -11,8 +13,8 @@ import 'layout.dart';
 import 'px.dart';
 import 'strings.dart';
 
-/// 顶栏：品牌 | 三窗开关 | 链路/丢包/时钟
-class TopBar extends StatefulWidget {
+/// 顶栏：品牌 | 三窗开关 | 链路/温度/时钟
+class TopBar extends StatelessWidget {
   const TopBar({
     super.key,
     required this.store,
@@ -45,67 +47,45 @@ class TopBar extends StatefulWidget {
   final bool showToggles;
 
   @override
-  State<TopBar> createState() => _TopBarState();
-}
-
-class _TopBarState extends State<TopBar> {
-  Timer? _t;
-
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _t?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final s = widget.store;
-    final now = DateTime.now();
-    final linked = s.link == Link.connected;
-    return SizedBox(
-      height: L.topBarH,
-      child: Stack(
-        // 渐变要比栏本身高，允许画到下面的图传区
-        clipBehavior: Clip.none,
-        children: [
-          // 设计稿：顶栏自带 0.95 → 0 的渐变，压到画面里的高度比栏本身更高
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 48,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    const Color(0xF2090B0E),
-                    const Color(0xD9090B0E),
-                    const Color(0x59090B0E),
-                    const Color(0x00090B0E),
-                  ],
-                  stops: const [0.0, 0.45, 0.75, 1.0],
+    return CcyStoreScope(
+      store: store,
+      child: SizedBox(
+        height: L.topBarH,
+        child: Stack(
+          // 渐变要比栏本身高，允许画到下面的图传区
+          clipBehavior: Clip.none,
+          children: [
+            // 设计稿：顶栏自带 0.95 → 0 的渐变，压到画面里的高度比栏本身更高
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 48,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0xF2090B0E),
+                      const Color(0xD9090B0E),
+                      const Color(0x59090B0E),
+                      const Color(0x00090B0E),
+                    ],
+                    stops: const [0.0, 0.45, 0.75, 1.0],
+                  ),
                 ),
               ),
             ),
-          ),
-          _bar(now: now, linked: linked),
-        ],
+            _bar(context),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _bar({required DateTime now, required bool linked}) {
-    final s = widget.store;
+  Widget _bar(BuildContext context) {
     return Stack(
       children: [
         // 撑满栏高，让四边形按钮垂直居中（设计稿是 42 高的栏、24 高的钮）
@@ -117,7 +97,7 @@ class _TopBarState extends State<TopBar> {
                 Tooltip(
                   message: '宽屏主题',
                   child: InkWell(
-                    onTap: widget.onThemeSettings,
+                    onTap: onThemeSettings,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -132,7 +112,7 @@ class _TopBarState extends State<TopBar> {
                   ),
                 ),
                 const Spacer(),
-                if (widget.onAssistant case final openAssistant?) ...[
+                if (onAssistant case final openAssistant?) ...[
                   IconButton(
                     onPressed: openAssistant,
                     tooltip: localized(context, 'AI 助手', 'AI assistant'),
@@ -141,22 +121,22 @@ class _TopBarState extends State<TopBar> {
                   ),
                   const SizedBox(width: 8),
                 ],
-                // 右侧从右往左：时间 | LOSS | LINK | 游戏/监控 | rail 三键
-                if (widget.showToggles) ...[
-                  _toggle(S.toggleInfo, widget.openInfo),
+                // 右侧从右往左：时间 | 温度 | LINK | 游戏/监控 | rail 三键
+                if (showToggles) ...[
+                  _toggle(S.toggleInfo, openInfo),
                   const SizedBox(width: 2),
-                  _toggle(S.toggleMods, widget.openMods),
+                  _toggle(S.toggleMods, openMods),
                   const SizedBox(width: 2),
-                  _toggle(S.toggleGen, widget.openGen),
+                  _toggle(S.toggleGen, openGen),
                   const SizedBox(width: 14),
                 ],
-                _ModeSwitch(mode: widget.mode, onChanged: widget.onMode),
+                _ModeSwitch(mode: mode, onChanged: onMode),
                 const SizedBox(width: 14),
-                if (s.isDemo)
+                if (store.isDemo)
                   Tooltip(
                     message: S.backToVehicle,
                     child: Pressable(
-                      onPressed: widget.onExitDemo,
+                      onPressed: onExitDemo,
                       builder: (context, state) => _chip(
                         tint: T.warn,
                         hovered: state.hovered,
@@ -168,23 +148,14 @@ class _TopBarState extends State<TopBar> {
                   Tooltip(
                     message: '车辆连接',
                     child: Pressable(
-                      onPressed: widget.onVehicleSettings,
-                      builder: (_, _) => _linkChip(linked),
+                      onPressed: onVehicleSettings,
+                      builder: (_, _) => const _TopBarLinkChip(),
                     ),
                   ),
                 const SizedBox(width: 8),
-                _chip(
-                  tint: T.text2,
-                  child: Text(
-                    '${localized(context, '设备温度', 'Device temperature')} '
-                    '${formatDeviceTemperature(s.deviceTemperature)}',
-                    style: mono(9.5, T.text2),
-                  ),
-                ),
+                const _TopBarTemperatureChip(),
                 const SizedBox(width: 8),
-                _clock(
-                  '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}',
-                ),
+                const _TopBarClockChip(),
                 const SizedBox(width: 4),
               ],
             ),
@@ -204,7 +175,7 @@ class _TopBarState extends State<TopBar> {
   /// 三窗开关：开=半透 accent，关=半透灰
   Widget _toggle(String label, bool on) {
     return Pressable(
-      onPressed: () => widget.onToggle(label.toLowerCase()),
+      onPressed: () => onToggle(label.toLowerCase()),
       builder: (c, st) {
         final tint = on ? T.accent : T.text3;
         return _chip(
@@ -223,18 +194,25 @@ class _TopBarState extends State<TopBar> {
       },
     );
   }
+}
 
-  Widget _linkChip(bool linked) {
-    final rttMs = linked ? widget.store.rttMs : null;
+class _TopBarLinkChip extends ConsumerWidget {
+  const _TopBarLinkChip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(ccyLinkStatusProvider);
+    final linked = status.link == Link.connected;
+    final rttMs = linked ? status.rttMs : null;
     final tint = !linked ? T.danger : (rttMs == null ? T.warn : T.ok);
-    final route = switch (widget.store.activeRoute) {
+    final route = switch (status.activeRoute) {
       VehicleRoute.lan => 'LAN',
       VehicleRoute.remote => 'WAN',
       VehicleRoute.hotspot => 'AP',
       null => 'LINK',
     };
     final text = rttMs == null ? 'LINK —' : '$route $rttMs ms';
-    return _chip(
+    return topChip(
       tint: tint,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -246,9 +224,57 @@ class _TopBarState extends State<TopBar> {
       ),
     );
   }
+}
 
-  Widget _clock(String text) {
-    return _chip(
+class _TopBarTemperatureChip extends ConsumerWidget {
+  const _TopBarTemperatureChip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final temperature = ref.watch(ccyDeviceTemperatureProvider);
+    return topChip(
+      tint: T.text2,
+      child: Text(
+        '${localized(context, '设备温度', 'Device temperature')} '
+        '${formatDeviceTemperature(temperature)}',
+        style: mono(9.5, T.text2),
+      ),
+    );
+  }
+}
+
+class _TopBarClockChip extends StatefulWidget {
+  const _TopBarClockChip();
+
+  @override
+  State<_TopBarClockChip> createState() => _TopBarClockChipState();
+}
+
+class _TopBarClockChipState extends State<_TopBarClockChip> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final text =
+        '${now.hour.toString().padLeft(2, '0')}:'
+        '${now.minute.toString().padLeft(2, '0')}:'
+        '${now.second.toString().padLeft(2, '0')}';
+    return topChip(
       tint: T.accent,
       child: Text(text, style: mono(9.5, T.text1, ls: 0.95)),
     );

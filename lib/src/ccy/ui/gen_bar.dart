@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/ccy_providers.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
 import 'estop_button.dart';
@@ -69,25 +71,28 @@ class _GenBarState extends State<GenBar> {
 
   @override
   Widget build(BuildContext context) {
-    return WindowFrame(
-      width: widget.size.width,
-      height: widget.size.height,
-      glass: true,
-      header: _head(),
-      overlay: _handles(),
-      child: Row(
-        children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: tab == 0 ? _now() : _logs(),
+    return CcyStoreScope(
+      store: widget.store,
+      child: WindowFrame(
+        width: widget.size.width,
+        height: widget.size.height,
+        glass: true,
+        header: _head(),
+        overlay: _handles(),
+        child: Row(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: tab == 0 ? const _GenNowTab() : const _GenLogsTab(),
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-            child: Center(child: EStopButton(store: widget.store)),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+              child: Center(child: EStopButton(store: widget.store)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -210,16 +215,20 @@ class _GenBarState extends State<GenBar> {
       ),
     ];
   }
+}
 
-  Widget _now() {
-    final s = widget.store;
-    final sel = s.selected;
-    final rttMs = s.link == Link.connected ? s.rttMs : null;
+class _GenNowTab extends ConsumerWidget {
+  const _GenNowTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(ccyGenNowProvider);
+    final rttMs = s.connectedRttMs;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '> ${sel == null ? S.noModule : '${sel.identity} / ${sel.runtime.bindState}'}',
+          '> ${s.selectedIdentity == null ? S.noModule : '${s.selectedIdentity} / ${s.selectedBindState}'}',
           style: mono(10, T.text2, ls: 0.4),
         ),
         const SizedBox(height: 6),
@@ -229,7 +238,7 @@ class _GenBarState extends State<GenBar> {
             _kv('RX', s.rxCount.toString()),
             _kv('TX', s.txCount.toString()),
             _kv('SEQ GAPS', s.seqGaps.toString()),
-            _kv('PENDING', s.pending.length.toString()),
+            _kv('PENDING', s.pendingCount.toString()),
             _kv('RTT', rttMs == null ? '—' : '$rttMs ms'),
           ],
         ),
@@ -247,9 +256,14 @@ class _GenBarState extends State<GenBar> {
       ],
     );
   }
+}
 
-  Widget _logs() {
-    final s = widget.store;
+class _GenLogsTab extends ConsumerWidget {
+  const _GenLogsTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(ccyGenLogsProvider);
     final live = s.liveTx;
     final total = s.logs.length + (live != null ? 1 : 0);
     if (total == 0) return Text(S.noLogs, style: sans(10.5, T.text3));

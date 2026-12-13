@@ -43,6 +43,7 @@ class _CcyPreviewState extends State<CcyPreview> {
   static const _startInDemo = bool.fromEnvironment('XY_CAR_CCY_DEMO');
 
   Store? _demoStore;
+  final List<Store> _disposingDemoStores = [];
 
   @override
   void initState() {
@@ -59,12 +60,23 @@ class _CcyPreviewState extends State<CcyPreview> {
   void _toggleDemo() {
     final previous = _demoStore;
     setState(() => _demoStore = previous == null ? _createDemoStore() : null);
-    previous?.dispose();
+    if (previous != null) {
+      // Defer disposal until after the frame unmounts the scoped ProviderScope
+      // so slice notifiers remove their listeners before Store.dispose().
+      _disposingDemoStores.add(previous);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_disposingDemoStores.remove(previous)) previous.dispose();
+      });
+    }
   }
 
   @override
   void dispose() {
     _demoStore?.dispose();
+    for (final store in _disposingDemoStores) {
+      store.dispose();
+    }
+    _disposingDemoStores.clear();
     super.dispose();
   }
 

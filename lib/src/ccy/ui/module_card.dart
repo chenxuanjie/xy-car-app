@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/ccy_providers.dart';
 import '../config/config_registry.dart';
 import '../config/module_card_view.dart';
 import '../data/models.dart';
@@ -113,11 +115,19 @@ class ModuleCard extends StatelessWidget {
               ),
             ),
             if (open && cfg != null)
-              ModuleCardBody(
-                layout: cfg.layout,
-                card: cfg.layout.cards.first,
-                capabilities: cfg.capabilities,
-                runtime: registry.runtimeFor(store),
+              Builder(
+                builder: (_) {
+                  final runtime = registry.runtimeFor(store);
+                  return ListenableBuilder(
+                    listenable: runtime,
+                    builder: (_, _) => ModuleCardBody(
+                      layout: cfg.layout,
+                      card: cfg.layout.cards.first,
+                      capabilities: cfg.capabilities,
+                      runtime: runtime,
+                    ),
+                  );
+                },
               )
             else if (open)
               _controls(canWrite, canSome),
@@ -158,50 +168,64 @@ class ModuleCard extends StatelessWidget {
           top: BorderSide(color: T.hairSoft, width: hairline()),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ScalarControl(
-            label: '目标速度',
-            unit: 'm/s',
-            value: store.motion.v,
-            min: -1.2,
-            max: 1.2,
-            enabled: canWrite,
-            liveHz: 20,
-            onLive: (val) => store.send(
-              'set_speed',
-              {
-                'module_identity': m.identity,
-                'value': double.parse(val.toStringAsFixed(2)),
+      child: CcyStoreScope(
+        store: store,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Consumer(
+              builder: (context, ref, _) {
+                final v = ref.watch(
+                  ccyMotionProvider.select((s) => s.motion.v),
+                );
+                return ScalarControl(
+                  label: '目标速度',
+                  unit: 'm/s',
+                  value: v,
+                  min: -1.2,
+                  max: 1.2,
+                  enabled: canWrite,
+                  liveHz: 20,
+                  onLive: (val) => store.send(
+                    'set_speed',
+                    {
+                      'module_identity': m.identity,
+                      'value': double.parse(val.toStringAsFixed(2)),
+                    },
+                    track: false,
+                    logTx: false,
+                  ),
+                  onCommit: (val) => store.send('set_speed', {
+                    'module_identity': m.identity,
+                    'value': double.parse(val.toStringAsFixed(2)),
+                  }),
+                );
               },
-              track: false,
-              logTx: false,
             ),
-            onCommit: (val) => store.send('set_speed', {
-              'module_identity': m.identity,
-              'value': double.parse(val.toStringAsFixed(2)),
-            }),
-          ),
-          const SizedBox(height: 10),
-          ToggleControl(
-            store: store,
-            identity: m.identity,
-            label: '使能 / ENABLE',
-            value: m.runtime.bindState == 'ACTIVE',
-            enabled: canSome,
-          ),
-          const SizedBox(height: 6),
-          TelemetryRow(
-            label: '轮速 LF',
-            value: store.motion.rpm.isNotEmpty
-                ? store.motion.rpm[0].toString()
-                : '—',
-            unit: 'rpm',
-            stale: store.dataStale || store.motionAgeMs > 100,
-          ),
-          TelemetryRow(label: '固件', value: m.fwVer, unit: 'p${m.protoVer}'),
-        ],
+            const SizedBox(height: 10),
+            ToggleControl(
+              store: store,
+              identity: m.identity,
+              label: '使能 / ENABLE',
+              value: m.runtime.bindState == 'ACTIVE',
+              enabled: canSome,
+            ),
+            const SizedBox(height: 6),
+            Consumer(
+              builder: (context, ref, _) {
+                final snapshot = ref.watch(ccyMotionProvider);
+                final rpm = snapshot.motion.rpm;
+                return TelemetryRow(
+                  label: '轮速 LF',
+                  value: rpm.isNotEmpty ? rpm[0].toString() : '—',
+                  unit: 'rpm',
+                  stale: snapshot.stale,
+                );
+              },
+            ),
+            TelemetryRow(label: '固件', value: m.fwVer, unit: 'p${m.protoVer}'),
+          ],
+        ),
       ),
     );
   }

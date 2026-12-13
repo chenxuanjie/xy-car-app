@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 /// 位移类遥测（20 Hz）：typed，避免 UI 里到处做 map 强转
 class MotionState {
   const MotionState({
@@ -24,6 +26,17 @@ class MotionState {
       estop: j['estop'] as bool? ?? false,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is MotionState &&
+      other.v == v &&
+      other.w == w &&
+      other.estop == estop &&
+      listEquals(other.rpm, rpm);
+
+  @override
+  int get hashCode => Object.hash(v, w, estop, Object.hashAll(rpm));
 }
 
 /// 链路状态（1 Hz）

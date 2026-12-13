@@ -43,10 +43,16 @@
 ### 3.4 释放顺序保证
 将 `ProviderScope` 放在持有 `StationModules` 生命周期的根 `StatefulWidget` 内部（见 `lib/main.dart` 的 `XYCarApp`）。Flutter 按深度逆序卸载 Element，可保证 `ProviderScope` 先执行全部 `ref.onDispose`（解绑 `IdentityController` / `Store` 监听），再由外层 `dispose()` 调用 `modules.close()`。
 
+### 3.5 嵌套作用域覆写必须声明 `dependencies`（如预览 / 演示切换）
+当子树需要用嵌套 `ProviderScope(overrides: [scopedProvider.overrideWithValue(...)])` 临时切换数据源（如 `lib/src/state/ccy_providers.dart` 的 `CcyStoreScope` 在实车与演示 `Store` 间切换）时：
+- 所有读取该作用域 Provider 的下游切片 Provider **必须**显式声明 `dependencies: [ccyStoreProvider]`，否则 Riverpod 会在根容器求值，导致覆写不生效；
+- 切换并销毁旧数据源对象时，将旧对象的 `dispose()` 延迟到 `addPostFrameCallback`（并在宿主 `dispose()` 兜底），确保旧 `ProviderScope` 卸载并完成 `removeListener` 后再销毁底层 `ChangeNotifier`；
+- 对高频刷新的可变集合切片（如 `alerts`、`logs`、`modules`），在通知前先做 `listEquals` 短路判断，未变化时直接跳过拷贝，避免 20 Hz 遥测下的无谓对象分配。
+
 ## 4. 目录与测试约定
 
 - `lib/src/state/foundation_providers.dart`：根 `Modules` 注入 + `app-foundation` 桥接（各业务 App 结构保持一致）。
-- `lib/src/state/<domain>_providers.dart`：业务域 Provider 与状态模型。
-- 单元测试统一使用 Riverpod 3 内置的 `ProviderContainer.test(retry: noProviderRetry, overrides: [...])`（自动释放，无需手写 `addTearDown(container.dispose)`），见 `test/station_providers_test.dart`。
+- `lib/src/state/<domain>_providers.dart`：业务域 Provider 与状态模型（如 `station_providers.dart`、`ccy_providers.dart`）。
+- 单元测试统一使用 Riverpod 3 内置的 `ProviderContainer.test(retry: noProviderRetry, overrides: [...])`（自动释放，无需手写 `addTearDown(container.dispose)`），见 `test/station_providers_test.dart`、`test/ccy_providers_test.dart`。
 - 单页/单组件测试通过 `ProviderScope(overrides: [...])` 只覆写所需切片 Provider，不必构造完整 `StationModules`。
 - 增删依赖后（尤其是 Web 交付工程）记得执行 `dart run app_ai_assistant_services:prepare_web` 并用 `--check` 校验。

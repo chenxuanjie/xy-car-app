@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/ccy_providers.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
 
@@ -70,56 +72,73 @@ class _EStopButtonState extends State<EStopButton> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.store;
-    final enabled = s.canSendVehicleCommands;
-    final latched = s.motion.estop;
-    final pending = s.isPending('estop') || s.isPending('clear_estop');
-    final base = latched ? T.warn : T.danger;
-    final bg = pending ? base.withValues(alpha: 0.45) : base;
+    return CcyStoreScope(
+      store: widget.store,
+      child: Consumer(
+        builder: (context, ref, _) {
+          final status = ref.watch(ccyEStopStateProvider);
+          final enabled = status.enabled;
+          final latched = status.latched;
+          final pending = status.pending;
+          final base = latched ? T.warn : T.danger;
+          final bg = pending ? base.withValues(alpha: 0.45) : base;
 
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) {
-          if (!enabled || pending) return;
-          if (!latched) {
-            s.eStop();
-            setState(() {});
-          } else {
-            _startHold();
-          }
-        },
-        onPointerMove: (e) {
-          if (!_hold) return;
-          final out = !_inside(e.position);
-          if (out != _outside) {
-            setState(() => _outside = out);
-            if (out) _cancelHold();
-          }
-        },
-        onPointerUp: (_) {
-          if (_hold) _cancelHold();
-        },
-        onPointerCancel: (_) {
-          if (_hold) _cancelHold();
-        },
-        child: Opacity(
-          opacity: !enabled || pending ? 0.55 : 1,
-          child: SizedBox(
-            width: 186,
-            height: 48,
-            child: CustomPaint(
-              painter: _EStopSkin(bg: bg, progress: _hold ? _progress : 0),
-              child: Center(
-                child: Text(
-                  !enabled ? '急停未接入' : (latched ? '解除急停·按住' : '急停'),
-                  style: sans(14, T.onAccent, w: FontWeight.w700, ls: 1.2),
+          return MouseRegion(
+            cursor: enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (e) {
+                if (!enabled || pending) return;
+                if (!latched) {
+                  widget.store.eStop();
+                  setState(() {});
+                } else {
+                  _startHold();
+                }
+              },
+              onPointerMove: (e) {
+                if (!_hold) return;
+                final out = !_inside(e.position);
+                if (out != _outside) {
+                  setState(() => _outside = out);
+                  if (out) _cancelHold();
+                }
+              },
+              onPointerUp: (_) {
+                if (_hold) _cancelHold();
+              },
+              onPointerCancel: (_) {
+                if (_hold) _cancelHold();
+              },
+              child: Opacity(
+                opacity: !enabled || pending ? 0.55 : 1,
+                child: SizedBox(
+                  width: 186,
+                  height: 48,
+                  child: CustomPaint(
+                    painter: _EStopSkin(
+                      bg: bg,
+                      progress: _hold ? _progress : 0,
+                    ),
+                    child: Center(
+                      child: Text(
+                        !enabled ? '急停未接入' : (latched ? '解除急停·按住' : '急停'),
+                        style: sans(
+                          14,
+                          T.onAccent,
+                          w: FontWeight.w700,
+                          ls: 1.2,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

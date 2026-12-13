@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../state/ccy_providers.dart';
 import 'data/store.dart';
 import 'theme/tokens.dart';
 import 'ui/gen_bar.dart';
@@ -202,10 +203,9 @@ class _AppShellState extends State<AppShell> {
                     child: SizedBox(
                       width: cw,
                       height: ch,
-                      child: ListenableBuilder(
-                        key: ObjectKey(store),
-                        listenable: store,
-                        builder: (context, _) => Hotkeys(
+                      child: CcyStoreScope(
+                        store: store,
+                        child: Hotkeys(
                           store: store,
                           child: Stack(
                             key: const ValueKey('board-stack'),

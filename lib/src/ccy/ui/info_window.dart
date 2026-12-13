@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../state/ccy_providers.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
 import '../theme/type.dart';
@@ -35,59 +37,72 @@ class _InfoWindowState extends State<InfoWindow> {
   bool _openData = true;
   bool _openAlert = true;
 
-  Store get store => widget.store;
-
-  double _contentHeight() {
+  double _contentHeight(int alertCount) {
     var h = 0.0;
     h += sectionHeadH + (_openWire ? wireH : 0);
     h += sectionHeadH + (_openData ? 6 * rowH : 0);
-    final n = store.alerts.take(3).length;
-    h += sectionHeadH + (_openAlert ? (n == 0 ? 26.0 : n * alertRowH) : 0);
+    h +=
+        sectionHeadH +
+        (_openAlert ? (alertCount == 0 ? 26.0 : alertCount * alertRowH) : 0);
     return h;
   }
 
   @override
   Widget build(BuildContext context) {
-    final h =
-        widget.heightOverride ??
-        (headH + _contentHeight() + 8).clamp(
-          InfoWindow.kMinHeight,
-          InfoWindow.kMaxHeight,
-        );
-    return WindowFrame(
-      width: InfoWindow.kWidth,
-      height: h,
-      title: S.status,
-      glass: true,
-      dimmed: store.dataStale,
-
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
-        child: Column(
-          children: [
-            _section(
-              title: '机体 / CHASSIS',
-              open: _openWire,
-              onTap: () => setState(() => _openWire = !_openWire),
-              child: SizedBox(height: wireH, child: _wireframe()),
+    return CcyStoreScope(
+      store: widget.store,
+      child: Consumer(
+        builder: (context, ref, _) {
+          final stale = ref.watch(ccyDataStaleProvider);
+          final h =
+              widget.heightOverride ??
+              (headH +
+                      _contentHeight(
+                        ref.watch(
+                          ccyAlertsProvider.select((s) => s.topThreeCount),
+                        ),
+                      ) +
+                      8)
+                  .clamp(InfoWindow.kMinHeight, InfoWindow.kMaxHeight);
+          return WindowFrame(
+            width: InfoWindow.kWidth,
+            height: h,
+            title: S.status,
+            glass: true,
+            dimmed: stale,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+              child: Column(
+                children: [
+                  _section(
+                    title: '机体 / CHASSIS',
+                    open: _openWire,
+                    onTap: () => setState(() => _openWire = !_openWire),
+                    child: SizedBox(
+                      height: wireH,
+                      child: _wireframe(stale: stale),
+                    ),
+                  ),
+                  _section(
+                    title: '实时数据 / LIVE',
+                    open: _openData,
+                    onTap: () => setState(() => _openData = !_openData),
+                    child: const _InfoLiveRows(),
+                  ),
+                  const Spacer(),
+                  _section(
+                    title: S.alerts,
+                    open: _openAlert,
+                    onTap: () => setState(() => _openAlert = !_openAlert),
+                    badge: const _InfoAlertBadge(),
+                    child: const _InfoAlertRows(),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
-            _section(
-              title: '实时数据 / LIVE',
-              open: _openData,
-              onTap: () => setState(() => _openData = !_openData),
-              child: _liveRows(),
-            ),
-            const Spacer(),
-            _section(
-              title: S.alerts,
-              open: _openAlert,
-              onTap: () => setState(() => _openAlert = !_openAlert),
-              badge: _alertBadge(),
-              child: _alertRows(),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -131,23 +146,7 @@ class _InfoWindowState extends State<InfoWindow> {
     );
   }
 
-  Widget _alertBadge() {
-    final active = store.alerts.where((a) => a.severity != 'ack').length;
-    if (active == 0) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: T.dangerSoft,
-        border: Border.all(color: const Color(0x66FF4D5F)),
-      ),
-      child: Text(S.activeAlerts(active), style: mono(8, T.danger, ls: 0.8)),
-    );
-  }
-
-  Widget _wireframe() {
-    final m = store.motion;
-    final stale = store.dataStale;
-    final c = stale ? T.text3 : T.text2;
+  Widget _wireframe({required bool stale}) {
     return Column(
       children: [
         Expanded(
@@ -165,42 +164,55 @@ class _InfoWindowState extends State<InfoWindow> {
           ),
         ),
         // 读数脚注：位置固定，不压图
-        SizedBox(
-          height: 16,
-          child: Row(
-            children: [
-              Text(
-                'V ${m.v.toStringAsFixed(2)} m/s',
-                style: mono(TS.micro, c, ls: 1.0),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'W ${m.w.toStringAsFixed(2)}',
-                style: mono(TS.micro, c, ls: 1.0),
-              ),
-              const Spacer(),
-              if (m.estop)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
-                  color: T.dangerSoft,
-                  child: Text(
-                    'E-STOP',
-                    style: mono(TS.micro, T.danger, ls: 1.2),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        _WireframeFooter(stale: stale),
       ],
     );
   }
+}
 
-  Widget _liveRows() {
-    final m = store.motion;
-    final mStale = store.dataStale || store.motionAgeMs > 100;
+class _WireframeFooter extends ConsumerWidget {
+  const _WireframeFooter({required this.stale});
+
+  final bool stale;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final m = ref.watch(ccyMotionProvider.select((s) => s.motion));
+    final c = stale ? T.text3 : T.text2;
+    return SizedBox(
+      height: 16,
+      child: Row(
+        children: [
+          Text(
+            'V ${m.v.toStringAsFixed(2)} m/s',
+            style: mono(TS.micro, c, ls: 1.0),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            'W ${m.w.toStringAsFixed(2)}',
+            style: mono(TS.micro, c, ls: 1.0),
+          ),
+          const Spacer(),
+          if (m.estop)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              color: T.dangerSoft,
+              child: Text('E-STOP', style: mono(TS.micro, T.danger, ls: 1.2)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoLiveRows extends ConsumerWidget {
+  const _InfoLiveRows();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snapshot = ref.watch(ccyMotionProvider);
+    final m = snapshot.motion;
+    final mStale = snapshot.stale;
     return Column(
       children: [
         TelemetryRow(
@@ -228,9 +240,33 @@ class _InfoWindowState extends State<InfoWindow> {
       ],
     );
   }
+}
 
-  Widget _alertRows() {
-    final list = store.alerts.take(3).toList();
+class _InfoAlertBadge extends ConsumerWidget {
+  const _InfoAlertBadge();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final active = ref.watch(ccyAlertsProvider.select((s) => s.activeCount));
+    if (active == 0) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: T.dangerSoft,
+        border: Border.all(color: const Color(0x66FF4D5F)),
+      ),
+      child: Text(S.activeAlerts(active), style: mono(8, T.danger, ls: 0.8)),
+    );
+  }
+}
+
+class _InfoAlertRows extends ConsumerWidget {
+  const _InfoAlertRows();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final alerts = ref.watch(ccyAlertsProvider).alerts;
+    final list = alerts.take(3).toList();
     if (list.isEmpty) {
       return Container(
         height: 26,
@@ -248,7 +284,7 @@ class _InfoWindowState extends State<InfoWindow> {
         ? T.warn
         : T.text3;
     return Container(
-      height: alertRowH,
+      height: _InfoWindowState.alertRowH,
       decoration: BoxDecoration(
         border: Border(
           top: BorderSide(color: T.hairSoft, width: hairline()),
