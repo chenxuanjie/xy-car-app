@@ -88,4 +88,4 @@ docker compose -f docker-compose.ghcr.yml -f docker-compose.video.yml up -d
 
 升级公网图传时，一起更新地面站、车端网关、Web 镜像和观看会话代理配置，并重新创建观看会话代理容器。WHEP 观看入口在推流活跃期间可公开访问，请按你的部署访问范围决定是否对外开放。
 
-XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。发布须显式选择 GitHub Actions 的 `publish-nas`，或推送匹配 `pubspec.yaml` 的 `web-nas-v<版本>+<构建号>` 附注标签。工作流先验证 Web 镜像，再推送并核对 `:nas` 摘要。日常验证使用 `build` 模式。GHCR 永远只发布 `:nas`，不发布 RC、候选、版本或其他渠道标签。Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。
+XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。任意分支推送（忽略纯文档/测试）、推送 `web-nas-v*` 标签或手动触发 GitHub Actions，默认均执行 `publish-nas`：先验证 Web 镜像，再推送并核对 `:nas` 摘要；仅需检查时可手动选择 `build`。本机已编好 `build/web`（含未提交改动）也可通过共享 `flutter-app-delivery` 的 `-DockerMode push-local` 直接打包并推送 `:nas`。GHCR 只保留 `:nas` 标签，Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。
