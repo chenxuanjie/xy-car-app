@@ -330,7 +330,13 @@ class _StationState extends State<_Station> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_modules.identity.initialize());
-      if (isBoardWeb) {
+      const lanHost = String.fromEnvironment('XY_CAR_LAN_HOST');
+      if (kIsWeb && !isBoardWeb && lanHost.isNotEmpty) {
+        _vehicles.connect(VehicleSelection(
+          vehicleId: null,
+          routes: [(route: VehicleRoute.lan, endpoint: vehicleSocket(lanHost))],
+        ));
+      } else if (isBoardWeb) {
         _vehicles.connect(_boardVehicle);
       } else {
         _vehicles.start();

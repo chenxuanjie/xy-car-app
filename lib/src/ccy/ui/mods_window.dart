@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
+import 'chassis_card.dart';
 import 'kit.dart';
 import 'layout.dart';
 import 'module_card.dart';
@@ -95,6 +96,19 @@ class _ModsWindowState extends State<ModsWindow> {
         if (byId[id] != null) byId[id]!,
     ];
 
+    if (ordered.isEmpty && !store.isDemo && store.connectedVehicleId != null) {
+      return WindowFrame(
+        width: widget.width,
+        height: widget.height,
+        fill: T.slot,
+        title: S.modules,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(10),
+          child: ChassisCard(store: store),
+        ),
+      );
+    }
+
     if (ordered.isEmpty) {
       return WindowFrame(
         width: widget.width,
@@ -159,6 +173,7 @@ class _ModsWindowState extends State<ModsWindow> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (!store.isDemo) ChassisCard(store: store),
                     for (var i = 0; i < ordered.length; i++)
                       KeyedSubtree(
                         key: _keyFor(ordered[i]),

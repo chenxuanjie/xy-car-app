@@ -196,6 +196,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
   StationVehicles get _vehicles => widget.vehicles;
   final _saving = <String>{};
   final _demoAuto = <String, bool>{};
+  final _lanIp = TextEditingController();
 
   @override
   void initState() {
@@ -205,6 +206,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
 
   @override
   void dispose() {
+    _lanIp.dispose();
     if (!isBoardWeb) _vehicles.setSearchOpen(false);
     super.dispose();
   }
@@ -226,6 +228,20 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
   }
 
   void _select(VehicleSelection selection) => Navigator.pop(context, selection);
+
+  void _connectLan(String input) {
+    final host = input.trim();
+    final octets = host.split('.');
+    if (octets.length != 4 || octets.any((s) =>
+        !RegExp(r'^(0|[1-9][0-9]{0,2})$').hasMatch(s) || int.parse(s) > 255)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.tr('请输入有效的 IPv4 地址', 'Enter a valid IPv4 address'))),
+      );
+      return;
+    }
+    _select(VehicleSelection(vehicleId: null,
+      routes: [(route: VehicleRoute.lan, endpoint: vehicleSocket(host))]));
+  }
 
   void _connectHotspot() => _select(
     VehicleSelection(
@@ -429,6 +445,24 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
           for (final id in {...discovered.keys, ...saved.keys})
             _ccyVehicleRow(context, tr, id, discovered[id], saved[id]),
           const Divider(height: 1, thickness: 1, color: T.hair),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            child: TextField(
+              controller: _lanIp,
+              style: mono(TS.body, T.text1),
+              onSubmitted: _connectLan,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: tr('局域网直连 · 输入车辆 IP', 'Connect by LAN IPv4'),
+                hintStyle: sans(TS.caption, T.text2),
+                suffixIcon: IconButton(
+                  tooltip: tr('局域网连接', 'Connect via LAN'),
+                  onPressed: () => _connectLan(_lanIp.text),
+                  icon: const Icon(Icons.arrow_forward, color: T.accent),
+                ),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
             child: CcyButton(

@@ -178,7 +178,9 @@ final class StationModules {
           id: wideWebThemePreference,
           segmented: true,
           title: (context) => localized(context, '宽屏主题', 'Wide-screen theme'),
-          defaultValue: 'classic',
+          defaultValue: const bool.fromEnvironment('XY_CAR_CCY_DEFAULT')
+              ? 'ccy'
+              : 'classic',
           choices: {
             'classic': (context) => localized(context, '经典', 'Classic'),
             'ccy': (_) => 'CCY',

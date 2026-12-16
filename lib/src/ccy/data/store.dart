@@ -504,6 +504,16 @@ class Store extends ChangeNotifier {
     },
   );
 
+  Future<Map<String, dynamic>> readChassis() async {
+    final id = connectedVehicleId;
+    if (id == null || isDemo) throw const GatewayRequestException('not_connected');
+    final result = await _request('chassis.get', {'vehicle_id': id});
+    if (result['vehicle_id'] != id || connectedVehicleId != id) {
+      throw const GatewayRequestException('vehicle_mismatch');
+    }
+    return result;
+  }
+
   Future<Map<String, dynamic>> _request(
     String type,
     Map<String, Object?> fields,
@@ -748,7 +758,8 @@ class Store extends ChangeNotifier {
       }
       return;
     }
-    if ((e.type == 'wifi.result' ||
+    if ((e.type == 'chassis.result' ||
+            e.type == 'wifi.result' ||
             e.type == 'video.status' ||
             e.type == 'camera.mode.result' ||
             e.type == 'clock.result') &&

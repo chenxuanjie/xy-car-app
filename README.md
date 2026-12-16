@@ -89,3 +89,16 @@ docker compose -f docker-compose.ghcr.yml -f docker-compose.video.yml up -d
 升级公网图传时，一起更新地面站、车端网关、Web 镜像和观看会话代理配置，并重新创建观看会话代理容器。WHEP 观看入口在推流活跃期间可公开访问，请按你的部署访问范围决定是否对外开放。
 
 XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，FastAPI 使用 `ghcr.io/chenxuanjie/app-data-service:nas`。发布须显式选择 GitHub Actions 的 `publish-nas`，或推送匹配 `pubspec.yaml` 的 `web-nas-v<版本>+<构建号>` 附注标签。工作流先验证 Web 镜像，再推送并核对 `:nas` 摘要。日常验证使用 `build` 模式。GHCR 永远只发布 `:nas`，不发布 RC、候选、版本或其他渠道标签。Git 提交和 Actions 附件中的固定摘要 Compose 可用于追溯与回退。
+
+## 局域网底盘配置联调
+
+在现有 Web 布局下，浏览器窗口至少需要 1280 逻辑像素宽。通过车辆连接面板填写 X5 的 IPv4 地址，或在本地联调构建时指定目标。以下命令使用 PowerShell，先将环境变量 XY_HOST 设为车端 IP。
+
+```powershell
+flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_CCY_DEFAULT=true --dart-define=XY_CAR_LAN_HOST=$env:XY_HOST --dart-define=XY_CAR_LIVE_ACCOUNT=false
+flutter test --dart-define=XY_HOST=$env:XY_HOST test/chassis_lan_test.dart test/chassis_card_test.dart
+```
+
+用本机 HTTP 静态服务打开 build/web。CCY_DEFAULT 只决定未保存主题偏好时的初始值。若曾选经典主题，在系统设置的宽屏主题中选择 CCY。提供 XY_CAR_LAN_HOST 后网页将直连该车并展开 MOD，车端同源部署仍使用自身的 /ws。账号使用本地开发服务，底盘配置来自实车。此构建只用于本地联调，发布时省略以上联调参数。
+
+打开 MOD 后自动读取一次，点击“读取配置”重新查询。P01 至 P06 显示最近一次配置快照。配置就绪与驱动器使能、实时在线状态相互独立。读取不触发扫描、绑定或运动。

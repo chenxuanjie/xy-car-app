@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xy_car_app/src/ccy/data/store.dart';
+import 'package:xy_car_app/src/ccy/ui/chassis_card.dart';
+
+class _Store extends Store {
+  _Store() : super(newTransport: () => throw UnimplementedError());
+  String? vehicle = 'test';
+  bool unavailable = false;
+
+  @override
+  String? get connectedVehicleId => vehicle;
+
+  void drop() {
+    vehicle = null;
+    notifyListeners();
+  }
+
+  @override
+  Future<Map<String, dynamic>> readChassis() async {
+    if (unavailable) throw const GatewayRequestException('mcu_timeout');
+    return {
+      'revision': 2,
+      'mecanum4': true,
+      'ready': true,
+      'ports': [
+        for (final (i, id) in [4, 2, 1, 3, null, null].indexed)
+          {
+            'port_id': 'P0${i + 1}',
+            'can_id': id,
+            'direction': id == null
+                ? 0
+                : i < 2
+                ? 1
+                : -1,
+          },
+      ],
+    };
+  }
+}
+
+void main() {
+  testWidgets('show six ports, discard stale values and recover on refresh', (
+    tester,
+  ) async {
+    final store = _Store();
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(width: 270, child: ChassisCard(store: store)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ID 04   正向'), findsOneWidget);
+    expect(find.text('ID 03   反向'), findsOneWidget);
+    expect(find.text('未绑定'), findsNWidgets(2));
+    store.unavailable = true;
+    await tester.tap(find.text('读取配置'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下位机未响应'), findsOneWidget);
+    expect(find.text('P01'), findsNothing);
+    store.unavailable = false;
+    await tester.tap(find.text('读取配置'));
+    await tester.pumpAndSettle();
+    expect(find.text('P01'), findsOneWidget);
+    store.drop();
+    await tester.pump();
+    expect(find.text('P01'), findsNothing);
+  });
+}
