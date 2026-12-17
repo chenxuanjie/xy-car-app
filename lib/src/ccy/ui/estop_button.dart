@@ -71,8 +71,8 @@ class _EStopButtonState extends State<EStopButton> {
   @override
   Widget build(BuildContext context) {
     final s = widget.store;
-    final enabled = s.canSendVehicleCommands;
-    final latched = s.motion.estop;
+    final enabled = s.canSendVehicleCommands || s.driveEmergency != null;
+    final latched = s.isDemo ? s.motion.estop : s.driveLatched;
     final pending = s.isPending('estop') || s.isPending('clear_estop');
     final base = latched ? T.warn : T.danger;
     final bg = pending ? base.withValues(alpha: 0.45) : base;

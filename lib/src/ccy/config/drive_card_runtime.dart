@@ -1,0 +1,227 @@
+import 'dart:async';
+import 'store_card_runtime.dart';
+
+/// Each press owns one bounded session. Only fresh replies advance the MCU echo.
+class DriveCardRuntime extends StoreCardRuntime {
+  DriveCardRuntime(
+    super.store,
+    this.revision,
+    this.ids, {
+    this.newTimer = Stopwatch.new,
+  }) {
+    store.driveEmergency = emergency;
+    _poll = Timer.periodic(const Duration(milliseconds: 85), (_) => _step());
+    _step();
+  }
+
+  final int revision;
+  final List<String> ids;
+  late final Timer _poll;
+  final Stopwatch Function() newTimer;
+  late final _age = newTimer();
+  late final _duration = newTimer();
+  Map<String, dynamic>? _sample;
+  String _direction = 'forward';
+  String? _error;
+  int _generation = 0;
+  bool _waiting = false;
+  bool _held = false;
+  String? _pendingAction;
+  bool _closed = false;
+
+  bool get fresh => _sample != null && _age.elapsedMilliseconds < 200;
+  bool get latched => _sample?['estop'] == true;
+  bool get idle =>
+      fresh && _sample?['phase'] == 'disarmed' && _sample?['active'] == false;
+  bool get permitted => _sample?['permitted'] == true;
+  bool get canBegin =>
+      idle &&
+      permitted &&
+      !latched &&
+      _sample?['ready'] == true &&
+      _sample?['revision'] == revision &&
+      _sample?['missing'] == 0 &&
+      _sample?['guard'] == 5 &&
+      _sample?['errors'] == 0 &&
+      _sample?['guard_missing'] == 0;
+
+  String get status {
+    if (!fresh) return _error ?? '正在读取驱动状态';
+    final s = _sample!;
+    if (latched) return idle ? '急停锁存 · 已失能' : '急停锁存 · 等待失能';
+    if (s['revision'] != revision) return '配置变更 · 请重新读取';
+    if (s['errors'] != 0 || s['guard'] == 6) return '保护异常 · 禁止起步';
+    if (s['phase'] == 'stopping') return '停车中 · 等待失能回执';
+    if (s['active'] == true && s['mine'] != true) return '其他终端控制中';
+    if (s['phase'] == 'running') return '运行中 · 松开停止';
+    if (!idle) return '正在检查四轮并使能';
+    if (s['ready'] != true) return '配置未就绪';
+    if (s['reason'] is int && s['reason'] > 1) {
+      return '保护停机 · 原因 ${s['reason']}';
+    }
+    if (!permitted) return '已失能 · 台架控制未开放';
+    return '已失能 · 单次限 1.5 秒';
+  }
+
+  void _step() {
+    if (_closed) return;
+    if (_held && (!fresh || _duration.elapsedMilliseconds >= 1500)) {
+      release('drive_hold');
+      return;
+    }
+    if (_waiting) return;
+    _exchange(_held ? 'maintain' : 'status');
+  }
+
+  Future<void> _exchange(String op) async {
+    final generation = ++_generation;
+    _waiting = true;
+    final elapsed = newTimer()..start();
+    try {
+      final reply = await store
+          .driveRequest(op, revision, _sample?['tick'] as int? ?? 0, _direction)
+          .timeout(const Duration(milliseconds: 220));
+      if (_closed || generation != _generation) return;
+      if (elapsed.elapsedMilliseconds >= 200) throw TimeoutException('late');
+      _sample = reply;
+      _age
+        ..reset()
+        ..start();
+      store.driveLatched = latched;
+      _error = null;
+      final action = _pendingAction;
+      _pendingAction = null;
+      if (action == 'begin' &&
+          _held &&
+          canBegin &&
+          _duration.elapsedMilliseconds < 200) {
+        _exchange('begin');
+        return;
+      }
+      if (action == 'clear' && available('clear_latch')) {
+        _exchange('clear');
+        return;
+      }
+      if (action == 'begin' && _held) {
+        release('drive_hold');
+        return;
+      }
+      if (_held &&
+          (reply['accepted'] != true ||
+              !permitted ||
+              latched ||
+              (op != 'status' && reply['mine'] != true) ||
+              reply['revision'] != revision)) {
+        release('drive_hold');
+      }
+    } catch (_) {
+      if (_closed || generation != _generation) return;
+      _error = '状态超时 · 停止控制';
+      _sample = null;
+      _pendingAction = null;
+      if (_held) release('drive_hold');
+    } finally {
+      if (!_closed && generation == _generation) {
+        _waiting = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  String text(String id) => id == 'direction' ? _direction : super.text(id);
+
+  @override
+  void setText(String id, String value) {
+    if (id != 'direction' || _held || !idle) return;
+    _direction = value;
+    notifyListeners();
+  }
+
+  @override
+  bool visible(String id) =>
+      id == 'clear_latch' ? latched : id != 'drive_hold' || !latched;
+
+  @override
+  bool available(String id) => switch (id) {
+    'drive_hold' => _held || canBegin,
+    'direction' => idle && !_held && !latched,
+    'clear_latch' => idle && latched && permitted,
+    'stop_now' => true,
+    _ => false,
+  };
+
+  @override
+  List<Map<String, Object?>> channels(String id) {
+    String value(String field, int i) {
+      final values = _sample?[field];
+      if (!fresh ||
+          values is! List ||
+          values.length != 4 ||
+          values[i] is! num) {
+        return '—';
+      }
+      return (values[i] as num).toStringAsFixed(1);
+    }
+
+    return [
+      for (var i = 0; i < 4; i++)
+        {
+          'id': ids[i],
+          'target': value('targets', i),
+          'actual': value('actual', i),
+          'state': !fresh
+              ? 'STALE'
+              : idle
+              ? 'OFF'
+              : value('actual', i) == '—'
+              ? 'WAIT'
+              : 'RUN',
+        },
+    ];
+  }
+
+  @override
+  void run(String actionId) {
+    if (actionId == 'drive_hold' && canBegin && !_held) {
+      _held = true;
+      _duration
+        ..reset()
+        ..start();
+      _pendingAction = 'begin';
+      if (!_waiting) _exchange('status');
+    } else if (actionId == 'stop_now') {
+      emergency(true);
+    } else if (actionId == 'clear_latch' && available(actionId)) {
+      emergency(false);
+    }
+  }
+
+  void emergency(bool latch) {
+    if (_closed || (!latch && !available('clear_latch'))) return;
+    _held = false;
+    _pendingAction = latch ? null : 'clear';
+    if (latch) {
+      _exchange('estop');
+    } else if (!_waiting) {
+      _exchange('status');
+    }
+  }
+
+  @override
+  void release(String id) {
+    if (id != 'drive_hold' || !_held) return;
+    _held = false;
+    _pendingAction = null;
+    _exchange('stop');
+  }
+
+  @override
+  void dispose() {
+    _poll.cancel();
+    release('drive_hold');
+    _closed = true;
+    if (store.driveEmergency == emergency) store.driveEmergency = null;
+    super.dispose();
+  }
+}

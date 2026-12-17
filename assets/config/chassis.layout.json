@@ -28,6 +28,16 @@
           "label": "急停 / E-STOP"
         }
       ]
+    },
+    {
+      "id": "bench",
+      "controls": [
+        {"kind":"segmented", "binding":"direction"},
+        {"kind":"action", "action":"drive_hold"},
+        {"kind":"action", "action":"stop_now"},
+        {"kind":"action", "action":"clear_latch"},
+        {"kind":"channels", "binding":"rpm", "label":"轮速 / RPM · 左前 右前 左后 右后"}
+      ]
     }
   ]
 }

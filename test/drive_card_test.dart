@@ -1,0 +1,118 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xy_car_app/src/ccy/config/config_loader.dart';
+import 'package:xy_car_app/src/ccy/config/drive_card_runtime.dart';
+import 'package:xy_car_app/src/ccy/config/module_card_view.dart';
+import 'package:xy_car_app/src/ccy/data/store.dart';
+import 'package:xy_car_app/src/ccy/ui/rows/hold.dart';
+
+class _Vehicle extends Store {
+  _Vehicle() : super(newTransport: () => throw UnimplementedError());
+  final ops = <String>[];
+  var time = 0;
+  bool active = false;
+  bool permitted = true;
+  Completer<void>? delay;
+  @override
+  Future<Map<String, dynamic>> driveRequest(
+    String op,
+    int revision,
+    int tick,
+    String direction,
+  ) async {
+    ops.add(op);
+    if (op == 'status' && delay != null) await delay!.future;
+    if (op == 'begin') active = true;
+    if (op == 'stop' || op == 'estop') active = false;
+    return {
+      'revision': 2,
+      'ready': true,
+      'accepted': true,
+      'permitted': permitted,
+      'tick': ++time,
+      'active': active,
+      'mine': active,
+      'phase': active ? 'running' : 'disarmed',
+      'missing': 0,
+      'guard': 5,
+      'guard_missing': 0,
+      'errors': 0,
+      'estop': false,
+      'targets': [0, 0, 0, 0],
+      'actual': [0, null, null, null],
+    };
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'bench layout, hold, pointer exit, stale release and locked gateway',
+    (tester) async {
+      final cfg = await const ConfigLoader().load(
+        capabilitiesAsset: 'assets/config/chassis.capabilities.json',
+        layoutAsset: 'assets/config/chassis.layout.json',
+      );
+      expect(cfg.validation.issues, isEmpty);
+      final store = _Vehicle();
+      final runtime = DriveCardRuntime(store, 2, [
+        '04',
+        '01',
+        '02',
+        '03',
+      ], newTimer: tester.binding.clock.stopwatch);
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 304,
+              child: ListenableBuilder(
+                listenable: runtime,
+                builder: (context, _) => ModuleCardView(
+                  runtime: runtime,
+                  layout: cfg.layout,
+                  card: cfg.layout.cards.singleWhere((c) => c.id == 'bench'),
+                  capabilities: cfg.capabilities,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(runtime.channels('rpm').first['actual'], '0.0');
+      expect(runtime.channels('rpm').last['actual'], '—');
+      await tester.tap(find.text('左旋'));
+      await tester.pump();
+      expect(runtime.text('direction'), 'ccw');
+      final center = tester.getCenter(find.byType(CcyHoldAction));
+      final gesture = await tester.startGesture(center);
+      for (var i = 0; i < 7; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(store.ops.contains('begin'), false);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(store.ops.where((s) => s == 'begin'), hasLength(1));
+      expect(store.ops, contains('maintain'));
+      await gesture.moveBy(const Offset(0, 70));
+      await gesture.up();
+      await tester.pump();
+      expect(store.ops.last, 'stop');
+      store.delay = Completer<void>();
+      runtime.run('drive_hold');
+      runtime.release('drive_hold');
+      store.delay!.complete();
+      await tester.pump();
+      expect(store.ops.where((s) => s == 'begin'), hasLength(1));
+      store.permitted = false;
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(runtime.available('drive_hold'), false);
+      await tester.pumpWidget(const SizedBox.shrink());
+      runtime.dispose();
+    },
+  );
+}

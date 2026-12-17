@@ -3,6 +3,12 @@
   "title": "麦轮驱动",
   "version": 1,
   "properties": {
+    "direction": {
+      "type": "string",
+      "title": "方向 · 车体坐标",
+      "enum": ["forward", "back", "left", "right", "ccw", "cw"],
+      "enumNames": ["前", "后", "左", "右", "左旋", "右旋"]
+    },
     "v": {
       "type": "number",
       "title": "线速度 / V",
@@ -21,6 +27,9 @@
     }
   },
   "actions": {
+    "drive_hold": {"title": "按住运行 · 10 RPM", "danger": true, "hold": true},
+    "stop_now": {"title": "立即急停"},
+    "clear_latch": {"title": "解除急停", "hold": true},
     "estop": {
       "title": "急停 / E-STOP",
       "danger": true,

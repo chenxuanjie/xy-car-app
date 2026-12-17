@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../config/config_registry.dart';
+import '../config/drive_card_runtime.dart';
+import '../config/module_card_view.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
 
@@ -34,6 +37,13 @@ class _SnapshotState extends State<_Snapshot> {
   String? error;
   String status = '';
   List<String> bindings = [];
+  DriveCardRuntime? drive;
+
+  @override
+  void dispose() {
+    drive?.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -43,6 +53,8 @@ class _SnapshotState extends State<_Snapshot> {
 
   Future<void> _refresh() async {
     setState(() {
+      drive?.dispose();
+      drive = null;
       busy = true;
       error = null;
       bindings = [];
@@ -78,6 +90,17 @@ class _SnapshotState extends State<_Snapshot> {
       };
       status = '$phase  ·  V${config["revision"] as int}';
       bindings = rows;
+      if (config['ready'] == true &&
+          config['mecanum4'] == true &&
+          config['pending'] == false) {
+        await ModuleConfigRegistry.instance.ensureLoaded();
+        if (!mounted) return;
+        final ids = [
+          for (final i in [0, 2, 1, 3])
+            (ports[i]['can_id'] as int).toString().padLeft(2, '0'),
+        ];
+        drive = DriveCardRuntime(widget.store, config['revision'] as int, ids);
+      }
     } on GatewayRequestException catch (e) {
       error = switch (e.code) {
         'vehicle_mismatch' => '车辆不匹配，请重新连接',
@@ -95,7 +118,42 @@ class _SnapshotState extends State<_Snapshot> {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final cfg = ModuleConfigRegistry.instance.forRole('chassis_drive');
+    final runtime = drive;
+    final card = cfg?.layout.cards.where((c) => c.id == 'bench').firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (runtime != null && cfg != null && card != null)
+          ListenableBuilder(
+            listenable: runtime,
+            builder: (context, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    runtime.status,
+                    style: sans(12, runtime.latched ? T.danger : T.accent),
+                  ),
+                ),
+                ModuleCardView(
+                  layout: cfg.layout,
+                  card: card,
+                  capabilities: cfg.capabilities,
+                  runtime: runtime,
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        _bindings(),
+      ],
+    );
+  }
+
+  Widget _bindings() => Container(
     padding: const EdgeInsets.all(12),
     margin: const EdgeInsets.only(bottom: 10),
     decoration: BoxDecoration(

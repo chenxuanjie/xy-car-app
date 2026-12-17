@@ -2725,11 +2725,11 @@ class _ProbeTransport implements Transport {
       );
       return;
     }
-    if (probe['type'] == 'chassis.get') {
+    if (probe['type'] == 'drive.request' || probe['type'] == 'chassis.get') {
       expectSync(probe['vehicle_id'], isNotEmpty);
       _frames.add(jsonEncode({
         'v': 1,
-        'type': 'chassis.result',
+        'type': probe['type'] == 'drive.request' ? 'drive.result' : 'chassis.result',
         'id': probe['id'],
         'ok': false,
         'error': 'mcu_unavailable',

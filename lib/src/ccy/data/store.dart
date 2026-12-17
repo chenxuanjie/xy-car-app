@@ -306,6 +306,8 @@ class Store extends ChangeNotifier {
   }
 
   void _closeTransport() {
+    driveEmergency = null;
+    driveLatched = false;
     final transport = _t;
     _t = null;
     _sub?.cancel().ignore();
@@ -503,6 +505,23 @@ class Store extends ChangeNotifier {
       },
     },
   );
+
+  void Function(bool latch)? driveEmergency;
+  bool driveLatched = false;
+
+  Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction) async {
+    final id = connectedVehicleId;
+    if (id == null || isDemo || activeRoute == VehicleRoute.remote) {
+      throw const GatewayRequestException('local_vehicle_required');
+    }
+    final response = await _request('drive.request', {
+      'vehicle_id': id, 'op': op, 'revision':revision, 'tick':tick, 'direction':direction,
+    });
+    if (id != connectedVehicleId || response['vehicle_id'] != id) {
+      throw const GatewayRequestException('vehicle_mismatch');
+    }
+    return response;
+  }
 
   Future<Map<String, dynamic>> readChassis() async {
     final id = connectedVehicleId;
@@ -709,8 +728,12 @@ class Store extends ChangeNotifier {
     return id;
   }
 
-  void eStop() => send('estop', const {});
-  void clearEStop() => send('clear_estop', const {});
+  void eStop() {
+    if (isDemo) { send('estop', const {}); } else { driveEmergency?.call(true); }
+  }
+  void clearEStop() {
+    if (isDemo) { send('clear_estop', const {}); } else { driveEmergency?.call(false); }
+  }
 
   void _onRaw(String raw) {
     rxCount++;
@@ -758,7 +781,8 @@ class Store extends ChangeNotifier {
       }
       return;
     }
-    if ((e.type == 'chassis.result' ||
+    if ((e.type == 'drive.result' ||
+            e.type == 'chassis.result' ||
             e.type == 'wifi.result' ||
             e.type == 'video.status' ||
             e.type == 'camera.mode.result' ||

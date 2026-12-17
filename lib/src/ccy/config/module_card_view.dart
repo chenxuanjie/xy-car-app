@@ -184,6 +184,7 @@ class ModuleCardView extends StatelessWidget {
             label: label.isEmpty ? cap.title : label,
             options: names,
             selectedIndex: current,
+            enabled: runtime.available(cap.id),
             onChanged: (i) => runtime.setText(cap.id, cap.enumValues[i]),
           ),
         );
@@ -237,7 +238,7 @@ class ModuleCardView extends StatelessWidget {
         );
       case 'action':
         final action = capabilities.actions[control.action];
-        if (action == null) return const SizedBox.shrink();
+        if (action == null || !runtime.visible(action.id)) return const SizedBox.shrink();
         final title = label.isEmpty ? action.title : label;
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
@@ -245,6 +246,8 @@ class ModuleCardView extends StatelessWidget {
               ? CcyHoldAction(
                   label: title,
                   holdMs: 800,
+                  enabled: runtime.available(action.id),
+                  onRelease: () => runtime.release(action.id),
                   danger: action.danger,
                   onPressed: () => runtime.run(action.id),
                 )
@@ -252,7 +255,7 @@ class ModuleCardView extends StatelessWidget {
                   label: title,
                   hint: action.danger ? 'DESTRUCTIVE' : 'PRESS',
                   danger: action.danger,
-                  onTap: () => runtime.run(action.id),
+                  onTap: runtime.available(action.id) ? () => runtime.run(action.id) : null,
                 ),
         );
       default:

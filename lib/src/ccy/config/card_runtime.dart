@@ -14,5 +14,8 @@ abstract class CardRuntime extends ChangeNotifier {
   void setText(String id, String value);
   void setVector(String id, double x, double y);
   void setPair(String id, double low, double high);
+  bool visible(String id) => true;
+  bool available(String id) => true;
+  void release(String id) {}
   void run(String actionId);
 }
