@@ -8,10 +8,26 @@ class DriveCardRuntime extends StoreCardRuntime {
     this.revision,
     this.ids, {
     this.newTimer = Stopwatch.new,
+    this.onTopologyLost,
   }) {
     store.driveEmergency = emergency;
     _poll = Timer.periodic(const Duration(milliseconds: 85), (_) => _step());
     _step();
+  }
+
+  final void Function()? onTopologyLost;
+  int? _lastTick;
+  int _missed = 0;
+  bool _invalidated = false;
+
+  void _invalidate() {
+    if (_invalidated || onTopologyLost == null) return;
+    _invalidated = true;
+    _pendingAction = null;
+    release('drive_hold');
+    scheduleMicrotask(() {
+      if (!_closed) onTopologyLost!();
+    });
   }
 
   final int revision;
@@ -35,6 +51,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       fresh && _sample?['phase'] == 'disarmed' && _sample?['active'] == false;
   bool get permitted => _sample?['permitted'] == true;
   bool get canBegin =>
+      !_invalidated &&
       idle &&
       permitted &&
       !latched &&
@@ -88,6 +105,14 @@ class DriveCardRuntime extends StoreCardRuntime {
           .timeout(const Duration(milliseconds: 220));
       if (_closed || generation != _generation) return;
       if (elapsed.elapsedMilliseconds >= 200) throw TimeoutException('late');
+      final tick = reply['tick'] as int;
+      final rebooted = _lastTick != null && tick < _lastTick!;
+      _lastTick = tick;
+      _missed = 0;
+      if (rebooted || reply['revision'] != revision || reply['ready'] != true) {
+        _invalidate();
+        if (_invalidated) return;
+      }
       _sample = reply;
       _age
         ..reset()
@@ -123,6 +148,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       }
     } catch (_) {
       if (_closed || generation != _generation) return;
+      if (++_missed >= 4) _invalidate();
       if (op == 'clear') _clearError = '解除失败 · 检查控制端后重试';
       _error = '状态超时 · 停止控制';
       _sample = null;

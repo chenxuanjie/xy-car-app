@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../config/config_registry.dart';
@@ -52,9 +54,11 @@ class _SnapshotState extends State<_Snapshot> {
   String status = '';
   List<String> bindings = [];
   DriveCardRuntime? drive;
+  Timer? _retry;
 
   @override
   void dispose() {
+    _retry?.cancel();
     drive?.dispose();
     super.dispose();
   }
@@ -66,6 +70,8 @@ class _SnapshotState extends State<_Snapshot> {
   }
 
   Future<void> _refresh() async {
+    if (busy || !mounted) return;
+    _retry?.cancel();
     setState(() {
       drive?.dispose();
       drive = null;
@@ -95,11 +101,14 @@ class _SnapshotState extends State<_Snapshot> {
         );
       }
       final phase = switch (config) {
-        {'pending': true} => '更新中',
+        {'pending': true} => '正在扫描或核验底盘',
         {'state': 'bus_error'} => '总线异常',
         {'conflict': List ids} when ids.isNotEmpty => 'ID 冲突',
         {'ready': true, 'mecanum4': true} => '四轮麦克纳姆 · 配置就绪',
         {'ready': true} => '配置就绪',
+        {'state': 'complete', 'mecanum4': true} => '保护检查未通过',
+        {'state': 'complete', 'detected': List ids} =>
+          '未恢复绑定 · 已发现 ${ids.length} 台电机',
         _ => '配置未就绪',
       };
       status = '$phase  ·  V${config["revision"] as int}';
@@ -113,7 +122,12 @@ class _SnapshotState extends State<_Snapshot> {
           for (final i in [0, 2, 1, 3])
             (ports[i]['can_id'] as int).toString().padLeft(2, '0'),
         ];
-        drive = DriveCardRuntime(widget.store, config['revision'] as int, ids);
+        drive = DriveCardRuntime(
+          widget.store,
+          config['revision'] as int,
+          ids,
+          onTopologyLost: _refresh,
+        );
       }
     } on GatewayRequestException catch (e) {
       error = switch (e.code) {
@@ -122,12 +136,19 @@ class _SnapshotState extends State<_Snapshot> {
         'chassis_unavailable' => '底盘服务未连接',
         _ => '读取失败，请检查连接后重试',
       };
+    } on TimeoutException {
+      error = '底盘响应超时 · 正在重连';
     } on FormatException {
       error = '配置格式异常';
     } on TypeError {
       error = '配置格式异常';
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        if (drive == null && !widget.store.isDemo) {
+          _retry = Timer(const Duration(seconds: 2), _refresh);
+        }
+      }
     }
   }
 

@@ -50,6 +50,33 @@ class _Vehicle extends Store {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('MCU tick rollback invalidates a held session without resuming', (
+    tester,
+  ) async {
+    final store = _Vehicle()..time = 5000;
+    addTearDown(store.dispose);
+    var reloads = 0;
+    final runtime = DriveCardRuntime(
+      store,
+      2,
+      ['04', '01', '02', '03'],
+      newTimer: tester.binding.clock.stopwatch,
+      onTopologyLost: () => reloads++,
+    );
+    await tester.pump();
+    runtime.run('drive_hold');
+    await tester.pump();
+    expect(store.active, isTrue);
+    store.time = 0;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(reloads, 1);
+    expect(store.active, isFalse);
+    expect(store.ops.last, 'stop');
+    expect(runtime.canBegin, isFalse);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(store.ops.where((op) => op == 'begin'), hasLength(1));
+    runtime.dispose();
+  });
   testWidgets(
     'bench layout, hold, pointer exit, stale release and locked gateway',
     (tester) async {

@@ -9,6 +9,7 @@ class _Store extends Store {
   _Store() : super(newTransport: () => throw UnimplementedError());
   String? vehicle = 'test';
   bool unavailable = false;
+  bool scanning = false;
 
   @override
   String? get connectedVehicleId => vehicle;
@@ -24,7 +25,8 @@ class _Store extends Store {
     return {
       'revision': 2,
       'mecanum4': true,
-      'ready': true,
+      'ready': !scanning,
+      'pending': scanning ? true : null,
       'ports': [
         for (final (i, id) in [4, 2, 1, 3, null, null].indexed)
           {
@@ -67,6 +69,32 @@ void main() {
     await tester.tapAt(tester.getCenter(nav));
     await tester.pumpAndSettle();
     expect(find.text('P01'), findsOneWidget);
+  });
+  testWidgets('retry only reads after an unavailable MCU and a pending scan', (
+    tester,
+  ) async {
+    final store = _Store()..unavailable = true;
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChassisCard(store: store)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下位机未响应'), findsOneWidget);
+    store.unavailable = false;
+    store.scanning = true;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.textContaining('正在扫描'), findsOneWidget);
+    store.scanning = false;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.textContaining('配置就绪'), findsOneWidget);
+    store.drop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('P01'), findsNothing);
   });
   testWidgets('show six ports, discard stale values and recover on refresh', (
     tester,
