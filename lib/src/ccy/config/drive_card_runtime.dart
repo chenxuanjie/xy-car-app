@@ -85,6 +85,13 @@ class DriveCardRuntime extends StoreCardRuntime {
     return '已失能 · 单次限 1.5 秒';
   }
 
+  // Keep the emergency callback installed while the modal owns the CAN session.
+  void pauseForSetup() {
+    _poll.cancel();
+    _pendingAction = null;
+    release('drive_hold');
+  }
+
   void _step() {
     if (_closed) return;
     if (_held && (!fresh || _duration.elapsedMilliseconds >= 1500)) {

@@ -4,7 +4,6 @@ import '../data/store.dart';
 import '../theme/tokens.dart';
 import '../theme/type.dart';
 import '../ui/settings_shell.dart';
-import '../ui/chassis_card.dart';
 import 'config_loader.dart';
 import 'module_card_view.dart';
 import 'store_card_runtime.dart';
@@ -67,7 +66,7 @@ class _ConfigLivePageState extends State<ConfigLivePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ChassisCard(store: widget.store),
+                      // Preview must not take ownership of the production emergency button.
                       ListenableBuilder(
                         listenable: _runtime!,
                         builder: (context, _) => ModuleCardView(

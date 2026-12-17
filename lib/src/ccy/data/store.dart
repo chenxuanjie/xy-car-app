@@ -529,6 +529,27 @@ class Store extends ChangeNotifier {
     return response;
   }
 
+  Future<Map<String, dynamic>> wheelSetup(
+    String op, int revision, {String? token, String? port, List<dynamic>? confirm}
+  ) async {
+    final id = connectedVehicleId;
+    final selection = vehicleSelectionRevision;
+    if (id == null || isDemo || activeRoute != VehicleRoute.lan) {
+      throw const GatewayRequestException('local_vehicle_required');
+    }
+    final result = await _request('wheel.request', {
+      'vehicle_id': id, 'op': op, 'revision': revision,
+      'token': ?token,
+      'port': ?port,
+      'confirm': ?confirm,
+    });
+    if (result['vehicle_id'] != id || id != connectedVehicleId ||
+        selection != vehicleSelectionRevision) {
+      throw const GatewayRequestException('vehicle_mismatch');
+    }
+    return result;
+  }
+
   Future<Map<String, dynamic>> readChassis() async {
     final id = connectedVehicleId;
     if (id == null || isDemo) throw const GatewayRequestException('not_connected');
@@ -789,6 +810,7 @@ class Store extends ChangeNotifier {
     }
     if ((e.type == 'drive.result' ||
             e.type == 'chassis.result' ||
+            e.type == 'wheel.result' ||
             e.type == 'wifi.result' ||
             e.type == 'video.status' ||
             e.type == 'camera.mode.result' ||

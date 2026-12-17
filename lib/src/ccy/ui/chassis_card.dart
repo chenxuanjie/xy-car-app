@@ -7,6 +7,7 @@ import '../config/drive_card_runtime.dart';
 import '../config/module_card_view.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
+import 'wheel_setup_dialog.dart';
 
 class ChassisCard extends StatelessWidget {
   const ChassisCard({
@@ -55,6 +56,34 @@ class _SnapshotState extends State<_Snapshot> {
   List<String> bindings = [];
   DriveCardRuntime? drive;
   Timer? _retry;
+  bool _inSetup = false;
+  Map<String, dynamic>? _inventory;
+
+  Future<void> _configure() async {
+    final config = _inventory;
+    if (_inSetup || busy || config == null) return;
+    final runtime = drive;
+    if (runtime != null &&
+        (!runtime.idle || runtime.permitted || runtime.latched)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('请先确认四轮失能、急停已解除、运动授权已关闭。')));
+      return;
+    }
+    _inSetup = true;
+    _retry?.cancel();
+    runtime?.pauseForSetup();
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => WheelSetupDialog(store: widget.store, config: config),
+      );
+    } finally {
+      _inSetup = false;
+      if (mounted) await _refresh();
+    }
+  }
 
   @override
   void dispose() {
@@ -70,7 +99,7 @@ class _SnapshotState extends State<_Snapshot> {
   }
 
   Future<void> _refresh() async {
-    if (busy || !mounted) return;
+    if (_inSetup || busy || !mounted) return;
     _retry?.cancel();
     setState(() {
       drive?.dispose();
@@ -78,6 +107,7 @@ class _SnapshotState extends State<_Snapshot> {
       busy = true;
       error = null;
       bindings = [];
+      _inventory = null;
     });
     try {
       final config = await widget.store.readChassis();
@@ -113,6 +143,7 @@ class _SnapshotState extends State<_Snapshot> {
       };
       status = '$phase  ·  V${config["revision"] as int}';
       bindings = rows;
+      if (config["pending"] == false) _inventory = config;
       if (config['ready'] == true &&
           config['mecanum4'] == true &&
           config['pending'] == false) {
@@ -204,6 +235,10 @@ class _SnapshotState extends State<_Snapshot> {
         Row(
           children: [
             Expanded(child: Text('底盘配置', style: sans(14, T.text1))),
+            TextButton(
+              onPressed: _inventory == null || _inSetup ? null : _configure,
+              child: Text('转轮标定', style: sans(12, T.accent)),
+            ),
             TextButton(
               onPressed: busy ? null : _refresh,
               child: Text(busy ? '读取中…' : '读取配置', style: sans(12, T.accent)),
