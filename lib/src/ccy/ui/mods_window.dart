@@ -84,30 +84,32 @@ class _ModsWindowState extends State<ModsWindow> {
   @override
   Widget build(BuildContext context) {
     // 顺序由 _state.order 持有：导航栏长按排序后，卡片列表跟着换序
-    _state.syncModules(store.modules.map((m) => m.identity).toList());
-    if (_state.selected == null && store.modules.isNotEmpty) {
-      _state.selected = store.modules.first.identity;
+    final live = !store.isDemo && store.connectedVehicleId != null;
+    final reported = store.modules
+        .where((m) => m.role == 'chassis_drive')
+        .firstOrNull;
+    final chassis = live
+        ? reported ??
+              ModuleVm.fromJson({
+                'module_identity': Store.chassisIdentity,
+                'module_role': 'chassis_drive',
+              })
+        : null;
+    final modules = [
+      if (chassis != null) chassis,
+      for (final m in store.modules)
+        if (m != chassis) m,
+    ];
+    final byId = {for (final m in modules) m.identity: m};
+    _state.syncModules(byId.keys.toList());
+    if (!byId.containsKey(_state.selected)) {
+      _state.selected = _state.order.firstOrNull;
     }
     store.syncSelection(_state.selected);
-
-    final byId = {for (final m in store.modules) m.identity: m};
     final ordered = [
       for (final id in _state.order)
         if (byId[id] != null) byId[id]!,
     ];
-
-    if (ordered.isEmpty && !store.isDemo && store.connectedVehicleId != null) {
-      return WindowFrame(
-        width: widget.width,
-        height: widget.height,
-        fill: T.slot,
-        title: S.modules,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(10),
-          child: ChassisCard(store: store),
-        ),
-      );
-    }
 
     if (ordered.isEmpty) {
       return WindowFrame(
@@ -115,7 +117,7 @@ class _ModsWindowState extends State<ModsWindow> {
         height: widget.height,
         fill: T.slot,
         title: S.modules,
-        dimmed: store.dataStale,
+        dimmed: !live && store.dataStale,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -137,7 +139,7 @@ class _ModsWindowState extends State<ModsWindow> {
       height: widget.height,
       fill: T.slot,
       title: S.modules,
-      dimmed: store.dataStale,
+      dimmed: !live && store.dataStale,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -155,7 +157,7 @@ class _ModsWindowState extends State<ModsWindow> {
             modules: ordered,
             numberOf: _state.numberOf,
             selectedId: _state.selected,
-            stale: store.dataStale,
+            stale: !live && store.dataStale,
             onTap: _open,
             onMove: (oldIndex, newIndex) =>
                 setState(() => _state.move(oldIndex, newIndex)),
@@ -173,13 +175,19 @@ class _ModsWindowState extends State<ModsWindow> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!store.isDemo) ChassisCard(store: store),
                     for (var i = 0; i < ordered.length; i++)
                       KeyedSubtree(
                         key: _keyFor(ordered[i]),
                         child: ModuleCard(
                           store: store,
                           m: ordered[i],
+                          liveBody: ordered[i] == chassis
+                              ? ChassisCard(
+                                  store: store,
+                                  embedded: true,
+                                  expanded: _state.isOpen(ordered[i].identity),
+                                )
+                              : null,
                           index: _state.numberOf(ordered[i].identity),
                           open: _state.isOpen(ordered[i].identity),
                           selected: _state.selected == ordered[i].identity,

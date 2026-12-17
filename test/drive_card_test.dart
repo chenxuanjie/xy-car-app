@@ -12,6 +12,7 @@ class _Vehicle extends Store {
   final ops = <String>[];
   var time = 0;
   bool active = false;
+  bool latched = false;
   bool permitted = true;
   Completer<void>? delay;
   @override
@@ -23,6 +24,8 @@ class _Vehicle extends Store {
   ) async {
     ops.add(op);
     if (op == 'status' && delay != null) await delay!.future;
+    if (op == 'estop') latched = true;
+    if (op == 'clear') latched = false;
     if (op == 'begin') active = true;
     if (op == 'stop' || op == 'estop') active = false;
     return {
@@ -38,7 +41,7 @@ class _Vehicle extends Store {
       'guard': 5,
       'guard_missing': 0,
       'errors': 0,
-      'estop': false,
+      'estop': latched,
       'targets': [0, 0, 0, 0],
       'actual': [0, null, null, null],
     };
@@ -111,6 +114,27 @@ void main() {
       store.permitted = false;
       await tester.pump(const Duration(milliseconds: 100));
       expect(runtime.available('drive_hold'), false);
+      runtime.run('stop_now');
+      await tester.pump();
+      await tester.pump();
+      expect(store.driveLatched, isTrue);
+      expect(runtime.available('clear_latch'), isTrue);
+      final clear = await tester.startGesture(
+        tester.getCenter(find.byType(CcyHoldAction)),
+      );
+      for (var i = 0; i < 7; ++i) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(store.ops, isNot(contains('clear')));
+      for (var i = 0; i < 3; ++i) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await clear.up();
+      await tester.pump();
+      expect(store.ops.where((op) => op == 'clear'), hasLength(1));
+      expect(store.driveLatched, isFalse);
+      expect(runtime.canBegin, isFalse);
+      expect(store.ops.where((op) => op == 'begin'), hasLength(1));
       await tester.pumpWidget(const SizedBox.shrink());
       runtime.dispose();
     },

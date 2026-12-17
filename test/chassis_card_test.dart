@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:xy_car_app/src/ccy/ui/mods_window.dart';
+import 'package:xy_car_app/src/ccy/ui/module_nav.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/ui/chassis_card.dart';
@@ -40,6 +42,32 @@ class _Store extends Store {
 }
 
 void main() {
+  testWidgets('live chassis uses module navigation without demo inventory', (
+    tester,
+  ) async {
+    final store = _Store();
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ModsWindow(store: store, onOpenDemo: () {}, height: 550),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ModuleNav), findsOneWidget);
+    expect(find.text('M01'), findsNWidgets(2));
+    await tester.tap(find.text('麦轮驱动x4'));
+    await tester.pumpAndSettle();
+    expect(find.text('P01'), findsNothing);
+    final nav = find.descendant(
+      of: find.byType(ModuleNav),
+      matching: find.text('M01'),
+    );
+    await tester.tapAt(tester.getCenter(nav));
+    await tester.pumpAndSettle();
+    expect(find.text('P01'), findsOneWidget);
+  });
   testWidgets('show six ports, discard stale values and recover on refresh', (
     tester,
   ) async {

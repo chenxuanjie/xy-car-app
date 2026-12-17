@@ -7,7 +7,13 @@ import '../data/store.dart';
 import '../theme/tokens.dart';
 
 class ChassisCard extends StatelessWidget {
-  const ChassisCard({super.key, required this.store});
+  const ChassisCard({
+    super.key,
+    required this.store,
+    this.expanded = true,
+    this.embedded = false,
+  });
+  final bool expanded, embedded;
   final Store store;
 
   @override
@@ -19,13 +25,21 @@ class ChassisCard extends StatelessWidget {
       return _Snapshot(
         key: ValueKey((store, id, store.vehicleSelectionRevision)),
         store: store,
+        expanded: expanded,
+        embedded: embedded,
       );
     },
   );
 }
 
 class _Snapshot extends StatefulWidget {
-  const _Snapshot({super.key, required this.store});
+  const _Snapshot({
+    super.key,
+    required this.store,
+    this.expanded = true,
+    this.embedded = false,
+  });
+  final bool expanded, embedded;
   final Store store;
   @override
   State<_Snapshot> createState() => _SnapshotState();
@@ -119,6 +133,7 @@ class _SnapshotState extends State<_Snapshot> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.expanded) return const SizedBox.shrink();
     final cfg = ModuleConfigRegistry.instance.forRole('chassis_drive');
     final runtime = drive;
     final card = cfg?.layout.cards.where((c) => c.id == 'bench').firstOrNull;
@@ -132,13 +147,14 @@ class _SnapshotState extends State<_Snapshot> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.all(8),
                   child: Text(
                     runtime.status,
                     style: sans(12, runtime.latched ? T.danger : T.accent),
                   ),
                 ),
                 ModuleCardView(
+                  frameless: widget.embedded,
                   layout: cfg.layout,
                   card: card,
                   capabilities: cfg.capabilities,
@@ -154,7 +170,7 @@ class _SnapshotState extends State<_Snapshot> {
   }
 
   Widget _bindings() => Container(
-    padding: const EdgeInsets.all(12),
+    padding: const EdgeInsets.symmetric(horizontal: 8),
     margin: const EdgeInsets.only(bottom: 10),
     decoration: BoxDecoration(
       color: T.panel,

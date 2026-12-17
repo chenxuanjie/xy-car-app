@@ -22,7 +22,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   late final _duration = newTimer();
   Map<String, dynamic>? _sample;
   String _direction = 'forward';
-  String? _error;
+  String? _error, _clearError;
   int _generation = 0;
   bool _waiting = false;
   bool _held = false;
@@ -48,7 +48,12 @@ class DriveCardRuntime extends StoreCardRuntime {
   String get status {
     if (!fresh) return _error ?? '正在读取驱动状态';
     final s = _sample!;
-    if (latched) return idle ? '急停锁存 · 已失能' : '急停锁存 · 等待失能';
+    if (latched) {
+      if (!idle || s['missing'] != 0) return '急停锁存 · 等待失能';
+      if (s['revision'] != revision) return '急停锁存 · 请重新读取配置';
+      if (s['errors'] != 0) return '急停锁存 · 总线异常';
+      return _clearError ?? '已失能 · 长按 800 ms 解除急停';
+    }
     if (s['revision'] != revision) return '配置变更 · 请重新读取';
     if (s['errors'] != 0 || s['guard'] == 6) return '保护异常 · 禁止起步';
     if (s['phase'] == 'stopping') return '停车中 · 等待失能回执';
@@ -87,7 +92,9 @@ class DriveCardRuntime extends StoreCardRuntime {
       _age
         ..reset()
         ..start();
-      store.driveLatched = latched;
+      store.updateDriveLatch(latched);
+      if (!latched) _clearError = null;
+      if (op == 'clear' && latched) _clearError = '解除未获确认 · 请重试';
       _error = null;
       final action = _pendingAction;
       _pendingAction = null;
@@ -116,6 +123,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       }
     } catch (_) {
       if (_closed || generation != _generation) return;
+      if (op == 'clear') _clearError = '解除失败 · 检查控制端后重试';
       _error = '状态超时 · 停止控制';
       _sample = null;
       _pendingAction = null;
@@ -146,7 +154,12 @@ class DriveCardRuntime extends StoreCardRuntime {
   bool available(String id) => switch (id) {
     'drive_hold' => _held || canBegin,
     'direction' => idle && !_held && !latched,
-    'clear_latch' => idle && latched && permitted,
+    'clear_latch' =>
+      idle &&
+          latched &&
+          _sample?['revision'] == revision &&
+          _sample?['missing'] == 0 &&
+          _sample?['errors'] == 0,
     'stop_now' => true,
     _ => false,
   };
@@ -200,6 +213,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   void emergency(bool latch) {
     if (_closed || (!latch && !available('clear_latch'))) return;
     _held = false;
+    _clearError = null;
     _pendingAction = latch ? null : 'clear';
     if (latch) {
       _exchange('estop');

@@ -36,8 +36,10 @@ class ModuleCard extends StatelessWidget {
     required this.selected,
     required this.onToggle,
     required this.onSelect,
+    this.liveBody,
   });
 
+  final Widget? liveBody;
   final Store store;
   final ModuleVm m;
   final int index;
@@ -53,7 +55,7 @@ class ModuleCard extends StatelessWidget {
     if (!registry.loaded) registry.ensureLoaded();
     final cfg = registry.forRole(m.role);
     final spec = deriveCard(m);
-    final stale = store.dataStale;
+    final stale = liveBody == null && store.dataStale;
     final died = m.runtime.bindState == 'OFFLINE';
     final canWrite = spec.access == kAccessFullWrite && !stale && !died;
     final canSome =
@@ -112,7 +114,9 @@ class ModuleCard extends StatelessWidget {
                 ),
               ),
             ),
-            if (open && cfg != null)
+            if (liveBody != null)
+              liveBody!
+            else if (open && cfg != null)
               ModuleCardBody(
                 layout: cfg.layout,
                 card: cfg.layout.cards.first,

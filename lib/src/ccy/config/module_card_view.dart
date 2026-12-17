@@ -253,8 +253,8 @@ class ModuleCardView extends StatelessWidget {
                 )
               : CcyActionButton(
                   label: title,
-                  hint: action.danger ? 'DESTRUCTIVE' : 'PRESS',
-                  danger: action.danger,
+                  hint: action.id == 'stop_now' ? 'E-STOP' : action.danger ? 'DESTRUCTIVE' : 'PRESS',
+                  danger: action.danger || action.id == 'stop_now',
                   onTap: runtime.available(action.id) ? () => runtime.run(action.id) : null,
                 ),
         );

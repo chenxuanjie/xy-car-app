@@ -89,6 +89,7 @@ class Store extends ChangeNotifier {
   final List<LogVm> logs = [];
   final List<PendingCmd> pending = [];
 
+  static const chassisIdentity = 'local:chassis_drive';
   String? selectedId;
   int seqGaps = 0;
   int rxCount = 0;
@@ -508,6 +509,11 @@ class Store extends ChangeNotifier {
 
   void Function(bool latch)? driveEmergency;
   bool driveLatched = false;
+  void updateDriveLatch(bool value) {
+    if (driveLatched == value) return;
+    driveLatched = value;
+    notifyListeners();
+  }
 
   Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction) async {
     final id = connectedVehicleId;
