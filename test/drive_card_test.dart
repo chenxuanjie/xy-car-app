@@ -1,5 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xy_car_app/src/ccy/config/drive_layout.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xy_car_app/src/ccy/config/config_loader.dart';
 import 'package:xy_car_app/src/ccy/config/drive_card_runtime.dart';
@@ -9,6 +13,9 @@ import 'package:xy_car_app/src/ccy/ui/rows/hold.dart';
 
 class _Vehicle extends Store {
   _Vehicle() : super(newTransport: () => throw UnimplementedError());
+  String vehicle = 'first';
+  @override
+  String get connectedVehicleId => vehicle;
   final ops = <String>[];
   var time = 0;
   bool active = false;
@@ -50,6 +57,80 @@ class _Vehicle extends Store {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'real layouts are per vehicle, read-only in preview, and reject unsafe imports',
+    (tester) async {
+      addTearDown(rootBundle.clear);
+      SharedPreferences.setMockInitialValues({});
+      final store = _Vehicle()..permitted = false;
+      final source = DriveCardRuntime(store, 2, [
+        '04',
+        '01',
+        '02',
+        '03',
+      ], newTimer: tester.binding.clock.stopwatch);
+      addTearDown(store.dispose);
+      await tester.pump();
+      final editor = await DriveLayout.load('first', source)
+        ..attach();
+      addTearDown(editor.dispose);
+      final draft = editor.draft();
+      expect(draft.cardId, 'bench');
+      expect(editor.issue(draft.toJson()), isNull);
+      draft.removeAt(2);
+      draft.move(4, -1);
+      expect(draft.controls[2].action, 'stop_now');
+      draft.add('readout', bindTo: 'errors');
+      draft.updateLabel('总线错误');
+      draft.move(5, -1);
+      expect(draft.controls[4].binding, 'errors');
+      await editor.save(draft.toJson());
+      final view = DrivePreview(editor);
+      view.run('drive_hold');
+      view.run('stop_now');
+      view.setText('direction', 'back');
+      expect(view.available('drive_hold'), false);
+      expect(source.text('direction'), 'forward');
+      expect(view.number('errors'), 0);
+      expect(view.channels('rpm').first['id'], '04');
+      expect(store.ops.every((op) => op == 'status'), true);
+      view.dispose();
+      final restored = await DriveLayout.load('first', source)
+        ..attach();
+      addTearDown(restored.dispose);
+      expect(restored.draft().controls[4].label, '总线错误');
+      final raw = jsonEncode(restored.current);
+      expect(
+        () => restored.decode(raw.replaceFirst('stop_now', 'drive_hold')),
+        throwsFormatException,
+      );
+      expect(
+        () => restored.decode(raw.replaceFirst('errors', 'v')),
+        throwsFormatException,
+      );
+      expect(() => restored.decode('{"cards":42}'), throwsFormatException);
+      expect(
+        () => restored.decode(raw.replaceFirst('chassis_drive', 'other')),
+        throwsFormatException,
+      );
+      final wrong = await DriveLayout.load('second', source);
+      expect(wrong.draft().controls.length, 5);
+      wrong.dispose();
+      store.vehicle = 'second';
+      await expectLater(restored.save(null), throwsStateError);
+      store.vehicle = 'first';
+      await restored.save(null);
+      expect(restored.draft().controls.length, 5);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey(restored.key), false);
+      await prefs.setString(restored.key, '{bad');
+      final invalid = await DriveLayout.load('first', source);
+      expect(invalid.warning, isNotNull);
+      expect(invalid.current, invalid.defaults);
+      invalid.dispose();
+      source.dispose();
+    },
+  );
   testWidgets('MCU tick rollback invalidates a held session without resuming', (
     tester,
   ) async {

@@ -194,7 +194,7 @@ class ModuleCardView extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
           child: CcyValueRow(
             label: label.isEmpty ? cap.title : label,
-            value: _fmt(runtime.number(cap.id)),
+            value: _fmt(runtime.number(cap.id), integer: cap.type == 'integer'),
             unit: cap.unit,
             tone: T.ok,
           ),
@@ -268,7 +268,9 @@ class ModuleCardView extends StatelessWidget {
     child: child,
   );
 
-  static String _fmt(double value) {
+  static String _fmt(double value, {bool integer = false}) {
+    if (!value.isFinite) return "—";
+    if (integer) return value.toStringAsFixed(0);
     final fixed = value.toStringAsFixed(2);
     return fixed.endsWith('0') ? fixed.substring(0, fixed.length - 1) : fixed;
   }

@@ -45,7 +45,11 @@ class DriveCardRuntime extends StoreCardRuntime {
   String? _pendingAction;
   bool _closed = false;
 
-  bool get fresh => _sample != null && _age.elapsedMilliseconds < 200;
+  bool get fresh =>
+      !_closed &&
+      !_invalidated &&
+      _sample != null &&
+      _age.elapsedMilliseconds < 200;
   bool get latched => _sample?['estop'] == true;
   bool get idle =>
       fresh && _sample?['phase'] == 'disarmed' && _sample?['active'] == false;
@@ -167,6 +171,26 @@ class DriveCardRuntime extends StoreCardRuntime {
         notifyListeners();
       }
     }
+  }
+
+  bool get canEditLayout =>
+      idle &&
+      !_held &&
+      !latched &&
+      _sample?['permitted'] == false &&
+      _sample?['revision'] == revision &&
+      _sample?['ready'] == true;
+
+  @override
+  double number(String id) {
+    if (!fresh) return double.nan;
+    final value = switch (id) {
+      'uptime_s' => (_sample!['tick'] as int) ~/ 1000,
+      'rtt_ms' => store.rttMs,
+      'errors' || 'disable_failures' || 'revision' => _sample?[id],
+      _ => null,
+    };
+    return value is num ? value.toDouble() : double.nan;
   }
 
   @override

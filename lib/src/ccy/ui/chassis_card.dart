@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../config/config_registry.dart';
+import '../config/config_designer_page.dart';
+import '../config/drive_layout.dart';
+import '../config/module_config.dart' show parseLayout;
 import '../config/drive_card_runtime.dart';
 import '../config/module_card_view.dart';
 import '../data/store.dart';
@@ -55,9 +58,12 @@ class _SnapshotState extends State<_Snapshot> {
   String status = '';
   List<String> bindings = [];
   DriveCardRuntime? drive;
+  DriveLayout? editor;
   Timer? _retry;
   bool _inSetup = false;
   Map<String, dynamic>? _inventory;
+
+  void _layoutChanged() => setState(() {});
 
   Future<void> _configure() async {
     final config = _inventory;
@@ -88,6 +94,7 @@ class _SnapshotState extends State<_Snapshot> {
   @override
   void dispose() {
     _retry?.cancel();
+    editor?.dispose();
     drive?.dispose();
     super.dispose();
   }
@@ -102,6 +109,8 @@ class _SnapshotState extends State<_Snapshot> {
     if (_inSetup || busy || !mounted) return;
     _retry?.cancel();
     setState(() {
+      editor?.dispose();
+      editor = null;
       drive?.dispose();
       drive = null;
       busy = true;
@@ -159,6 +168,18 @@ class _SnapshotState extends State<_Snapshot> {
           ids,
           onTopologyLost: _refresh,
         );
+        final source = drive!;
+        final local = await DriveLayout.load(
+          widget.store.connectedVehicleId!,
+          source,
+        );
+        if (!mounted || source != drive) {
+          local.dispose();
+          return;
+        }
+        editor = local
+          ..attach()
+          ..addListener(_layoutChanged);
       }
     } on GatewayRequestException catch (e) {
       error = switch (e.code) {
@@ -188,7 +209,9 @@ class _SnapshotState extends State<_Snapshot> {
     if (!widget.expanded) return const SizedBox.shrink();
     final cfg = ModuleConfigRegistry.instance.forRole('chassis_drive');
     final runtime = drive;
-    final card = cfg?.layout.cards.where((c) => c.id == 'bench').firstOrNull;
+    final local = editor;
+    final layout = local == null ? cfg?.layout : parseLayout(local.current);
+    final card = layout?.cards.where((c) => c.id == 'bench').firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -207,13 +230,25 @@ class _SnapshotState extends State<_Snapshot> {
                 ),
                 ModuleCardView(
                   frameless: widget.embedded,
-                  layout: cfg.layout,
+                  layout: layout!,
                   card: card,
                   capabilities: cfg.capabilities,
                   runtime: runtime,
                 ),
                 const SizedBox(height: 8),
               ],
+            ),
+          ),
+        if (local != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => ConfigDesignerPage(live: local),
+                ),
+              ),
+              child: Text(local.warning ?? '编辑卡片布局', style: sans(12, T.accent)),
             ),
           ),
         _bindings(),

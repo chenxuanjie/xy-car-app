@@ -1,0 +1,180 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/store.dart';
+import 'config_loader.dart';
+import 'drive_card_runtime.dart';
+import 'layout_draft.dart';
+import 'layout_validator.dart';
+import 'module_config.dart';
+
+/// Local to one station and vehicle. Controls never come from a saved command
+/// definition: every load must match the trusted direction and action rows.
+class DriveLayout extends ChangeNotifier {
+  DriveLayout._(this.vehicle, this.bundle, this.source, this._prefs) {
+    final card = (bundle.layoutJson['cards'] as List).singleWhere(
+      (c) => c['id'] == 'bench',
+    );
+    defaults = {
+      ...bundle.layoutJson,
+      'cards': [card],
+    };
+    current = defaults;
+    try {
+      final saved = _prefs?.getString(key);
+      if (saved != null) current = decode(saved);
+    } catch (_) {
+      warning = '本机布局不兼容，已使用默认布局';
+    }
+  }
+
+  void attach() => _active[source.store] = this;
+
+  static final _active = Expando<DriveLayout>();
+  static DriveLayout? of(Store store) => _active[store];
+  static const fields = {
+    'uptime_s',
+    'rtt_ms',
+    'errors',
+    'disable_failures',
+    'revision',
+  };
+  static const fixedCount = 4;
+
+  static Future<DriveLayout> load(
+    String vehicle,
+    DriveCardRuntime source,
+  ) async {
+    final bundle = await const ConfigLoader().load(
+      capabilitiesAsset: 'assets/config/chassis.capabilities.json',
+      layoutAsset: 'assets/config/chassis.layout.json',
+    );
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      // Keep the deployed controls usable if local storage is unavailable.
+    }
+    return DriveLayout._(vehicle, bundle, source, prefs);
+  }
+
+  final String vehicle;
+  final DriveCardRuntime source;
+  final ConfigBundle bundle;
+  final SharedPreferences? _prefs;
+  String? warning;
+  String get key =>
+      'ccy.layout.v1.${Uri.encodeComponent(vehicle)}.chassis_drive.bench';
+  late final Map<String, Object?> defaults;
+  late Map<String, Object?> current;
+  bool get attached =>
+      of(source.store) == this && source.store.connectedVehicleId == vehicle;
+  bool get editable => attached && source.canEditLayout;
+
+  LayoutDraft draft([Map<String, Object?>? json]) => LayoutDraft(
+    capabilities: bundle.capabilities,
+    schemaJson: bundle.schemaJson,
+    layoutJson: json ?? current,
+    cardId: 'bench',
+    fixedCount: fixedCount,
+    readouts: fields,
+  );
+
+  String? issue(Map<String, Object?> json) {
+    final validation = const LayoutValidator().validate(
+      layoutJson: json,
+      schemaJson: bundle.schemaJson,
+      capabilities: bundle.capabilities,
+    );
+    if (!validation.ok) return validation.issues.first.message;
+    final layout = parseLayout(json);
+    if (layout.cards.length != 1 ||
+        layout.cards.single.id != 'bench' ||
+        layout.version != 1 ||
+        layout.title != bundle.layout.title) {
+      return '请选择麦轮驱动的 bench 布局';
+    }
+    final controls = layout.cards.single.controls;
+    final trusted = parseLayout(defaults).cards.single.controls;
+    bool same(ModuleControl a, ModuleControl b) =>
+        a.kind == b.kind &&
+        a.action == b.action &&
+        a.binding == b.binding &&
+        a.label == b.label;
+    if (controls.length < trusted.length ||
+        !List.generate(
+          fixedCount,
+          (i) => same(controls[i], trusted[i]),
+        ).every((v) => v) ||
+        controls.where((c) => same(c, trusted.last)).length != 1) {
+      return '方向、运行、急停、解除及轮速表必须保留';
+    }
+    for (final c in controls.skip(fixedCount)) {
+      if (same(c, trusted.last)) continue;
+      if (c.kind != 'readout' ||
+          !fields.contains(c.binding) ||
+          c.action != null) {
+        return '仅支持当前麦轮的只读数据';
+      }
+      if ((c.label?.runes.length ?? 0) > 14 ||
+          (c.label?.contains(RegExp(r'[\r\n]')) ?? false)) {
+        return '读数标签限单行 14 字';
+      }
+    }
+    return null;
+  }
+
+  Map<String, Object?> decode(String text) {
+    try {
+      final json = jsonDecode(text) as Map<String, Object?>;
+      final error = issue(json);
+      if (error != null) throw FormatException(error);
+      return json;
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException('布局格式错误');
+    }
+  }
+
+  Future<void> save(Map<String, Object?>? next) async {
+    if (!editable) throw StateError('请确认车辆在线、四轮失能且运动权限已关闭');
+    final prefs = _prefs;
+    if (prefs == null) throw StateError('本机存储不可用');
+    final value = next == null ? defaults : decode(jsonEncode(next));
+    final success = next == null
+        ? await prefs.remove(key)
+        : await prefs.setString(key, jsonEncode(value));
+    if (!success) throw StateError('本机存储写入失败');
+    if (!attached) return;
+    current = value;
+    warning = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    if (of(source.store) == this) _active[source.store] = null;
+    super.dispose();
+  }
+}
+
+/// Reads an existing subscription. No Store actions or extra polling.
+class DrivePreview extends ModuleRuntime {
+  DrivePreview(this.editor) : super(editor.bundle.capabilities);
+  final DriveLayout editor;
+  @override
+  double number(String id) => editor.source.number(id);
+  @override
+  String text(String id) => editor.source.text(id);
+  @override
+  bool visible(String id) => editor.source.visible(id);
+  @override
+  bool available(String id) => false;
+  @override
+  void run(String actionId) {}
+  @override
+  List<Map<String, Object?>> channels(String id) => editor.source.channels(id);
+}
