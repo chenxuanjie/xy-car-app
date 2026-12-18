@@ -9,6 +9,7 @@ class DriveCardRuntime extends StoreCardRuntime {
     this.ids, {
     this.newTimer = Stopwatch.new,
     this.onTopologyLost,
+    this.inventoryValues = const {},
   }) {
     store.driveEmergency = emergency;
     _poll = Timer.periodic(const Duration(milliseconds: 85), (_) => _step());
@@ -30,6 +31,16 @@ class DriveCardRuntime extends StoreCardRuntime {
     });
   }
 
+  final Map<String, dynamic> inventoryValues;
+  bool canRead(String id) =>
+      const {
+        'uptime_s',
+        'rtt_ms',
+        'errors',
+        'disable_failures',
+        'revision',
+      }.contains(id) ||
+      inventoryValues[id] is num;
   final int revision;
   final List<String> ids;
   late final Timer _poll;
@@ -202,7 +213,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       'uptime_s' => (_sample!['tick'] as int) ~/ 1000,
       'rtt_ms' => store.rttMs,
       'errors' || 'disable_failures' || 'revision' => _sample?[id],
-      _ => null,
+      _ => inventoryValues[id],
     };
     return value is num ? value.toDouble() : double.nan;
   }

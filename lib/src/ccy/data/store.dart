@@ -89,7 +89,7 @@ class Store extends ChangeNotifier {
   final List<LogVm> logs = [];
   final List<PendingCmd> pending = [];
 
-  static const chassisIdentity = 'local:chassis_drive';
+  Timer? _inventoryRetry;
   String? selectedId;
   int seqGaps = 0;
   int rxCount = 0;
@@ -310,6 +310,7 @@ class Store extends ChangeNotifier {
   }
 
   void _closeTransport() {
+    _inventoryRetry?.cancel();
     driveEmergency = null;
     driveLatched = false;
     _driveKey = _challenge = null;
@@ -524,6 +525,17 @@ class Store extends ChangeNotifier {
     } catch (_) {
       if (identical(_t, transport)) log('ERR', '连接急停未确认', bad: true);
     }
+    await _discover(transport);
+  }
+
+  Future<void> _discover(Transport transport) async {
+    if (_disposed || !identical(_t, transport)) return;
+    try {
+      await readChassis();
+    } catch (_) {
+      if (_disposed || !identical(_t, transport)) return;
+      _inventoryRetry = Timer(const Duration(seconds: 2), () => _discover(transport));
+    }
   }
 
   void updateDriveLatch(bool value) {
@@ -578,10 +590,26 @@ class Store extends ChangeNotifier {
   Future<Map<String, dynamic>> readChassis() async {
     final id = connectedVehicleId;
     if (id == null || isDemo) throw const GatewayRequestException('not_connected');
+    final transport = _t;
     final result = await _request('chassis.get', {'vehicle_id': id});
-    if (result['vehicle_id'] != id || connectedVehicleId != id) {
+    if (!identical(_t, transport) || result['vehicle_id'] != id || connectedVehicleId != id) {
       throw const GatewayRequestException('vehicle_mismatch');
     }
+    final inventory = result['modules'];
+    if (inventory is! List) throw const FormatException('缺少模块清单');
+    final ids = <String>{};
+    var drives = 0;
+    for (final row in inventory) {
+      final name = row['module_identity'];
+      if (name is! String || name.isEmpty || !ids.add(name)) {
+        throw const FormatException('模块标识异常');
+      }
+      if (row['module_role'] == 'chassis_drive') drives++;
+    }
+    if (drives > 1) throw const FormatException('底盘角色冲突');
+    _applyModules(result);
+    lastModulesAt = DateTime.now();
+    notifyListeners();
     return result;
   }
 

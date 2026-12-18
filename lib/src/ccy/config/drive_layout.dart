@@ -34,23 +34,55 @@ class DriveLayout extends ChangeNotifier {
 
   static final _active = Expando<DriveLayout>();
   static DriveLayout? of(Store store) => _active[store];
-  static const fields = {
-    'uptime_s',
-    'rtt_ms',
-    'errors',
-    'disable_failures',
-    'revision',
+  late final fields = {
+    for (final property in bundle.capabilities.properties.values)
+      if (property.isNumeric &&
+          source.canRead(property.id) &&
+          (bundle.capabilitiesJson['properties']
+                  as Map)[property.id]['readOnly'] ==
+              true)
+        property.id,
   };
   static const fixedCount = 5;
 
   static Future<DriveLayout> load(
     String vehicle,
     DriveCardRuntime source,
+    Map<String, Object?> description,
   ) async {
     final bundle = await const ConfigLoader().load(
-      capabilitiesAsset: 'assets/config/chassis.v2.capabilities.json',
+      deviceCapabilities: description,
+      cardId: 'bench',
       layoutAsset: 'assets/config/chassis.v2.layout.json',
     );
+    final caps = bundle.capabilities;
+    // The vehicle describes available controls. Physical action semantics stay local.
+    if (!bundle.validation.ok ||
+        caps.id != 'urn:xycar:role:chassis_drive' ||
+        description['version'] != 1 ||
+        caps.properties['track']?.isVector2 != true ||
+        caps.properties['rpm']?.isChannels != true ||
+        !listEquals(caps.properties['direction']?.enumValues, const [
+          'forward',
+          'back',
+          'left',
+          'right',
+          'ccw',
+          'cw',
+        ]) ||
+        !listEquals(caps.properties['direction']?.enumNames, const [
+          '前',
+          '后',
+          '左',
+          '右',
+          '左旋',
+          '右旋',
+        ]) ||
+        caps.actions['drive_hold']?.hold != true ||
+        caps.actions['clear_latch']?.hold != true ||
+        caps.actions['stop_now']?.hold != false) {
+      throw const FormatException('麦轮能力不匹配');
+    }
     SharedPreferences? prefs;
     try {
       prefs = await SharedPreferences.getInstance();

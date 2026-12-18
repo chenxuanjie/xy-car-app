@@ -45,13 +45,19 @@ class ConfigLoader {
     String capabilitiesAsset = capabilitiesPath,
     String layoutAsset = layoutPath,
     String runtimeVersion = '1.0.0',
+    Map<String, Object?>? deviceCapabilities,
+    String? cardId,
   }) async {
-    final capabilitiesJson =
+    final capabilitiesJson = deviceCapabilities ??
         jsonDecode(await rootBundle.loadString(capabilitiesAsset))
             as Map<String, Object?>;
     final layoutJson =
         jsonDecode(await rootBundle.loadString(layoutAsset))
             as Map<String, Object?>;
+    if (cardId != null) {
+      final rows = layoutJson['cards'] as List;
+      layoutJson['cards'] = [rows.singleWhere((c) => c['id'] == cardId)];
+    }
     final schemaJson =
         jsonDecode(await rootBundle.loadString(schemaPath))
             as Map<String, Object?>;

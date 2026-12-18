@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../config/config_registry.dart';
 import '../config/config_designer_page.dart';
 import '../config/drive_layout.dart';
 import '../config/module_config.dart' show parseLayout;
@@ -156,7 +155,11 @@ class _SnapshotState extends State<_Snapshot> {
       if (config['ready'] == true &&
           config['mecanum4'] == true &&
           config['pending'] == false) {
-        await ModuleConfigRegistry.instance.ensureLoaded();
+        final module = widget.store.modules.where((m) => m.role == 'chassis_drive').singleOrNull;
+        final description = module?.description;
+        if (module == null || description == null || !module.hasActuator) {
+          throw const FormatException('麦轮未就绪');
+        }
         if (!mounted) return;
         final ids = [
           for (final i in [0, 2, 1, 3])
@@ -167,11 +170,13 @@ class _SnapshotState extends State<_Snapshot> {
           config['revision'] as int,
           ids,
           onTopologyLost: _refresh,
+          inventoryValues: module.values,
         );
         final source = drive!;
         final local = await DriveLayout.load(
           widget.store.connectedVehicleId!,
           source,
+          description,
         );
         if (!mounted || source != drive) {
           local.dispose();
@@ -191,11 +196,15 @@ class _SnapshotState extends State<_Snapshot> {
     } on TimeoutException {
       error = '底盘响应超时 · 正在重连';
     } on FormatException {
-      error = '配置格式异常';
+      error = '底盘配置或能力描述不匹配';
     } on TypeError {
       error = '配置格式异常';
     } finally {
       if (mounted) {
+        if (editor == null) {
+          drive?.dispose();
+          drive = null;
+        }
         setState(() => busy = false);
         if (drive == null && !widget.store.isDemo) {
           _retry = Timer(const Duration(seconds: 2), _refresh);
@@ -207,15 +216,14 @@ class _SnapshotState extends State<_Snapshot> {
   @override
   Widget build(BuildContext context) {
     if (!widget.expanded) return const SizedBox.shrink();
-    final cfg = ModuleConfigRegistry.instance.forRole('chassis_drive');
     final runtime = drive;
     final local = editor;
-    final layout = local == null ? cfg?.layout : parseLayout(local.current);
+    final layout = local == null ? null : parseLayout(local.current);
     final card = layout?.cards.where((c) => c.id == 'bench').firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (runtime != null && cfg != null && card != null)
+        if (runtime != null && local != null && card != null)
           ListenableBuilder(
             listenable: runtime,
             builder: (context, _) => Column(
@@ -232,7 +240,7 @@ class _SnapshotState extends State<_Snapshot> {
                   frameless: widget.embedded,
                   layout: layout!,
                   card: card,
-                  capabilities: local?.bundle.capabilities ?? cfg.capabilities,
+                  capabilities: local.bundle.capabilities,
                   runtime: runtime,
                 ),
                 const SizedBox(height: 8),

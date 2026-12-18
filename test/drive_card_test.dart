@@ -73,17 +73,39 @@ void main() {
       addTearDown(rootBundle.clear);
       SharedPreferences.setMockInitialValues({});
       final store = _Vehicle()..latched = true;
-      final source = DriveCardRuntime(store, 2, [
-        '04',
-        '01',
-        '02',
-        '03',
-      ], newTimer: tester.binding.clock.stopwatch);
+      final source = DriveCardRuntime(
+        store,
+        2,
+        ['04', '01', '02', '03'],
+        newTimer: tester.binding.clock.stopwatch,
+        inventoryValues: const {'detected_count': 4},
+      );
       addTearDown(store.dispose);
       await tester.pump();
-      final editor = await DriveLayout.load('first', source)
+      final capabilities =
+          jsonDecode(
+                await rootBundle.loadString(
+                  'assets/config/chassis.v2.capabilities.json',
+                ),
+              )
+              as Map<String, dynamic>;
+      capabilities['properties']['detected_count'] = {
+        'type': 'integer',
+        'title': '扫描电机数',
+        'readOnly': true,
+      };
+      final editor = await DriveLayout.load('first', source, capabilities)
         ..attach();
       addTearDown(editor.dispose);
+      expect(editor.fields, contains('detected_count'));
+      expect(editor.fields, isNot(contains('v')));
+      expect(source.number('detected_count'), 4);
+      final unsafe = jsonDecode(jsonEncode(capabilities));
+      unsafe['actions']['clear_latch']['hold'] = false;
+      await expectLater(
+        DriveLayout.load('first', source, unsafe),
+        throwsFormatException,
+      );
       final draft = editor.draft();
       expect(draft.cardId, 'bench');
       expect(editor.issue(draft.toJson()), isNull);
@@ -105,7 +127,7 @@ void main() {
       expect(view.channels('rpm').first['id'], '04');
       expect(store.ops.every((op) => op == 'status'), true);
       view.dispose();
-      final restored = await DriveLayout.load('first', source)
+      final restored = await DriveLayout.load('first', source, capabilities)
         ..attach();
       addTearDown(restored.dispose);
       expect(restored.draft().controls[5].label, '总线错误');
@@ -114,7 +136,7 @@ void main() {
       (legacy['cards'][0]['controls'] as List).removeAt(4);
       final storage = await SharedPreferences.getInstance();
       await storage.setString(restored.key, jsonEncode(legacy));
-      final migrated = await DriveLayout.load('first', source);
+      final migrated = await DriveLayout.load('first', source, capabilities);
       expect(migrated.warning, isNull);
       expect(migrated.draft().controls[4].binding, 'track');
       expect(migrated.draft().controls[5].label, '总线错误');
@@ -133,7 +155,7 @@ void main() {
         () => restored.decode(raw.replaceFirst('chassis_drive', 'other')),
         throwsFormatException,
       );
-      final wrong = await DriveLayout.load('second', source);
+      final wrong = await DriveLayout.load('second', source, capabilities);
       expect(wrong.draft().controls.length, 6);
       wrong.dispose();
       store.vehicle = 'second';
@@ -144,7 +166,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey(restored.key), false);
       await prefs.setString(restored.key, '{bad');
-      final invalid = await DriveLayout.load('first', source);
+      final invalid = await DriveLayout.load('first', source, capabilities);
       expect(invalid.warning, isNotNull);
       expect(invalid.draft().controls[4].binding, 'track');
       expect(invalid.current, invalid.defaults);

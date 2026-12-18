@@ -82,24 +82,18 @@ class _ModsWindowState extends State<ModsWindow> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (context, _) => _window(),
+  );
+
+  Widget _window() {
     // 顺序由 _state.order 持有：导航栏长按排序后，卡片列表跟着换序
     final live = !store.isDemo && store.connectedVehicleId != null;
-    final reported = store.modules
-        .where((m) => m.role == 'chassis_drive')
-        .firstOrNull;
+    final modules = store.modules;
     final chassis = live
-        ? reported ??
-              ModuleVm.fromJson({
-                'module_identity': Store.chassisIdentity,
-                'module_role': 'chassis_drive',
-              })
+        ? modules.where((m) => m.role == 'chassis_drive').firstOrNull
         : null;
-    final modules = [
-      if (chassis != null) chassis,
-      for (final m in store.modules)
-        if (m != chassis) m,
-    ];
     final byId = {for (final m in modules) m.identity: m};
     _state.syncModules(byId.keys.toList());
     if (!byId.containsKey(_state.selected)) {
@@ -122,8 +116,8 @@ class _ModsWindowState extends State<ModsWindow> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(S.noModuleData, style: sans(12, T.text2)),
-              if (!store.isDemo)
+              Text(live && store.lastModulesAt == null ? '正在读取车体模块' : S.noModuleData, style: sans(12, T.text2)),
+              if (!store.isDemo && !live)
                 TextButton(
                   onPressed: widget.onOpenDemo,
                   child: const Text(S.openDemoModules),

@@ -240,7 +240,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
                 for (final kind in _kindOrder)
                   CcyButton(label: kind, onTap: () => draft.add(kind))
               else
-                for (final field in DriveLayout.fields)
+                for (final field in live!.fields)
                   CcyButton(
                     label: draft.capabilities.properties[field]!.title,
                     onTap: draft.controls.any((c) => c.binding == field)

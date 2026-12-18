@@ -215,13 +215,13 @@ class _GenBarState extends State<GenBar> {
     final s = widget.store;
     final sel = s.selected;
     final localDrive = !s.isDemo && s.connectedVehicleId != null &&
-        s.selectedId == Store.chassisIdentity;
+        sel?.role == 'chassis_drive';
     final rttMs = s.link == Link.connected ? s.rttMs : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          localDrive ? '> chassis_drive / CAN' : '> ${sel == null ? S.noModule : '${sel.identity} / ${sel.runtime.bindState}'}',
+          localDrive ? '> ${sel!.identity} / ${sel.runtime.transport}' : '> ${sel == null ? S.noModule : '${sel.identity} / ${sel.runtime.bindState}'}',
           style: mono(10, T.text2, ls: 0.4),
         ),
         const SizedBox(height: 6),

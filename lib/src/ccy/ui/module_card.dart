@@ -8,13 +8,16 @@ import '../theme/tokens.dart';
 import '../theme/type.dart';
 import 'card_state.dart';
 import 'controls.dart';
+import 'rows/scalar.dart';
 import 'px.dart';
 
 String roleLabel(ModuleVm m) {
+  final title = m.description?['title'];
+  if (title is String && title.isNotEmpty) return title;
   if (m.runtime.manualChannel) return '自定义通道';
   switch (m.role) {
     case 'chassis_drive':
-      return '麦轮驱动x4';
+      return m.model == '-' || m.runtime.transport != 'CAN' ? '麦轮驱动x4' : m.model;
     case 'imu':
       return 'IMU 姿态';
     case 'lidar_proxy':
@@ -116,6 +119,8 @@ class ModuleCard extends StatelessWidget {
             ),
             if (liveBody != null)
               liveBody!
+            else if (open && !store.isDemo)
+              _reportedValues()
             else if (open && cfg != null)
               ModuleCardBody(
                 layout: cfg.layout,
@@ -129,6 +134,34 @@ class ModuleCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  // New sensor roles can display a snapshot without acquiring a drive runtime.
+  Widget _reportedValues() {
+    final props = m.description?['properties'];
+    final rows = <Widget>[];
+    if (props is Map) {
+      for (final entry in props.entries) {
+        final spec = entry.value;
+        final value = m.values[entry.key];
+        if (spec is! Map || spec['readOnly'] != true || value is! num ||
+            !const ['integer', 'number'].contains(spec['type'])) {
+          continue;
+        }
+        rows.add(Padding(
+          padding: const EdgeInsets.all(8),
+          child: CcyValueRow(
+            label: (spec['title'] ?? entry.key).toString(),
+            value: value.toString(),
+            unit: spec['unit']?.toString(),
+          ),
+        ));
+      }
+    }
+    return Column(children: [
+      Text(rows.isEmpty ? '暂无可读数据' : '发现时快照', style: sans(11, T.text3)),
+      ...rows,
+    ]);
   }
 
   Widget _indexChip(ModuleVm m, int index, bool faded) {

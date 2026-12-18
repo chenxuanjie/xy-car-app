@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:xy_car_app/src/ccy/data/models.dart';
 import 'package:xy_car_app/src/ccy/ui/mods_window.dart';
 import 'package:xy_car_app/src/ccy/ui/module_nav.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +7,16 @@ import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/ui/chassis_card.dart';
 
 class _Store extends Store {
-  _Store() : super(newTransport: () => throw UnimplementedError());
+  _Store() : super(newTransport: () => throw UnimplementedError()) {
+    modules.add(
+      ModuleVm.fromJson({
+        'module_identity': 'stm32:can1:chassis',
+        'module_role': 'chassis_drive',
+        'model': '麦轮驱动x4',
+        'runtime': {'transport': 'CAN'},
+      }),
+    );
+  }
   String? vehicle = 'test';
   bool unavailable = false;
   bool scanning = false;
@@ -96,6 +106,42 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(find.text('P01'), findsNothing);
   });
+  testWidgets(
+    'reported sensor renders read-only values without a phantom drive',
+    (tester) async {
+      final store = _Store();
+      addTearDown(store.dispose);
+      store.modules
+        ..clear()
+        ..add(
+          ModuleVm.fromJson({
+            'module_identity': 'sensor:1',
+            'module_role': 'test_sensor',
+            'capabilities': {
+              'title': '测试传感器',
+              'properties': {
+                'temp': {'title': '板温', 'type': 'number', 'readOnly': true},
+                'command': {'title': '不允许控制', 'type': 'integer'},
+              },
+            },
+            'values': {'temp': 26.5, 'command': 1},
+          }),
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModsWindow(store: store, onOpenDemo: () {}, height: 550),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('测试传感器'), findsOneWidget);
+      expect(find.text('板温'), findsOneWidget);
+      expect(find.text('不允许控制'), findsNothing);
+      expect(find.byType(ChassisCard), findsNothing);
+    },
+  );
+
   testWidgets('show six ports, discard stale values and recover on refresh', (
     tester,
   ) async {
