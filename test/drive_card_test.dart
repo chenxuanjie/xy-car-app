@@ -32,14 +32,19 @@ class _Vehicle extends Store {
     ops.add(op);
     if (op == 'status' && delay != null) await delay!.future;
     if (op == 'estop') latched = true;
-    if (op == 'clear') latched = false;
+    if (op == 'clear') {
+      latched = false;
+      permitted = true;
+    }
     if (op == 'begin') active = true;
     if (op == 'stop' || op == 'estop') active = false;
     return {
       'revision': 2,
       'ready': true,
       'accepted': true,
-      'permitted': permitted,
+      'permitted': permitted && !latched,
+      if (latched) 'challenge': 'test',
+      'disable_failures': 0,
       'tick': ++time,
       'active': active,
       'mine': active,
@@ -62,7 +67,7 @@ void main() {
     (tester) async {
       addTearDown(rootBundle.clear);
       SharedPreferences.setMockInitialValues({});
-      final store = _Vehicle()..permitted = false;
+      final store = _Vehicle()..latched = true;
       final source = DriveCardRuntime(store, 2, [
         '04',
         '01',
@@ -241,7 +246,7 @@ void main() {
       await tester.pump();
       expect(store.ops.where((op) => op == 'clear'), hasLength(1));
       expect(store.driveLatched, isFalse);
-      expect(runtime.canBegin, isFalse);
+      expect(runtime.canBegin, isTrue);
       expect(store.ops.where((op) => op == 'begin'), hasLength(1));
       await tester.pumpWidget(const SizedBox.shrink());
       runtime.dispose();

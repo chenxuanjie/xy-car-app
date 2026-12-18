@@ -64,6 +64,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       _sample?['missing'] == 0 &&
       _sample?['guard'] == 5 &&
       _sample?['errors'] == 0 &&
+      _sample?['disable_failures'] == 0 &&
       _sample?['guard_missing'] == 0;
 
   String get status {
@@ -73,7 +74,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       if (!idle || s['missing'] != 0) return '急停锁存 · 等待失能';
       if (s['revision'] != revision) return '急停锁存 · 请重新读取配置';
       if (s['errors'] != 0) return '急停锁存 · 总线异常';
-      return _clearError ?? '已失能 · 长按 800 ms 解除急停';
+      return _clearError ?? '已急停 · 长按 800 ms 解除';
     }
     if (s['revision'] != revision) return '配置变更 · 请重新读取';
     if (s['errors'] != 0 || s['guard'] == 6) return '保护异常 · 禁止起步';
@@ -85,8 +86,8 @@ class DriveCardRuntime extends StoreCardRuntime {
     if (s['reason'] is int && s['reason'] > 1) {
       return '保护停机 · 原因 ${s['reason']}';
     }
-    if (!permitted) return '已失能 · 台架控制未开放';
-    return '已失能 · 单次限 1.5 秒';
+    if (!permitted) return '无控制权 · 急停后重新解除';
+    return '可控制 · 按住运行，单次限 1.5 秒';
   }
 
   // Keep the emergency callback installed while the modal owns the CAN session.
@@ -176,7 +177,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   bool get canEditLayout =>
       idle &&
       !_held &&
-      !latched &&
+      latched &&
       _sample?['permitted'] == false &&
       _sample?['revision'] == revision &&
       _sample?['ready'] == true;
@@ -214,6 +215,10 @@ class DriveCardRuntime extends StoreCardRuntime {
     'clear_latch' =>
       idle &&
           latched &&
+          _sample?['challenge'] is String &&
+          _sample?['guard'] == 5 &&
+          _sample?['guard_missing'] == 0 &&
+          _sample?['disable_failures'] == 0 &&
           _sample?['revision'] == revision &&
           _sample?['missing'] == 0 &&
           _sample?['errors'] == 0,

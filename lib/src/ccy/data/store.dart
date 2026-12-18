@@ -264,6 +264,9 @@ class Store extends ChangeNotifier {
     link = Link.connected;
     log('SYS', 'connected ${_routes[_routeIndex].endpoint}');
     _startTicker();
+    if (!isDemo && activeRoute == VehicleRoute.lan) {
+      unawaited(_lockOnConnect(transport));
+    }
     if (!isDemo) {
       _probeTimer = Timer.periodic(
         _probeInterval,
@@ -309,6 +312,7 @@ class Store extends ChangeNotifier {
   void _closeTransport() {
     driveEmergency = null;
     driveLatched = false;
+    _driveKey = _challenge = null;
     final transport = _t;
     _t = null;
     _sub?.cancel().ignore();
@@ -508,7 +512,20 @@ class Store extends ChangeNotifier {
   );
 
   void Function(bool latch)? driveEmergency;
+  String? _driveKey, _challenge;
   bool driveLatched = false;
+
+  Future<void> _lockOnConnect(Transport transport) async {
+    try {
+      final reply = await driveRequest('estop', 0, 0, 'idle');
+      if (identical(_t, transport) && reply['estop'] == true) {
+        updateDriveLatch(true);
+      }
+    } catch (_) {
+      if (identical(_t, transport)) log('ERR', '连接急停未确认', bad: true);
+    }
+  }
+
   void updateDriveLatch(bool value) {
     if (driveLatched == value) return;
     driveLatched = value;
@@ -520,12 +537,19 @@ class Store extends ChangeNotifier {
     if (id == null || isDemo || activeRoute == VehicleRoute.remote) {
       throw const GatewayRequestException('local_vehicle_required');
     }
+    final transport = _t;
+    if (op == 'estop') _driveKey = _challenge = null;
     final response = await _request('drive.request', {
+      if (_driveKey != null) 'key': _driveKey,
+      if (op == 'clear') 'challenge': _challenge,
       'vehicle_id': id, 'op': op, 'revision':revision, 'tick':tick, 'direction':direction,
     });
-    if (id != connectedVehicleId || response['vehicle_id'] != id) {
+    if (!identical(transport, _t) || id != connectedVehicleId || response['vehicle_id'] != id) {
       throw const GatewayRequestException('vehicle_mismatch');
     }
+    if (response['estop'] == true) _driveKey = null;
+    _challenge = response['challenge'] as String?;
+    if (op == 'clear') _driveKey = response['key'] as String?;
     return response;
   }
 

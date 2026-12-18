@@ -533,7 +533,7 @@ class _ConfigDesignerPageState extends State<ConfigDesignerPage> {
             const SizedBox(height: 8),
             Text(
               !device.editable
-                  ? '等待四轮失能且运动权限关闭'
+                  ? '请先急停，等待四轮停止'
                   : message ?? '按车保存到当前浏览器，退出不自动保存。',
               style: sans(12, T.text2),
             ),

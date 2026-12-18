@@ -140,7 +140,7 @@ class DriveLayout extends ChangeNotifier {
   }
 
   Future<void> save(Map<String, Object?>? next) async {
-    if (!editable) throw StateError('请确认车辆在线、四轮失能且运动权限已关闭');
+    if (!editable) throw StateError('请确认车辆在线、已急停且四轮停止');
     final prefs = _prefs;
     if (prefs == null) throw StateError('本机存储不可用');
     final value = next == null ? defaults : decode(jsonEncode(next));

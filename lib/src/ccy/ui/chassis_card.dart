@@ -70,10 +70,10 @@ class _SnapshotState extends State<_Snapshot> {
     if (_inSetup || busy || config == null) return;
     final runtime = drive;
     if (runtime != null &&
-        (!runtime.idle || runtime.permitted || runtime.latched)) {
+        (!runtime.idle || runtime.permitted || !runtime.latched)) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('请先确认四轮失能、急停已解除、运动授权已关闭。')));
+      ).showSnackBar(const SnackBar(content: Text('请先按急停，等四轮停止后再标定。')));
       return;
     }
     _inSetup = true;
