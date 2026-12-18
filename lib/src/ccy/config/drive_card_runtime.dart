@@ -53,6 +53,19 @@ class DriveCardRuntime extends StoreCardRuntime {
   Map<String, dynamic>? _sample;
   String _direction = 'forward';
   String? _error, _clearError;
+  static const minRpm = 1, maxRpm = 30, defaultRpm = 10;
+  int _rpm = defaultRpm;
+  int get rpm => _rpm;
+  bool get canSetRpm => idle && !_held && !_tracking && (latched || permitted);
+
+  void setRpm(double value) {
+    if (!canSetRpm || !value.isFinite) return;
+    final next = value.clamp(minRpm, maxRpm).round();
+    if (next == _rpm) return;
+    _rpm = next;
+    notifyListeners();
+  }
+
   int _generation = 0;
   bool _waiting = false;
   bool _held = false;
@@ -131,7 +144,8 @@ class DriveCardRuntime extends StoreCardRuntime {
     _waiting = true;
     final elapsed = newTimer()..start();
     try {
-      final track = _tracking && (op == 'begin' || op == 'maintain');
+      final moving = op == 'begin' || op == 'maintain';
+      final track = _tracking && moving;
       final reply = await store
           .driveRequest(
             op,
@@ -139,6 +153,7 @@ class DriveCardRuntime extends StoreCardRuntime {
             _sample?['tick'] as int? ?? 0,
             track ? 'motion' : _direction,
             motion: track ? _motion : null,
+            rpm: moving ? _rpm : null,
           )
           .timeout(const Duration(milliseconds: 220));
       if (_closed || generation != _generation) return;
@@ -151,6 +166,7 @@ class DriveCardRuntime extends StoreCardRuntime {
         _invalidate();
         if (_invalidated) return;
       }
+      if (!latched && reply['estop'] == true) _rpm = defaultRpm;
       _sample = reply;
       _age
         ..reset()

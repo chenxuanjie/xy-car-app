@@ -20,6 +20,8 @@ class _Vehicle extends Store {
   @override
   String get connectedVehicleId => vehicle;
   final ops = <String>[];
+  final speeds = <int?>[];
+  final unexpectedRpm = <int>[];
   final rotations = <int>[];
   final vectors = <(int?, int?)>[];
   var time = 0;
@@ -34,8 +36,14 @@ class _Vehicle extends Store {
     int tick,
     String direction, {
     ChassisMotion? motion,
+    int? rpm,
   }) async {
     ops.add(op);
+    if (op == 'begin' || op == 'maintain') {
+      speeds.add(rpm);
+    } else if (rpm != null) {
+      unexpectedRpm.add(rpm);
+    }
     if (direction == 'motion') {
       vectors.add((motion!.x, motion.y));
       rotations.add(motion.yaw);
@@ -94,6 +102,7 @@ void main() {
                 ),
               )
               as Map<String, dynamic>;
+      capabilities['wheel_rpm'] = {'min': 1, 'max': 30, 'default': 10};
       capabilities['motion_axes'] = ['x', 'y', 'yaw'];
       capabilities['properties']['detected_count'] = {
         'type': 'integer',
@@ -207,6 +216,46 @@ void main() {
     expect(store.ops.where((op) => op == 'begin'), hasLength(1));
     runtime.dispose();
   });
+  testWidgets('RPM is shared, fixed during a press and reset on estop', (
+    tester,
+  ) async {
+    final store = _Vehicle()..latched = true;
+    addTearDown(store.dispose);
+    final drive = DriveCardRuntime(store, 2, [
+      '04',
+      '01',
+      '02',
+      '03',
+    ], newTimer: tester.binding.clock.stopwatch);
+    await tester.pump();
+    expect(drive.rpm, 10);
+    drive.setRpm(0);
+    expect(drive.rpm, 1);
+    drive.setRpm(45);
+    expect(drive.rpm, 30);
+    expect(store.ops, ['status']);
+    drive.emergency(false);
+    await tester.pump();
+    for (final id in ['drive_hold', 'track']) {
+      drive.run(id);
+      if (id == 'track') drive.setVector('track', 0, 1);
+      await tester.pump();
+      expect(store.active, isTrue);
+      drive.setRpm(1);
+      await tester.pump(const Duration(milliseconds: 85));
+      expect(drive.rpm, 30);
+      drive.release(id);
+      await tester.pump();
+    }
+    expect(store.speeds, [30, 30, 30, 30]);
+    expect(store.unexpectedRpm, isEmpty);
+    drive.setRpm(17.2);
+    expect(drive.rpm, 17);
+    drive.emergency(true);
+    await tester.pump();
+    expect(drive.rpm, 10);
+    drive.dispose();
+  });
   testWidgets(
     'keyboard requires focus, combines axes and stops on loss of focus',
     (tester) async {
@@ -243,11 +292,13 @@ void main() {
 
       await tester.sendKeyEvent(w);
       expect(store.ops, isNot(contains('begin')));
+      drive.setRpm(30);
       await tester.tap(find.byType(DriveKeyboard));
       await tester.pump();
       await tester.sendKeyDownEvent(w);
       await poll();
       expect(store.active, isTrue);
+      expect(store.speeds.last, 30);
       expect(store.vectors.last, (0, 1000));
       drive.run('track');
       drive.setVector('track', -1, -1);

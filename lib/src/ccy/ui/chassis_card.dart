@@ -11,6 +11,7 @@ import '../data/store.dart';
 import '../theme/tokens.dart';
 import 'wheel_setup_dialog.dart';
 import 'drive_keyboard.dart';
+import 'rows/scalar.dart';
 
 class ChassisCard extends StatelessWidget {
   const ChassisCard({
@@ -236,6 +237,24 @@ class _SnapshotState extends State<_Snapshot> {
                     runtime.status,
                     style: sans(12, runtime.latched ? T.danger : T.accent),
                   ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(children: [
+                    CcyValueRow(
+                      label: '单轮目标上限',
+                      value: runtime.rpm.toString(),
+                      unit: 'RPM',
+                      tone: T.accent,
+                    ),
+                    CcySlider(
+                      min: DriveCardRuntime.minRpm.toDouble(),
+                      max: DriveCardRuntime.maxRpm.toDouble(),
+                      value: runtime.rpm.toDouble(),
+                      enabled: runtime.canSetRpm,
+                      onChanged: runtime.setRpm,
+                    ),
+                  ]),
                 ),
                 DriveKeyboard(runtime),
                 ModuleCardView(

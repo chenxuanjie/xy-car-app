@@ -56,10 +56,15 @@ class DriveLayout extends ChangeNotifier {
       layoutAsset: 'assets/config/chassis.v2.layout.json',
     );
     final caps = bundle.capabilities;
+    final speed = description['wheel_rpm'];
     // The vehicle describes available controls. Physical action semantics stay local.
     if (!bundle.validation.ok ||
         caps.id != 'urn:xycar:role:chassis_drive' ||
         description['version'] != 1 ||
+        speed is! Map ||
+        speed['min'] != DriveCardRuntime.minRpm ||
+        speed['max'] != DriveCardRuntime.maxRpm ||
+        speed['default'] != DriveCardRuntime.defaultRpm ||
         description['motion_axes'] is! List ||
         !listEquals(description['motion_axes'] as List, const [
           'x',
