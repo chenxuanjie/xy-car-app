@@ -110,6 +110,16 @@ void main() {
       addTearDown(restored.dispose);
       expect(restored.draft().controls[5].label, '总线错误');
       final raw = jsonEncode(restored.current);
+      final legacy = jsonDecode(raw);
+      (legacy['cards'][0]['controls'] as List).removeAt(4);
+      final storage = await SharedPreferences.getInstance();
+      await storage.setString(restored.key, jsonEncode(legacy));
+      final migrated = await DriveLayout.load('first', source);
+      expect(migrated.warning, isNull);
+      expect(migrated.draft().controls[4].binding, 'track');
+      expect(migrated.draft().controls[5].label, '总线错误');
+      expect(storage.getString(restored.key), jsonEncode(legacy));
+      migrated.dispose();
       expect(
         () => restored.decode(raw.replaceFirst('stop_now', 'drive_hold')),
         throwsFormatException,
@@ -136,6 +146,7 @@ void main() {
       await prefs.setString(restored.key, '{bad');
       final invalid = await DriveLayout.load('first', source);
       expect(invalid.warning, isNotNull);
+      expect(invalid.draft().controls[4].binding, 'track');
       expect(invalid.current, invalid.defaults);
       invalid.dispose();
       source.dispose();
@@ -173,8 +184,8 @@ void main() {
     (tester) async {
       addTearDown(rootBundle.clear);
       final cfg = await const ConfigLoader().load(
-        capabilitiesAsset: 'assets/config/chassis.capabilities.json',
-        layoutAsset: 'assets/config/chassis.layout.json',
+        capabilitiesAsset: 'assets/config/chassis.v2.capabilities.json',
+        layoutAsset: 'assets/config/chassis.v2.layout.json',
       );
       expect(cfg.validation.issues, isEmpty);
       final store = _Vehicle();
@@ -248,8 +259,8 @@ void main() {
     (tester) async {
       addTearDown(rootBundle.clear);
       final cfg = await const ConfigLoader().load(
-        capabilitiesAsset: 'assets/config/chassis.capabilities.json',
-        layoutAsset: 'assets/config/chassis.layout.json',
+        capabilitiesAsset: 'assets/config/chassis.v2.capabilities.json',
+        layoutAsset: 'assets/config/chassis.v2.layout.json',
       );
       expect(cfg.validation.issues, isEmpty);
       final store = _Vehicle();

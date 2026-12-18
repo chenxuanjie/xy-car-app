@@ -48,8 +48,8 @@ class DriveLayout extends ChangeNotifier {
     DriveCardRuntime source,
   ) async {
     final bundle = await const ConfigLoader().load(
-      capabilitiesAsset: 'assets/config/chassis.capabilities.json',
-      layoutAsset: 'assets/config/chassis.layout.json',
+      capabilitiesAsset: 'assets/config/chassis.v2.capabilities.json',
+      layoutAsset: 'assets/config/chassis.v2.layout.json',
     );
     SharedPreferences? prefs;
     try {

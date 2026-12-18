@@ -304,9 +304,9 @@ ModuleCard.build
 
 | 文件 | 作用 |
 | --- | --- |
-| `assets/config/roles.json` | 角色 → 配置文件清单 |
-| `assets/config/chassis.capabilities.json` | `chassis_drive` 能做什么 |
-| `assets/config/chassis.layout.json` | 该角色的卡长什么样 |
+| `assets/config/roles.v2.json` | 角色 → 配置文件清单 |
+| `assets/config/chassis.v2.capabilities.json` | `chassis_drive` 能做什么 |
+| `assets/config/chassis.v2.layout.json` | 该角色的卡长什么样 |
 
 `ModuleCardView` 新增 `frameless` 模式：只出控件、不出切角外壳，供生产卡内嵌，避免「卡中卡」。
 

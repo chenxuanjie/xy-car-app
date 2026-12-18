@@ -232,7 +232,7 @@ class _SnapshotState extends State<_Snapshot> {
                   frameless: widget.embedded,
                   layout: layout!,
                   card: card,
-                  capabilities: cfg.capabilities,
+                  capabilities: local?.bundle.capabilities ?? cfg.capabilities,
                   runtime: runtime,
                 ),
                 const SizedBox(height: 8),

@@ -1,0 +1,8 @@
+{
+  "roles": {
+    "chassis_drive": {
+      "capabilities": "assets/config/chassis.v2.capabilities.json",
+      "layout": "assets/config/chassis.v2.layout.json"
+    }
+  }
+}
