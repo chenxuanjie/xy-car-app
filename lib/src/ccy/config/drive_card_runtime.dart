@@ -1,5 +1,8 @@
 import 'dart:async';
+import '../data/chassis_motion.dart';
 import 'store_card_runtime.dart';
+
+enum MotionSource { track, keyboard }
 
 /// Each press owns one bounded session. Only fresh replies advance the MCU echo.
 class DriveCardRuntime extends StoreCardRuntime {
@@ -25,7 +28,7 @@ class DriveCardRuntime extends StoreCardRuntime {
     if (_invalidated || onTopologyLost == null) return;
     _invalidated = true;
     _pendingAction = null;
-    release('drive_hold');
+    _stop();
     scheduleMicrotask(() {
       if (!_closed) onTopologyLost!();
     });
@@ -53,8 +56,10 @@ class DriveCardRuntime extends StoreCardRuntime {
   int _generation = 0;
   bool _waiting = false;
   bool _held = false;
-  bool _tracking = false;
-  int _x = 0, _y = 0;
+  MotionSource? _source;
+  ChassisMotion _motion = ChassisMotion.zero;
+  bool get _tracking => _source != null;
+  bool owns(MotionSource input) => _source == input;
   String? _pendingAction;
   bool _closed = false;
 
@@ -100,21 +105,21 @@ class DriveCardRuntime extends StoreCardRuntime {
       return '保护停机 · 原因 ${s['reason']}';
     }
     if (!permitted) return '无控制权 · 急停后重新解除';
-    return '平移可持续拖动 · 方向键限 1.5 秒';
+    return '键盘和拖动可持续 · 按钮限 1.5 秒';
   }
 
   // Keep the emergency callback installed while the modal owns the CAN session.
   void pauseForSetup() {
     _poll.cancel();
     _pendingAction = null;
-    release('drive_hold');
+    _stop();
   }
 
   void _step() {
     if (_closed) return;
     if (_held &&
         (!fresh || (!_tracking && _duration.elapsedMilliseconds >= 1500))) {
-      release('drive_hold');
+      _stop();
       return;
     }
     if (_waiting) return;
@@ -132,9 +137,8 @@ class DriveCardRuntime extends StoreCardRuntime {
             op,
             revision,
             _sample?['tick'] as int? ?? 0,
-            track ? 'track' : _direction,
-            x: track ? _x : null,
-            y: track ? _y : null,
+            track ? 'motion' : _direction,
+            motion: track ? _motion : null,
           )
           .timeout(const Duration(milliseconds: 220));
       if (_closed || generation != _generation) return;
@@ -170,7 +174,7 @@ class DriveCardRuntime extends StoreCardRuntime {
         return;
       }
       if (action == 'begin' && _held) {
-        release('drive_hold');
+        _stop();
         return;
       }
       if (_held &&
@@ -179,7 +183,7 @@ class DriveCardRuntime extends StoreCardRuntime {
               latched ||
               (op != 'status' && reply['mine'] != true) ||
               reply['revision'] != revision)) {
-        release('drive_hold');
+        _stop();
       }
     } catch (_) {
       if (_closed || generation != _generation) return;
@@ -189,7 +193,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       _sample = null;
       _center();
       _pendingAction = null;
-      if (_held) release('drive_hold');
+      if (_held) _stop();
     } finally {
       if (!_closed && generation == _generation) {
         _waiting = false;
@@ -234,7 +238,7 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   bool available(String id) => switch (id) {
-    'track' => _tracking || (!_held && canBegin),
+    'track' => owns(MotionSource.track) || (!_tracking && !_held && canBegin),
     'drive_hold' => !_tracking && (_held || canBegin),
     'direction' => idle && !_held && !_tracking && !latched,
     'clear_latch' =>
@@ -283,8 +287,8 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   void run(String actionId) {
-    if (actionId == 'track' && canBegin && !_held) {
-      _tracking = true;
+    if (actionId == 'track') {
+      beginMotion(MotionSource.track);
     } else if (actionId == 'drive_hold' && canBegin && !_held && !_tracking) {
       _startHold();
     } else if (actionId == 'stop_now') {
@@ -307,21 +311,36 @@ class DriveCardRuntime extends StoreCardRuntime {
   bool holdVector(String id) => id == 'track';
 
   @override
-  Map<String, double> vector(String id) => {'x': _x / 1000, 'y': _y / 1000};
+  Map<String, double> vector(String id) => {
+    'x': _motion.x / 1000,
+    'y': _motion.y / 1000,
+  };
 
   @override
   void setVector(String id, double x, double y) {
-    if (_closed || !_tracking || id != 'track') return;
-    int axis(double v) => v.abs() < 0.08 ? 0 : (v.clamp(-1, 1) * 1000).round();
-    _x = axis(x);
-    _y = axis(y);
-    if (!_held && canBegin && (_x != 0 || _y != 0)) _startHold();
+    if (id == 'track') updateMotion(MotionSource.track, ChassisMotion(x, y, 0));
+  }
+
+  bool beginMotion(MotionSource input) {
+    if (!canBegin || _held || _tracking) return false;
+    _source = input;
+    return true;
+  }
+
+  void updateMotion(MotionSource input, ChassisMotion motion) {
+    if (_closed || !owns(input)) return;
+    _motion = motion;
+    if (!_held && canBegin && !motion.stopped) _startHold();
     notifyListeners();
   }
 
+  void endMotion(MotionSource input) {
+    if (owns(input)) _stop();
+  }
+
   void _center() {
-    _tracking = false;
-    _x = _y = 0;
+    _source = null;
+    _motion = ChassisMotion.zero;
   }
 
   void emergency(bool latch) {
@@ -340,7 +359,11 @@ class DriveCardRuntime extends StoreCardRuntime {
   @override
   void release(String id) {
     if (id != 'drive_hold' && id != 'track') return;
-    if (id == 'track' && !_tracking) return;
+    if (id == 'track' ? !owns(MotionSource.track) : _tracking) return;
+    _stop();
+  }
+
+  void _stop() {
     _center();
     if (!_held) return;
     _held = false;
@@ -351,7 +374,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   @override
   void dispose() {
     _poll.cancel();
-    release('drive_hold');
+    _stop();
     _closed = true;
     if (store.driveEmergency == emergency) store.driveEmergency = null;
     super.dispose();

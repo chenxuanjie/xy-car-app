@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'chassis_motion.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../../station/vehicle_discovery.dart';
@@ -544,7 +546,7 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction, {int? x, int? y}) async {
+  Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction, {ChassisMotion? motion}) async {
     final id = connectedVehicleId;
     if (id == null || isDemo || activeRoute == VehicleRoute.remote) {
       throw const GatewayRequestException('local_vehicle_required');
@@ -552,7 +554,7 @@ class Store extends ChangeNotifier {
     final transport = _t;
     if (op == 'estop') _driveKey = _challenge = null;
     final response = await _request('drive.request', {
-      if (direction == 'track') ...{'x': x, 'y': y},
+      if (motion != null) ...motion.toJson(),
       if (_driveKey != null) 'key': _driveKey,
       if (op == 'clear') 'challenge': _challenge,
       'vehicle_id': id, 'op': op, 'revision':revision, 'tick':tick, 'direction':direction,

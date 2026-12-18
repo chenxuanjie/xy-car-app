@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'package:xy_car_app/src/ccy/data/chassis_motion.dart';
 import 'package:xy_car_app/src/ccy/ui/rows/vector_pad.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/src/ccy/config/drive_layout.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, rootBundle;
+import 'package:xy_car_app/src/ccy/ui/drive_keyboard.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xy_car_app/src/ccy/config/config_loader.dart';
 import 'package:xy_car_app/src/ccy/config/drive_card_runtime.dart';
@@ -18,6 +20,7 @@ class _Vehicle extends Store {
   @override
   String get connectedVehicleId => vehicle;
   final ops = <String>[];
+  final rotations = <int>[];
   final vectors = <(int?, int?)>[];
   var time = 0;
   bool active = false;
@@ -30,11 +33,13 @@ class _Vehicle extends Store {
     int revision,
     int tick,
     String direction, {
-    int? x,
-    int? y,
+    ChassisMotion? motion,
   }) async {
     ops.add(op);
-    if (direction == 'track') vectors.add((x, y));
+    if (direction == 'motion') {
+      vectors.add((motion!.x, motion.y));
+      rotations.add(motion.yaw);
+    }
     if (op == 'status' && delay != null) await delay!.future;
     if (op == 'estop') latched = true;
     if (op == 'clear') {
@@ -89,6 +94,7 @@ void main() {
                 ),
               )
               as Map<String, dynamic>;
+      capabilities['motion_axes'] = ['x', 'y', 'yaw'];
       capabilities['properties']['detected_count'] = {
         'type': 'integer',
         'title': '扫描电机数',
@@ -201,6 +207,102 @@ void main() {
     expect(store.ops.where((op) => op == 'begin'), hasLength(1));
     runtime.dispose();
   });
+  testWidgets(
+    'keyboard requires focus, combines axes and stops on loss of focus',
+    (tester) async {
+      final store = _Vehicle();
+      addTearDown(store.dispose);
+      final drive = DriveCardRuntime(store, 2, [
+        '04',
+        '01',
+        '02',
+        '03',
+      ], newTimer: tester.binding.clock.stopwatch);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ListenableBuilder(
+                listenable: drive,
+                builder: (context, _) => DriveKeyboard(drive),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      const w = LogicalKeyboardKey.keyW,
+          d = LogicalKeyboardKey.keyD,
+          q = LogicalKeyboardKey.keyQ;
+      const e = LogicalKeyboardKey.keyE;
+      Future<void> poll() async {
+        await tester.pump(const Duration(milliseconds: 85));
+        await tester.pump();
+      }
+
+      await tester.sendKeyEvent(w);
+      expect(store.ops, isNot(contains('begin')));
+      await tester.tap(find.byType(DriveKeyboard));
+      await tester.pump();
+      await tester.sendKeyDownEvent(w);
+      await poll();
+      expect(store.active, isTrue);
+      expect(store.vectors.last, (0, 1000));
+      drive.run('track');
+      drive.setVector('track', -1, -1);
+      drive.release('track');
+      expect(store.active, isTrue);
+      await tester.sendKeyDownEvent(d);
+      await tester.sendKeyDownEvent(q);
+      await poll();
+      expect(store.vectors.last, (1000, 1000));
+      expect(store.rotations.last, 1000);
+      await tester.sendKeyDownEvent(e);
+      await poll();
+      expect(store.rotations.last, 0);
+      await tester.sendKeyUpEvent(q);
+      await tester.sendKeyUpEvent(w);
+      await tester.sendKeyUpEvent(d);
+      await poll();
+      expect(store.rotations.last, -1000);
+      expect(store.vectors.last, (0, 0));
+      await tester.sendKeyUpEvent(e);
+      await poll();
+      expect(store.active, isFalse);
+      expect(store.ops.where((op) => op == 'begin'), hasLength(1));
+      await tester.sendKeyDownEvent(d);
+      await poll();
+      expect(store.active, isTrue);
+      await tester.tapAt(const Offset(20, 20));
+      await poll();
+      expect(store.active, isFalse);
+      await tester.sendKeyUpEvent(d);
+      await tester.tap(find.byType(DriveKeyboard));
+      await tester.pump();
+      await tester.sendKeyDownEvent(q);
+      await poll();
+      expect(store.active, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await poll();
+      expect(store.active, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.sendKeyUpEvent(q);
+      await tester.tap(find.byType(DriveKeyboard));
+      await tester.pump();
+      await tester.sendKeyDownEvent(w);
+      await poll();
+      final beforeSpace = store.ops.length;
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      expect(store.ops[beforeSpace], 'estop');
+      await poll();
+      expect(store.latched, isTrue);
+      expect(store.active, isFalse);
+      await tester.sendKeyUpEvent(w);
+      await tester.pumpWidget(const SizedBox.shrink());
+      drive.dispose();
+    },
+  );
   testWidgets(
     'track uses one continuous press and cancels on exit or loss of focus',
     (tester) async {

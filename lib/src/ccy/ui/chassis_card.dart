@@ -10,6 +10,7 @@ import '../config/module_card_view.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
 import 'wheel_setup_dialog.dart';
+import 'drive_keyboard.dart';
 
 class ChassisCard extends StatelessWidget {
   const ChassisCard({
@@ -236,6 +237,7 @@ class _SnapshotState extends State<_Snapshot> {
                     style: sans(12, runtime.latched ? T.danger : T.accent),
                   ),
                 ),
+                DriveKeyboard(runtime),
                 ModuleCardView(
                   frameless: widget.embedded,
                   layout: layout!,

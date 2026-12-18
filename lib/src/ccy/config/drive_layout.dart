@@ -60,6 +60,12 @@ class DriveLayout extends ChangeNotifier {
     if (!bundle.validation.ok ||
         caps.id != 'urn:xycar:role:chassis_drive' ||
         description['version'] != 1 ||
+        description['motion_axes'] is! List ||
+        !listEquals(description['motion_axes'] as List, const [
+          'x',
+          'y',
+          'yaw',
+        ]) ||
         caps.properties['track']?.isVector2 != true ||
         caps.properties['rpm']?.isChannels != true ||
         !listEquals(caps.properties['direction']?.enumValues, const [
