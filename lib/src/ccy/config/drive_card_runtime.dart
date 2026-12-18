@@ -56,12 +56,42 @@ class DriveCardRuntime extends StoreCardRuntime {
   static const minRpm = 1, maxRpm = 30, defaultRpm = 10;
   int _rpm = defaultRpm;
   int get rpm => _rpm;
+  int? _linear, _turn;
+  int get linearRpm => _linear ?? rpm;
+  int get turnRpm => _turn ?? rpm;
+  bool get linked => _linear == null && _turn == null;
+  double get linearSpeed => linearRpm * ChassisMotion.metresPerSecondPerRpm;
+  double get angularSpeed => turnRpm * ChassisMotion.radiansPerSecondPerRpm;
+
+  void setAxisRpm(double value, {required bool turn}) {
+    if (!canSetRpm || !value.isFinite) return;
+    final next = value.clamp(minRpm, rpm).round();
+    if (turn) {
+      _turn = next;
+    } else {
+      _linear = next;
+    }
+    notifyListeners();
+  }
+
+  void linkSpeeds() {
+    if (!canSetRpm) return;
+    _linear = _turn = null;
+    notifyListeners();
+  }
+
+  int get _buttonRpm =>
+      _direction == 'ccw' || _direction == 'cw' ? turnRpm : linearRpm;
+
   bool get canSetRpm => idle && !_held && !_tracking && (latched || permitted);
 
   void setRpm(double value) {
     if (!canSetRpm || !value.isFinite) return;
     final next = value.clamp(minRpm, maxRpm).round();
     if (next == _rpm) return;
+    // Raising the ceiling must not undo an explicitly reduced speed.
+    if (linearRpm > next && _linear != null) _linear = next;
+    if (turnRpm > next && _turn != null) _turn = next;
     _rpm = next;
     notifyListeners();
   }
@@ -152,8 +182,8 @@ class DriveCardRuntime extends StoreCardRuntime {
             revision,
             _sample?['tick'] as int? ?? 0,
             track ? 'motion' : _direction,
-            motion: track ? _motion : null,
-            rpm: moving ? _rpm : null,
+            motion: track ? _motion.limited(rpm, linearRpm, turnRpm) : null,
+            rpm: moving ? (track ? rpm : _buttonRpm) : null,
           )
           .timeout(const Duration(milliseconds: 220));
       if (_closed || generation != _generation) return;
@@ -166,7 +196,10 @@ class DriveCardRuntime extends StoreCardRuntime {
         _invalidate();
         if (_invalidated) return;
       }
-      if (!latched && reply['estop'] == true) _rpm = defaultRpm;
+      if (!latched && reply['estop'] == true) {
+        _rpm = defaultRpm;
+        _linear = _turn = null;
+      }
       _sample = reply;
       _age
         ..reset()

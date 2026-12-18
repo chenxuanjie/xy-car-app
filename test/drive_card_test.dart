@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:xy_car_app/src/ccy/ui/motion_settings.dart';
+import 'package:xy_car_app/src/ccy/ui/rows/scalar.dart';
 import 'package:xy_car_app/src/ccy/data/chassis_motion.dart';
 import 'package:xy_car_app/src/ccy/ui/rows/vector_pad.dart';
 import 'dart:convert';
@@ -216,6 +218,98 @@ void main() {
     expect(store.ops.where((op) => op == 'begin'), hasLength(1));
     runtime.dispose();
   });
+  testWidgets('motion limits constrain each input and reset on estop', (
+    tester,
+  ) async {
+    final store = _Vehicle();
+    addTearDown(store.dispose);
+    final drive = DriveCardRuntime(store, 2, [
+      '04',
+      '01',
+      '02',
+      '03',
+    ], newTimer: tester.binding.clock.stopwatch);
+    await tester.pump();
+    drive.setRpm(30);
+    expect(drive.linearSpeed, closeTo(0.12252, .00001));
+    expect(drive.angularSpeed, closeTo(0.5001, .0001));
+    drive.setAxisRpm(15, turn: false);
+    drive.setAxisRpm(6, turn: true);
+    expect(drive.beginMotion(MotionSource.keyboard), isTrue);
+    drive.updateMotion(MotionSource.keyboard, ChassisMotion(0, 1, -1));
+    await tester.pump();
+    expect(store.vectors.last, (0, 500));
+    expect(store.rotations.last, -200);
+    drive.linkSpeeds();
+    drive.setAxisRpm(30, turn: true);
+    expect(drive.turnRpm, 6);
+    drive.endMotion(MotionSource.keyboard);
+    await tester.pump();
+    drive.run('track');
+    drive.setVector('track', 1, 1);
+    await tester.pump();
+    expect(store.vectors.last, (353, 353));
+    drive.release('track');
+    await tester.pump();
+    for (final d in ['forward', 'ccw', 'cw']) {
+      drive.setText('direction', d);
+      drive.run('drive_hold');
+      await tester.pump();
+      expect(store.speeds.last, d == 'forward' ? 15 : 6);
+      drive.release('drive_hold');
+      await tester.pump();
+    }
+    drive.setRpm(12);
+    drive.setRpm(30);
+    expect(drive.linearRpm, 12);
+    expect(drive.turnRpm, 6);
+    drive.emergency(true);
+    await tester.pump();
+    expect(drive.linked, isTrue);
+    expect(drive.rpm, 10);
+    drive.dispose();
+  });
+
+  testWidgets(
+    'compact settings show separate limits and restore without motion',
+    (tester) async {
+      final store = _Vehicle()..latched = true;
+      addTearDown(store.dispose);
+      final drive = DriveCardRuntime(store, 2, [
+        '04',
+        '01',
+        '02',
+        '03',
+      ], newTimer: tester.binding.clock.stopwatch);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 242,
+              child: ListenableBuilder(
+                listenable: drive,
+                builder: (_, _) => MotionSettings(drive),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('运动参数'));
+      await tester.pump();
+      expect(find.byType(CcySlider), findsNWidgets(3));
+      await tester.tap(find.byType(CcySlider).last);
+      await tester.pump();
+      expect(drive.turnRpm, lessThan(drive.linearRpm));
+      await tester.tap(find.text('恢复联动'));
+      await tester.pump();
+      expect(drive.linked, isTrue);
+      expect(store.ops.every((op) => op == 'status'), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      drive.dispose();
+    },
+  );
+
   testWidgets('RPM is shared, fixed during a press and reset on estop', (
     tester,
   ) async {
