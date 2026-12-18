@@ -42,6 +42,8 @@ class DriveCardRuntime extends StoreCardRuntime {
   int _generation = 0;
   bool _waiting = false;
   bool _held = false;
+  bool _tracking = false;
+  int _x = 0, _y = 0;
   String? _pendingAction;
   bool _closed = false;
 
@@ -87,7 +89,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       return '保护停机 · 原因 ${s['reason']}';
     }
     if (!permitted) return '无控制权 · 急停后重新解除';
-    return '可控制 · 按住运行，单次限 1.5 秒';
+    return '平移可持续拖动 · 方向键限 1.5 秒';
   }
 
   // Keep the emergency callback installed while the modal owns the CAN session.
@@ -99,7 +101,8 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   void _step() {
     if (_closed) return;
-    if (_held && (!fresh || _duration.elapsedMilliseconds >= 1500)) {
+    if (_held &&
+        (!fresh || (!_tracking && _duration.elapsedMilliseconds >= 1500))) {
       release('drive_hold');
       return;
     }
@@ -112,8 +115,16 @@ class DriveCardRuntime extends StoreCardRuntime {
     _waiting = true;
     final elapsed = newTimer()..start();
     try {
+      final track = _tracking && (op == 'begin' || op == 'maintain');
       final reply = await store
-          .driveRequest(op, revision, _sample?['tick'] as int? ?? 0, _direction)
+          .driveRequest(
+            op,
+            revision,
+            _sample?['tick'] as int? ?? 0,
+            track ? 'track' : _direction,
+            x: track ? _x : null,
+            y: track ? _y : null,
+          )
           .timeout(const Duration(milliseconds: 220));
       if (_closed || generation != _generation) return;
       if (elapsed.elapsedMilliseconds >= 200) throw TimeoutException('late');
@@ -130,6 +141,7 @@ class DriveCardRuntime extends StoreCardRuntime {
         ..reset()
         ..start();
       store.updateDriveLatch(latched);
+      if (_tracking && !_held && !canBegin) _center();
       if (!latched) _clearError = null;
       if (op == 'clear' && latched) _clearError = '解除未获确认 · 请重试';
       _error = null;
@@ -164,6 +176,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       if (op == 'clear') _clearError = '解除失败 · 检查控制端后重试';
       _error = '状态超时 · 停止控制';
       _sample = null;
+      _center();
       _pendingAction = null;
       if (_held) release('drive_hold');
     } finally {
@@ -210,8 +223,9 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   bool available(String id) => switch (id) {
-    'drive_hold' => _held || canBegin,
-    'direction' => idle && !_held && !latched,
+    'track' => _tracking || (!_held && canBegin),
+    'drive_hold' => !_tracking && (_held || canBegin),
+    'direction' => idle && !_held && !_tracking && !latched,
     'clear_latch' =>
       idle &&
           latched &&
@@ -258,13 +272,10 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   void run(String actionId) {
-    if (actionId == 'drive_hold' && canBegin && !_held) {
-      _held = true;
-      _duration
-        ..reset()
-        ..start();
-      _pendingAction = 'begin';
-      if (!_waiting) _exchange('status');
+    if (actionId == 'track' && canBegin && !_held) {
+      _tracking = true;
+    } else if (actionId == 'drive_hold' && canBegin && !_held && !_tracking) {
+      _startHold();
     } else if (actionId == 'stop_now') {
       emergency(true);
     } else if (actionId == 'clear_latch' && available(actionId)) {
@@ -272,8 +283,39 @@ class DriveCardRuntime extends StoreCardRuntime {
     }
   }
 
+  void _startHold() {
+    _held = true;
+    _duration
+      ..reset()
+      ..start();
+    _pendingAction = 'begin';
+    if (!_waiting) _exchange('status');
+  }
+
+  @override
+  bool holdVector(String id) => id == 'track';
+
+  @override
+  Map<String, double> vector(String id) => {'x': _x / 1000, 'y': _y / 1000};
+
+  @override
+  void setVector(String id, double x, double y) {
+    if (_closed || !_tracking || id != 'track') return;
+    int axis(double v) => v.abs() < 0.08 ? 0 : (v.clamp(-1, 1) * 1000).round();
+    _x = axis(x);
+    _y = axis(y);
+    if (!_held && canBegin && (_x != 0 || _y != 0)) _startHold();
+    notifyListeners();
+  }
+
+  void _center() {
+    _tracking = false;
+    _x = _y = 0;
+  }
+
   void emergency(bool latch) {
     if (_closed || (!latch && !available('clear_latch'))) return;
+    _center();
     _held = false;
     _clearError = null;
     _pendingAction = latch ? null : 'clear';
@@ -286,7 +328,10 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   void release(String id) {
-    if (id != 'drive_hold' || !_held) return;
+    if (id != 'drive_hold' && id != 'track') return;
+    if (id == 'track' && !_tracking) return;
+    _center();
+    if (!_held) return;
     _held = false;
     _pendingAction = null;
     _exchange('stop');

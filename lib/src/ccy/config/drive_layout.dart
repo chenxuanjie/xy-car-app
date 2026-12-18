@@ -41,7 +41,7 @@ class DriveLayout extends ChangeNotifier {
     'disable_failures',
     'revision',
   };
-  static const fixedCount = 4;
+  static const fixedCount = 5;
 
   static Future<DriveLayout> load(
     String vehicle,
@@ -109,7 +109,7 @@ class DriveLayout extends ChangeNotifier {
           (i) => same(controls[i], trusted[i]),
         ).every((v) => v) ||
         controls.where((c) => same(c, trusted.last)).length != 1) {
-      return '方向、运行、急停、解除及轮速表必须保留';
+      return '方向、运行、急停、解除、平移及轮速表必须保留';
     }
     for (final c in controls.skip(fixedCount)) {
       if (same(c, trusted.last)) continue;
@@ -129,6 +129,12 @@ class DriveLayout extends ChangeNotifier {
   Map<String, Object?> decode(String text) {
     try {
       final json = jsonDecode(text) as Map<String, Object?>;
+      // Carry existing user readouts forward from the four-control layout.
+      final cards = json['cards'] as List;
+      final rows = cards.single['controls'] as List;
+      if (rows.length >= 5 && !rows.any((r) => r['binding'] == 'track')) {
+        rows.insert(4, {'kind': 'vector2', 'binding': 'track'});
+      }
       final error = issue(json);
       if (error != null) throw FormatException(error);
       return json;
@@ -173,6 +179,8 @@ class DrivePreview extends ModuleRuntime {
   bool visible(String id) => editor.source.visible(id);
   @override
   bool available(String id) => false;
+  @override
+  bool holdVector(String id) => id == 'track';
   @override
   void run(String actionId) {}
   @override

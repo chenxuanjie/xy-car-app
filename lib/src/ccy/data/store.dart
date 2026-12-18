@@ -532,7 +532,7 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction) async {
+  Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction, {int? x, int? y}) async {
     final id = connectedVehicleId;
     if (id == null || isDemo || activeRoute == VehicleRoute.remote) {
       throw const GatewayRequestException('local_vehicle_required');
@@ -540,6 +540,7 @@ class Store extends ChangeNotifier {
     final transport = _t;
     if (op == 'estop') _driveKey = _challenge = null;
     final response = await _request('drive.request', {
+      if (direction == 'track') ...{'x': x, 'y': y},
       if (_driveKey != null) 'key': _driveKey,
       if (op == 'clear') 'challenge': _challenge,
       'vehicle_id': id, 'op': op, 'revision':revision, 'tick':tick, 'direction':direction,

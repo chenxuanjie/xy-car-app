@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:xy_car_app/src/ccy/ui/rows/vector_pad.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/src/ccy/config/drive_layout.dart';
@@ -17,6 +18,7 @@ class _Vehicle extends Store {
   @override
   String get connectedVehicleId => vehicle;
   final ops = <String>[];
+  final vectors = <(int?, int?)>[];
   var time = 0;
   bool active = false;
   bool latched = false;
@@ -27,9 +29,12 @@ class _Vehicle extends Store {
     String op,
     int revision,
     int tick,
-    String direction,
-  ) async {
+    String direction, {
+    int? x,
+    int? y,
+  }) async {
     ops.add(op);
+    if (direction == 'track') vectors.add((x, y));
     if (op == 'status' && delay != null) await delay!.future;
     if (op == 'estop') latched = true;
     if (op == 'clear') {
@@ -87,8 +92,8 @@ void main() {
       expect(draft.controls[2].action, 'stop_now');
       draft.add('readout', bindTo: 'errors');
       draft.updateLabel('总线错误');
-      draft.move(5, -1);
-      expect(draft.controls[4].binding, 'errors');
+      draft.move(6, -1);
+      expect(draft.controls[5].binding, 'errors');
       await editor.save(draft.toJson());
       final view = DrivePreview(editor);
       view.run('drive_hold');
@@ -103,7 +108,7 @@ void main() {
       final restored = await DriveLayout.load('first', source)
         ..attach();
       addTearDown(restored.dispose);
-      expect(restored.draft().controls[4].label, '总线错误');
+      expect(restored.draft().controls[5].label, '总线错误');
       final raw = jsonEncode(restored.current);
       expect(
         () => restored.decode(raw.replaceFirst('stop_now', 'drive_hold')),
@@ -119,13 +124,13 @@ void main() {
         throwsFormatException,
       );
       final wrong = await DriveLayout.load('second', source);
-      expect(wrong.draft().controls.length, 5);
+      expect(wrong.draft().controls.length, 6);
       wrong.dispose();
       store.vehicle = 'second';
       await expectLater(restored.save(null), throwsStateError);
       store.vehicle = 'first';
       await restored.save(null);
-      expect(restored.draft().controls.length, 5);
+      expect(restored.draft().controls.length, 6);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey(restored.key), false);
       await prefs.setString(restored.key, '{bad');
@@ -164,8 +169,9 @@ void main() {
     runtime.dispose();
   });
   testWidgets(
-    'bench layout, hold, pointer exit, stale release and locked gateway',
+    'track uses one continuous press and cancels on exit or loss of focus',
     (tester) async {
+      addTearDown(rootBundle.clear);
       final cfg = await const ConfigLoader().load(
         capabilitiesAsset: 'assets/config/chassis.capabilities.json',
         layoutAsset: 'assets/config/chassis.layout.json',
@@ -184,13 +190,90 @@ void main() {
           home: Scaffold(
             body: SizedBox(
               width: 304,
-              child: ListenableBuilder(
-                listenable: runtime,
-                builder: (context, _) => ModuleCardView(
-                  runtime: runtime,
-                  layout: cfg.layout,
-                  card: cfg.layout.cards.singleWhere((c) => c.id == 'bench'),
-                  capabilities: cfg.capabilities,
+              child: SingleChildScrollView(
+                child: ListenableBuilder(
+                  listenable: runtime,
+                  builder: (context, _) => ModuleCardView(
+                    runtime: runtime,
+                    layout: cfg.layout,
+                    card: cfg.layout.cards.singleWhere((c) => c.id == 'bench'),
+                    capabilities: cfg.capabilities,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final origin = tester.getTopLeft(find.byType(CcyVectorPad));
+      final top = origin + const Offset(66, 10);
+      await tester.tapAt(top);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 85));
+      }
+      expect(store.ops, isNot(contains('begin')));
+      final press = await tester.startGesture(top);
+      for (var i = 0; i < 26; i++) {
+        await tester.pump(const Duration(milliseconds: 85));
+      }
+      expect(store.active, isTrue);
+      expect(store.vectors.last, (0, 848));
+      await press.moveTo(origin + const Offset(120, 66));
+      await tester.pump(const Duration(milliseconds: 85));
+      expect(store.vectors.last, (818, 0));
+      await press.moveTo(origin + const Offset(140, 66));
+      await tester.pump();
+      expect(store.active, isFalse);
+      expect(runtime.vector('track'), {'x': 0.0, 'y': 0.0});
+      await press.moveTo(top);
+      await press.up();
+      expect(store.ops.where((s) => s == 'begin'), hasLength(1));
+      final again = await tester.startGesture(top);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 85));
+      }
+      expect(store.active, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(store.active, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await again.up();
+      await tester.pumpWidget(const SizedBox.shrink());
+      runtime.dispose();
+    },
+  );
+  testWidgets(
+    'bench layout, hold, pointer exit, stale release and locked gateway',
+    (tester) async {
+      addTearDown(rootBundle.clear);
+      final cfg = await const ConfigLoader().load(
+        capabilitiesAsset: 'assets/config/chassis.capabilities.json',
+        layoutAsset: 'assets/config/chassis.layout.json',
+      );
+      expect(cfg.validation.issues, isEmpty);
+      final store = _Vehicle();
+      final runtime = DriveCardRuntime(store, 2, [
+        '04',
+        '01',
+        '02',
+        '03',
+      ], newTimer: tester.binding.clock.stopwatch);
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 304,
+              child: SingleChildScrollView(
+                child: ListenableBuilder(
+                  listenable: runtime,
+                  builder: (context, _) => ModuleCardView(
+                    runtime: runtime,
+                    layout: cfg.layout,
+                    card: cfg.layout.cards.singleWhere((c) => c.id == 'bench'),
+                    capabilities: cfg.capabilities,
+                  ),
                 ),
               ),
             ),

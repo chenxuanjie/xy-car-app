@@ -3,6 +3,7 @@
   "title": "麦轮驱动",
   "version": 1,
   "properties": {
+    "track": {"type":"vector2","title":"平移 / TRACK"},
     "uptime_s": {"type":"integer","title":"下位机运行时间","unit":"s","readOnly":true},
     "errors": {"type":"integer","title":"CAN 错误次数","readOnly":true},
     "disable_failures": {"type":"integer","title":"失能发送失败次数","readOnly":true},

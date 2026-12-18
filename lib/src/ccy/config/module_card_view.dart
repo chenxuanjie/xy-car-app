@@ -143,6 +143,9 @@ class ModuleCardView extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               CcyVectorPad(
+                enabled: !runtime.holdVector(cap.id) || runtime.available(cap.id),
+                onStart: runtime.holdVector(cap.id) ? () => runtime.run(cap.id) : null,
+                onRelease: runtime.holdVector(cap.id) ? () => runtime.release(cap.id) : null,
                 x: v['x']!,
                 y: v['y']!,
                 onChanged: (x, y) => runtime.setVector(cap.id, x, y),
