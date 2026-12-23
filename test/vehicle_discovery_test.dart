@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
+import 'package:xy_car_app/src/ccy/data/transport.dart';
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 
@@ -25,7 +27,12 @@ void main() {
       Uri.https('station.invalid'),
       client: MockClient((_) async {
         calls++;
-        return http.Response(jsonEncode({'vehicles': [valid]}), 200);
+        return http.Response(
+          jsonEncode({
+            'vehicles': [valid],
+          }),
+          200,
+        );
       }),
     );
     addTearDown(directory.close);
@@ -50,6 +57,33 @@ void main() {
     station.setSearchOpen(false);
     await tester.pump(StationVehicles.refreshInterval);
     expect(calls, 3);
+  });
+
+  testWidgets('slow relay handshake reads modules without taking control', (
+    tester,
+  ) async {
+    final relay = _SlowRelay();
+    final store = Store(newTransport: () => relay);
+    final opening = store.connectVehicle(
+      VehicleSelection(
+        vehicleId: 'car',
+        routes: [
+          (
+            route: VehicleRoute.remote,
+            endpoint: Uri.parse('wss://station.invalid/'),
+          ),
+        ],
+      ),
+      retryUnverified: false,
+    );
+    await tester.pump(const Duration(seconds: 7));
+    await opening;
+    await tester.pump();
+    expect(store.connectedVehicleId, 'car');
+    expect(store.lastModulesAt, isNotNull);
+    expect(relay.sent, ['ping', 'chassis.get']);
+    store.dispose();
+    await tester.pump();
   });
 
   test('discovery skips malformed entries and keeps valid vehicles', () async {
@@ -146,4 +180,37 @@ void main() {
     body = '{"vehicles":[]}';
     expect(await directory.load(), isEmpty);
   });
+}
+
+class _SlowRelay implements Transport {
+  final frames = StreamController<String>();
+  final sent = <String>[];
+
+  @override
+  Future<void> open(Uri uri) =>
+      Future<void>.delayed(const Duration(seconds: 7));
+
+  @override
+  Stream<String> get stream => frames.stream;
+
+  @override
+  void send(String data) {
+    final request = jsonDecode(data) as Map<String, dynamic>;
+    sent.add(request['type'] as String);
+    frames.add(
+      jsonEncode({
+        'v': 1,
+        'id': request['id'],
+        'type': request['type'] == 'ping' ? 'pong' : 'chassis.result',
+        'vehicle_id': 'car',
+        'ok': true,
+        'payload': {'vehicle_id': 'car', 'modules': []},
+      }),
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    await frames.close();
+  }
 }

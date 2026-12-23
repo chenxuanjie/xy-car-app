@@ -62,6 +62,8 @@ class Store extends ChangeNotifier {
   static const _probeTimeout = Duration(seconds: 3);
   static const _lanSelectionTimeout = Duration(milliseconds: 1500);
   static const _connectionTimeout = Duration(seconds: 5);
+  // A cold WSS handshake through a proxy can outlast a local connection.
+  static const _relayHandshakeTimeout = Duration(seconds: 12);
   static const _retryDelay = Duration(milliseconds: 1500);
   static const _retryRouteTimeout = Duration(seconds: 3);
   static const _deviceTemperatureTimeout = Duration(seconds: 15);
@@ -223,9 +225,11 @@ class Store extends ChangeNotifier {
     _t = t;
     link = Link.connecting;
     linkError = null;
-    final timeout = _routes.length > 1 && candidate.route == VehicleRoute.lan
-        ? _lanSelectionTimeout
-        : _connectionTimeout;
+    final timeout = switch (candidate.route) {
+      VehicleRoute.remote => _relayHandshakeTimeout,
+      VehicleRoute.lan when _routes.length > 1 => _lanSelectionTimeout,
+      _ => _connectionTimeout,
+    };
     _connectionDeadline = Timer(timeout, () {
       if (!identical(_t, t)) return;
       linkError = '连接或首个延迟探测超时';
