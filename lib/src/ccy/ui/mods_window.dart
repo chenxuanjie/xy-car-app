@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../station/vehicle_discovery.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
@@ -91,6 +92,7 @@ class _ModsWindowState extends State<ModsWindow> {
     // 顺序由 _state.order 持有：导航栏长按排序后，卡片列表跟着换序
     final live = !store.isDemo && store.connectedVehicleId != null;
     final modules = store.modules;
+    final remote = live && store.activeRoute == VehicleRoute.remote;
     final chassis = live
         ? modules.where((m) => m.role == 'chassis_drive').firstOrNull
         : null;
@@ -116,7 +118,11 @@ class _ModsWindowState extends State<ModsWindow> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(live && store.lastModulesAt == null ? '正在读取车体模块' : S.noModuleData, style: sans(12, T.text2)),
+              Text(
+                remote ? '远程只读 · 暂无模块数据'
+                    : live && store.lastModulesAt == null ? '正在读取车体模块' : S.noModuleData,
+                style: sans(12, T.text2),
+              ),
               if (!store.isDemo && !live)
                 TextButton(
                   onPressed: widget.onOpenDemo,
@@ -175,13 +181,19 @@ class _ModsWindowState extends State<ModsWindow> {
                         child: ModuleCard(
                           store: store,
                           m: ordered[i],
-                          liveBody: ordered[i] == chassis
-                              ? ChassisCard(
+                          liveBody: ordered[i] != chassis
+                              ? null
+                              : remote
+                              ? Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text('远程只读 · 运动控制请局域网直连',
+                                      style: sans(12, T.text2)),
+                                )
+                              : ChassisCard(
                                   store: store,
                                   embedded: true,
                                   expanded: _state.isOpen(ordered[i].identity),
-                                )
-                              : null,
+                                ),
                           index: _state.numberOf(ordered[i].identity),
                           open: _state.isOpen(ordered[i].identity),
                           selected: _state.selected == ordered[i].identity,

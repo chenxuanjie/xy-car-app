@@ -85,7 +85,8 @@ class _CcyPreviewState extends State<CcyPreview> {
         onThemeSettings: widget.onThemeSettings,
         onVehicleSettings: widget.onVehicleSettings,
         onAssistant: widget.onAssistant,
-        demoMods: const String.fromEnvironment('XY_CAR_LAN_HOST').isNotEmpty,
+        demoMods: const String.fromEnvironment('XY_CAR_LAN_HOST').isNotEmpty ||
+            const bool.fromEnvironment('XY_CAR_PREVIEW_RELAY'),
         demoMode: widget.mode,
         onModeChanged: widget.onModeChanged,
         onToggleDemo: _toggleDemo,

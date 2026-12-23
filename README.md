@@ -101,4 +101,12 @@ flutter test --dart-define=XY_HOST=$env:XY_HOST test/chassis_lan_test.dart test/
 
 用本机 HTTP 静态服务打开 build/web。CCY_DEFAULT 只决定未保存主题偏好时的初始值。若曾选经典主题，在系统设置的宽屏主题中选择 CCY。提供 XY_CAR_LAN_HOST 后网页将直连该车并展开 MOD，车端同源部署仍使用自身的 /ws。账号使用本地开发服务，底盘配置来自实车。此构建只用于本地联调，发布时省略以上联调参数。
 
+### Windows 多车联调
+
+首次或更新后从仓库根目录运行 `.\scripts\start_vehicle_web.ps1 -Rebuild`，复用此次构建时可省略 `-Rebuild`。需先安装 Flutter、获取项目依赖并准备 Python 3。打开 [本机地面站](http://127.0.0.1:8089/)，首次使用新版请按 Ctrl+F5。保持启动窗口运行。
+
+网页启动时读取一次车辆列表。打开顶部 LINK 后每 5 秒刷新一次。点击车辆名称优先尝试局域网，右侧云朵直接使用 WSS 中继。远程连接可查看模块，驾驶与标定仅在局域网直连时可用。车辆端需向同一服务报到，并使用不同 ID。
+
+本机构建省略 `XY_CAR_LAN_HOST`。列表经本机预览服务代理，`XY_CAR_PREVIEW_RELAY=true` 让回环地址上的网页直接连接车辆中继。不要把此构建部署到公网。
+
 打开 MOD 后自动读取一次，点击“读取配置”重新查询。P01 至 P06 显示最近一次配置快照。配置就绪与驱动器使能、实时在线状态相互独立。读取不触发扫描、绑定或运动。

@@ -297,6 +297,12 @@ final class StationModules {
         source,
         VehicleDirectory(
           kIsWeb ? Uri.parse(Uri.base.origin) : Uri.parse(xyCarVehicleOrigin),
+          // The loopback preview proxies HTTP only. Use the NAS for WSS.
+          relayOrigin: kIsWeb &&
+                  const bool.fromEnvironment('XY_CAR_PREVIEW_RELAY') &&
+                  const {'localhost', '127.0.0.1', '::1'}.contains(Uri.base.host)
+              ? Uri.parse(xyCarVehicleOrigin)
+              : null,
           client: vehicleDiscoveryClient,
         ),
         assistant,

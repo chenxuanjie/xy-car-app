@@ -268,6 +268,8 @@ class Store extends ChangeNotifier {
     _startTicker();
     if (!isDemo && activeRoute == VehicleRoute.lan) {
       unawaited(_lockOnConnect(transport));
+    } else if (!isDemo && activeRoute == VehicleRoute.remote) {
+      unawaited(_discover(transport));
     }
     if (!isDemo) {
       _probeTimer = Timer.periodic(
@@ -536,6 +538,10 @@ class Store extends ChangeNotifier {
       await readChassis();
     } catch (_) {
       if (_disposed || !identical(_t, transport)) return;
+      if (activeRoute == VehicleRoute.remote) {
+        log('SYS', '远程连接未返回模块清单');
+        return;
+      }
       _inventoryRetry = Timer(const Duration(seconds: 2), () => _discover(transport));
     }
   }

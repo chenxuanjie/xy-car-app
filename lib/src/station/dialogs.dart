@@ -499,6 +499,9 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
         ? (online ? tr('上次在线', 'Last online') : tr('上次离线', 'Last offline'))
         : (online ? tr('云端在线', 'Cloud online') : tr('云端离线', 'Cloud offline'));
     final mode = vehicle?.networkMode?.toUpperCase().replaceAll('_', ' + ');
+    final activity = vehicle == null
+        ? tr('最后连接', 'Last connected')
+        : tr('最后活跃', 'Last seen');
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -539,15 +542,9 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
                       Text(
                         [
                           status,
-                          if (mode != null) mode,
-                          if (vehicle?.lanIp case final ip?) ip,
-                          (vehicle == null
-                                  ? tr('最后连接', 'Last connected')
-                                  : tr('最后活跃', 'Last seen')) +
-                              ' ' +
-                              day +
-                              ' ' +
-                              time,
+                          ?mode,
+                          ?vehicle?.lanIp,
+                          '$activity $day $time',
                         ].join(' · '),
                         style: sans(TS.micro, T.text3),
                       ),
@@ -610,6 +607,7 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
   Widget _ccySearchStatus(BuildContext context, _Translate tr) {
     final failed = kCcyDemoVehicles ? false : _vehicles.failed;
     final loading = kCcyDemoVehicles ? false : _vehicles.loading;
+    final online = _vehicles.discovered?.where((v) => v.online).length;
     final color = failed ? T.warn : T.accent;
     final title = failed
         ? tr('搜索暂时中断', 'Search interrupted')
@@ -645,6 +643,13 @@ class _DeviceSettingsState extends State<_DeviceSettings> {
               Text(sub, style: sans(TS.micro, T.text3)),
             ],
           ),
+          if (!failed && online != null && !kCcyDemoVehicles) ...[
+            const Spacer(),
+            Text(
+              tr('$online 台在线', '$online online'),
+              style: sans(TS.caption, online > 0 ? T.ok : T.text3),
+            ),
+          ],
         ],
       ),
     );
