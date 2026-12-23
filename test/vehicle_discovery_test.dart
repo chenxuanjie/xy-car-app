@@ -86,6 +86,43 @@ void main() {
     await tester.pump();
   });
 
+  for (final busy in [false, true]) {
+    testWidgets('remote challenge during handshake, busy=$busy', (
+      tester,
+    ) async {
+      final relay = _GateRelay(busy);
+      final store = Store(newTransport: () => relay);
+      String? denied;
+      store.requestDriverKey = (id) async => 'a' * 64;
+      store.onDriverDenied = (message) => denied = message;
+      await store.connectVehicle(
+        VehicleSelection(
+          vehicleId: 'car',
+          routes: [
+            (
+              route: VehicleRoute.remote,
+              endpoint: Uri.parse('wss://station.invalid/'),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(store.connectedVehicleId, busy ? null : 'car');
+      expect(denied != null, busy);
+      if (!busy) {
+        expect(jsonDecode(relay.proofFrame!)['proof'], hasLength(64));
+        expect(relay.proofFrame, isNot(contains('a' * 64)));
+      }
+      expect(relay.sent, busy ? ['ping'] : ['ping', 'chassis.get']);
+      if (busy) {
+        await tester.pump(const Duration(seconds: 10));
+        expect(relay.sent, ['ping']);
+      }
+      store.dispose();
+      await tester.pump();
+    });
+  }
+
   test('discovery skips malformed entries and keeps valid vehicles', () async {
     final directory = VehicleDirectory(
       Uri.https('station.invalid'),
@@ -212,5 +249,37 @@ class _SlowRelay implements Transport {
   @override
   Future<void> close() async {
     await frames.close();
+  }
+}
+
+class _GateRelay extends _SlowRelay {
+  _GateRelay(this.busy);
+  final bool busy;
+  String? proofFrame;
+  bool first = true;
+  @override
+  Future<void> open(Uri uri) async {}
+  @override
+  void send(String data) {
+    final req = jsonDecode(data);
+    if (!first) {
+      if (req['type'] == 'ping') {
+        proofFrame = data;
+      }
+      super.send(data);
+      return;
+    }
+    first = false;
+    if (busy) sent.add('ping');
+    frames.add(
+      jsonEncode({
+        'v': 1,
+        'id': req['id'],
+        'vehicle_id': 'car',
+        'type': busy ? 'driver.denied' : 'driver.challenge',
+        if (busy) 'error': 'vehicle_busy',
+        'payload': {'nonce': 'b' * 64},
+      }),
+    );
   }
 }

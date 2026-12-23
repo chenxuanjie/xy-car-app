@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'chassis_motion.dart';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../station/vehicle_discovery.dart';
@@ -84,6 +85,9 @@ class Store extends ChangeNotifier {
   CameraCaptureMode? get captureMode => _captureMode;
   int get vehicleSelectionRevision => _vehicleSelectionRevision;
   String? linkError;
+  Future<String?> Function(String vehicle)? requestDriverKey;
+  void Function(String message)? onDriverDenied;
+  bool _authorizing = false;
   bool dataStale = true;
 
   final List<ModuleVm> modules = [];
@@ -332,6 +336,7 @@ class Store extends ChangeNotifier {
     _connectionDeadline?.cancel();
     _deviceTemperatureDeadline?.cancel();
     _activeProbe = null;
+    _authorizing = false;
     _rttMs = null;
     _deviceTemperature = null;
     _captureMode = null;
@@ -828,12 +833,67 @@ class Store extends ChangeNotifier {
     if (isDemo) { send('clear_estop', const {}); } else { driveEmergency?.call(false); }
   }
 
+  void _denyDriver(String message) {
+    disconnect();
+    linkError = message;
+    onDriverDenied?.call(message);
+  }
+
+  Future<void> _authenticateDriver(Envelope e, Transport transport) async {
+    final vehicle = connectedVehicleId ?? _vehicleId;
+    final nonce = e.payload['nonce'];
+    if (_authorizing || vehicle == null || e.vehicleId != vehicle ||
+        nonce is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(nonce)) {
+      _denyDriver('车辆凭证请求无效');
+      return;
+    }
+    _authorizing = true;
+    _connectionDeadline?.cancel();
+    _probeDeadline?.cancel();
+    String? key;
+    try {
+      key = (await requestDriverKey?.call(vehicle))?.trim();
+    } catch (_) {
+      if (!_disposed && identical(_t, transport)) _denyDriver('无法打开驾驶凭证窗口');
+      return;
+    }
+    if (_disposed || !identical(_t, transport)) return;
+    if (key == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(key)) {
+      _denyDriver(key == null ? '已取消连接' : '驾驶凭证格式错误');
+      return;
+    }
+    final proof = Hmac(sha256, utf8.encode(key))
+        .convert(utf8.encode('xy-driver-v1|$vehicle|$nonce')).toString();
+    _activeProbe = Stopwatch()..start();
+    _probeDeadline = Timer(_probeTimeout, () => _probeTimedOut(transport));
+    try {
+      transport.send(jsonEncode({
+        'v': _protocolVersion, 'type': 'ping', 'id': _probeId, 'proof': proof,
+      }));
+      txCount++;
+    } on StateError {
+      _onClosed(transport);
+    }
+  }
+
   void _onRaw(String raw) {
     rxCount++;
     lastRxAt = DateTime.now();
     final e = Envelope.parse(raw);
     if (e == null) {
       log('ERR', 'bad frame', bad: true);
+      return;
+    }
+    if (!isDemo && e.version == _protocolVersion && e.type == 'driver.denied') {
+      _denyDriver(e.error == 'vehicle_busy'
+          ? '车辆已被占用，请等当前用户断开后再连接'
+          : '驾驶凭证无效或已过期，请重新连接');
+      return;
+    }
+    if (!isDemo && e.version == _protocolVersion && e.type == 'driver.challenge' &&
+        link == Link.connecting && _routes[_routeIndex].route == VehicleRoute.remote &&
+        e.id == _probeId && _t != null) {
+      unawaited(_authenticateDriver(e, _t!));
       return;
     }
     if (e.type == 'pong') {

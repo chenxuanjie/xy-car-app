@@ -326,6 +326,13 @@ class _StationState extends State<_Station> {
     super.initState();
     _modules.identity.addListener(_observeAccount);
     _observeAccount();
+    _vehicleLink.requestDriverKey = _requestDriverKey;
+    _vehicleLink.onDriverDenied = (message) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(_navigatorContext)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    };
     _vehicleLink.addListener(_observeVideoSelection);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -386,6 +393,38 @@ class _StationState extends State<_Station> {
       _verifiedAccount = next;
       _accountChanged();
     }
+  }
+
+  Future<String?> _requestDriverKey(String vehicle) async {
+    if (!mounted) return null;
+    var key = '';
+    return showDialog<String>(
+      context: _navigatorContext,
+      builder: (dialog) => AlertDialog(
+        title: const Text('远程驾驶授权'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$vehicle · 仅允许一个连接，当前仅可查看'),
+            const SizedBox(height: 12),
+            TextField(
+              autofocus: true,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: '驾驶凭证（60 秒内输入）'),
+              onChanged: (value) => key = value,
+              onSubmitted: (value) => Navigator.pop(dialog, value),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, key), child: const Text('验证并连接')),
+        ],
+      ),
+    );
   }
 
   void _observeVideoSelection() {
