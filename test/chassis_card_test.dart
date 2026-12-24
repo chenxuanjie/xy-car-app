@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:flutter/material.dart';
 import 'package:xy_car_app/src/ccy/data/models.dart';
 import 'package:xy_car_app/src/ccy/ui/mods_window.dart';
@@ -7,12 +11,19 @@ import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/ui/chassis_card.dart';
 
 class _Store extends Store {
-  _Store() : super(newTransport: () => throw UnimplementedError()) {
+  @override
+  VehicleRoute? get activeRoute => remote ? VehicleRoute.remote : null;
+  bool remote = false;
+  int reads = 0;
+  _Store([Map<String, dynamic>? caps])
+    : super(newTransport: () => throw UnimplementedError()) {
     modules.add(
       ModuleVm.fromJson({
         'module_identity': 'stm32:can1:chassis',
         'module_role': 'chassis_drive',
         'model': '麦轮驱动x4',
+        'capabilities': caps,
+        'features': ['move'],
         'runtime': {'transport': 'CAN'},
       }),
     );
@@ -31,12 +42,17 @@ class _Store extends Store {
 
   @override
   Future<Map<String, dynamic>> readChassis() async {
+    reads++;
     if (unavailable) throw const GatewayRequestException('mcu_timeout');
     return {
       'revision': 2,
       'mecanum4': true,
       'ready': !scanning,
-      'pending': scanning ? true : null,
+      'pending': scanning
+          ? true
+          : remote
+          ? false
+          : null,
       'ports': [
         for (final (i, id) in [4, 2, 1, 3, null, null].indexed)
           {
@@ -54,6 +70,49 @@ class _Store extends Store {
 }
 
 void main() {
+  testWidgets(
+    'WAN card expands with bindings and preview without drive access',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final caps =
+          jsonDecode(
+                await rootBundle.loadString(
+                  'assets/config/chassis.v2.capabilities.json',
+                ),
+              )
+              as Map<String, dynamic>;
+      caps['wheel_rpm'] = {'min': 1, 'max': 30, 'default': 10};
+      caps['motion_axes'] = ['x', 'y', 'yaw'];
+      final store = _Store(caps)..remote = true;
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModsWindow(store: store, onOpenDemo: () {}, height: 550),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('P06'), findsOneWidget);
+      expect(find.textContaining('ID 04'), findsOneWidget);
+      expect(find.textContaining('驾驶控件预览'), findsOneWidget);
+      expect(find.text('转轮标定'), findsNothing);
+      expect(store.driveEmergency, isNull);
+      await tester.tap(find.byIcon(Icons.expand_less).last);
+      await tester.pumpAndSettle();
+      expect(find.text('P01'), findsNothing);
+      await tester.tap(find.byIcon(Icons.expand_more).last);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.text('P01'), findsOneWidget);
+      expect(store.reads, 1);
+      await tester.tap(find.text('读取配置'));
+      await tester.pumpAndSettle();
+      expect(store.reads, 2);
+      expect(store.driveEmergency, isNull);
+    },
+  );
+
   testWidgets('live chassis uses module navigation without demo inventory', (
     tester,
   ) async {

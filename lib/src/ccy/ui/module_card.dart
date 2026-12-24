@@ -80,13 +80,14 @@ class ModuleCard extends StatelessWidget {
             color: died ? T.hairSoft : (open ? T.accentEdge : T.hairSoft),
           ),
         ),
+        // Keep the child tree mounted when the selection border changes.
         foregroundDecoration: hl
             ? BoxDecoration(
                 border: Border(
                   left: BorderSide(width: 2, color: stale ? T.text3 : T.accent),
                 ),
               )
-            : null,
+            : const BoxDecoration(),
         child: Column(
           children: [
             GestureDetector(

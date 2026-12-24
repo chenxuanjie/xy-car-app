@@ -12,8 +12,10 @@ class DriveCardRuntime extends StoreCardRuntime {
     this.ids, {
     this.newTimer = Stopwatch.new,
     this.onTopologyLost,
+    this.readOnly = false,
     this.inventoryValues = const {},
   }) {
+    if (readOnly) return;
     store.driveEmergency = emergency;
     _poll = Timer.periodic(const Duration(milliseconds: 85), (_) => _step());
     _step();
@@ -46,7 +48,8 @@ class DriveCardRuntime extends StoreCardRuntime {
       inventoryValues[id] is num;
   final int revision;
   final List<String> ids;
-  late final Timer _poll;
+  final bool readOnly;
+  Timer? _poll;
   final Stopwatch Function() newTimer;
   late final _age = newTimer();
   late final _duration = newTimer();
@@ -153,7 +156,7 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   // Keep the emergency callback installed while the modal owns the CAN session.
   void pauseForSetup() {
-    _poll.cancel();
+    _poll?.cancel();
     _pendingAction = null;
     _stop();
   }
@@ -170,6 +173,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   }
 
   Future<void> _exchange(String op) async {
+    if (readOnly) return;
     final generation = ++_generation;
     _waiting = true;
     final elapsed = newTimer()..start();
@@ -261,6 +265,14 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   double number(String id) {
+    if (readOnly) {
+      final value = switch (id) {
+        'revision' => revision,
+        'rtt_ms' => store.rttMs,
+        _ => inventoryValues[id],
+      };
+      return value is num ? value.toDouble() : double.nan;
+    }
     if (!fresh) return double.nan;
     final value = switch (id) {
       'uptime_s' => (_sample!['tick'] as int) ~/ 1000,
@@ -282,27 +294,33 @@ class DriveCardRuntime extends StoreCardRuntime {
   }
 
   @override
-  bool visible(String id) =>
-      id == 'clear_latch' ? latched : id != 'drive_hold' || !latched;
+  bool visible(String id) => readOnly
+      ? false
+      : id == 'clear_latch'
+      ? latched
+      : id != 'drive_hold' || !latched;
 
   @override
-  bool available(String id) => switch (id) {
-    'track' => owns(MotionSource.track) || (!_tracking && !_held && canBegin),
-    'drive_hold' => !_tracking && (_held || canBegin),
-    'direction' => idle && !_held && !_tracking && !latched,
-    'clear_latch' =>
-      idle &&
-          latched &&
-          _sample?['challenge'] is String &&
-          _sample?['guard'] == 5 &&
-          _sample?['guard_missing'] == 0 &&
-          _sample?['disable_failures'] == 0 &&
-          _sample?['revision'] == revision &&
-          _sample?['missing'] == 0 &&
-          _sample?['errors'] == 0,
-    'stop_now' => true,
-    _ => false,
-  };
+  bool available(String id) =>
+      !readOnly &&
+      switch (id) {
+        'track' =>
+          owns(MotionSource.track) || (!_tracking && !_held && canBegin),
+        'drive_hold' => !_tracking && (_held || canBegin),
+        'direction' => idle && !_held && !_tracking && !latched,
+        'clear_latch' =>
+          idle &&
+              latched &&
+              _sample?['challenge'] is String &&
+              _sample?['guard'] == 5 &&
+              _sample?['guard_missing'] == 0 &&
+              _sample?['disable_failures'] == 0 &&
+              _sample?['revision'] == revision &&
+              _sample?['missing'] == 0 &&
+              _sample?['errors'] == 0,
+        'stop_now' => true,
+        _ => false,
+      };
 
   @override
   List<Map<String, Object?>> channels(String id) {
@@ -323,7 +341,9 @@ class DriveCardRuntime extends StoreCardRuntime {
           'id': ids[i],
           'target': value('targets', i),
           'actual': value('actual', i),
-          'state': !fresh
+          'state': readOnly
+              ? '—'
+              : !fresh
               ? 'STALE'
               : idle
               ? 'OFF'
@@ -422,7 +442,7 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   void dispose() {
-    _poll.cancel();
+    _poll?.cancel();
     _stop();
     _closed = true;
     if (store.driveEmergency == emergency) store.driveEmergency = null;

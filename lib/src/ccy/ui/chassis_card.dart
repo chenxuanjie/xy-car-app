@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../station/vehicle_discovery.dart';
 import '../config/config_designer_page.dart';
 import '../config/drive_layout.dart';
 import '../config/module_config.dart' show parseLayout;
@@ -30,7 +31,12 @@ class ChassisCard extends StatelessWidget {
       final id = store.connectedVehicleId;
       if (store.isDemo || id == null) return const SizedBox.shrink();
       return _Snapshot(
-        key: ValueKey((store, id, store.vehicleSelectionRevision)),
+        key: ValueKey((
+          store,
+          id,
+          store.vehicleSelectionRevision,
+          store.activeRoute,
+        )),
         store: store,
         expanded: expanded,
         embedded: embedded,
@@ -54,6 +60,7 @@ class _Snapshot extends StatefulWidget {
 
 class _SnapshotState extends State<_Snapshot> {
   static const positions = ['左前', '左后', '右前', '右后', '前中', '后中'];
+  late final bool remote = widget.store.activeRoute == VehicleRoute.remote;
   bool busy = false;
   String? error;
   String status = '';
@@ -103,10 +110,10 @@ class _SnapshotState extends State<_Snapshot> {
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _refresh(initial: true);
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool initial = false}) async {
     if (_inSetup || busy || !mounted) return;
     _retry?.cancel();
     setState(() {
@@ -120,7 +127,8 @@ class _SnapshotState extends State<_Snapshot> {
       _inventory = null;
     });
     try {
-      final config = await widget.store.readChassis();
+      final snapshot = remote && initial ? widget.store.chassisSnapshot : null;
+      final config = snapshot ?? await widget.store.readChassis();
       if (!mounted) return;
       final ports = config['ports'] as List;
       if (ports.length != positions.length) throw const FormatException();
@@ -157,7 +165,9 @@ class _SnapshotState extends State<_Snapshot> {
       if (config['ready'] == true &&
           config['mecanum4'] == true &&
           config['pending'] == false) {
-        final module = widget.store.modules.where((m) => m.role == 'chassis_drive').singleOrNull;
+        final module = widget.store.modules
+            .where((m) => m.role == 'chassis_drive')
+            .singleOrNull;
         final description = module?.description;
         if (module == null || description == null || !module.hasActuator) {
           throw const FormatException('麦轮未就绪');
@@ -171,6 +181,7 @@ class _SnapshotState extends State<_Snapshot> {
           widget.store,
           config['revision'] as int,
           ids,
+          readOnly: remote,
           onTopologyLost: _refresh,
           inventoryValues: module.values,
         );
@@ -184,9 +195,12 @@ class _SnapshotState extends State<_Snapshot> {
           local.dispose();
           return;
         }
-        editor = local
-          ..attach()
-          ..addListener(_layoutChanged);
+        editor = local;
+        if (!remote) {
+          local
+            ..attach()
+            ..addListener(_layoutChanged);
+        }
       }
     } on GatewayRequestException catch (e) {
       error = switch (e.code) {
@@ -208,7 +222,7 @@ class _SnapshotState extends State<_Snapshot> {
           drive = null;
         }
         setState(() => busy = false);
-        if (drive == null && !widget.store.isDemo) {
+        if (!remote && drive == null && !widget.store.isDemo) {
           _retry = Timer(const Duration(seconds: 2), _refresh);
         }
       }
@@ -225,6 +239,13 @@ class _SnapshotState extends State<_Snapshot> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (remote) ...[
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text('远程只读 · 轮速暂未上报', style: sans(12, T.accent)),
+          ),
+          _bindings(),
+        ],
         if (runtime != null && local != null && card != null)
           ListenableBuilder(
             listenable: runtime,
@@ -234,24 +255,27 @@ class _SnapshotState extends State<_Snapshot> {
                 Padding(
                   padding: const EdgeInsets.all(8),
                   child: Text(
-                    runtime.status,
+                    remote ? '驾驶控件预览 · 请在局域网操作' : runtime.status,
                     style: sans(12, runtime.latched ? T.danger : T.accent),
                   ),
                 ),
-                MotionSettings(runtime),
-                DriveKeyboard(runtime),
-                ModuleCardView(
-                  frameless: widget.embedded,
-                  layout: layout!,
-                  card: card,
-                  capabilities: local.bundle.capabilities,
-                  runtime: runtime,
+                if (!remote) MotionSettings(runtime),
+                if (!remote) DriveKeyboard(runtime),
+                IgnorePointer(
+                  ignoring: remote,
+                  child: ModuleCardView(
+                    frameless: widget.embedded,
+                    layout: layout!,
+                    card: card,
+                    capabilities: local.bundle.capabilities,
+                    runtime: runtime,
+                  ),
                 ),
                 const SizedBox(height: 8),
               ],
             ),
           ),
-        if (local != null)
+        if (!remote && local != null)
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
@@ -263,7 +287,7 @@ class _SnapshotState extends State<_Snapshot> {
               child: Text(local.warning ?? '编辑卡片布局', style: sans(12, T.accent)),
             ),
           ),
-        _bindings(),
+        if (!remote) _bindings(),
       ],
     );
   }
@@ -282,10 +306,11 @@ class _SnapshotState extends State<_Snapshot> {
         Row(
           children: [
             Expanded(child: Text('底盘配置', style: sans(14, T.text1))),
-            TextButton(
-              onPressed: _inventory == null || _inSetup ? null : _configure,
-              child: Text('转轮标定', style: sans(12, T.accent)),
-            ),
+            if (!remote)
+              TextButton(
+                onPressed: _inventory == null || _inSetup ? null : _configure,
+                child: Text('转轮标定', style: sans(12, T.accent)),
+              ),
             TextButton(
               onPressed: busy ? null : _refresh,
               child: Text(busy ? '读取中…' : '读取配置', style: sans(12, T.accent)),

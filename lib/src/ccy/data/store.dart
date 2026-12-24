@@ -345,6 +345,7 @@ class Store extends ChangeNotifier {
     dataStale = true;
     motion = MotionState.empty;
     linkState = LinkState.empty;
+    _chassisSnapshot = null;
     modules.clear();
     alerts.clear();
     selectedId = null;
@@ -605,6 +606,9 @@ class Store extends ChangeNotifier {
     return result;
   }
 
+  Map<String, dynamic>? _chassisSnapshot;
+  Map<String, dynamic>? get chassisSnapshot => _chassisSnapshot;
+
   Future<Map<String, dynamic>> readChassis() async {
     final id = connectedVehicleId;
     if (id == null || isDemo) throw const GatewayRequestException('not_connected');
@@ -626,6 +630,7 @@ class Store extends ChangeNotifier {
     }
     if (drives > 1) throw const FormatException('底盘角色冲突');
     _applyModules(result);
+    _chassisSnapshot = result;
     lastModulesAt = DateTime.now();
     notifyListeners();
     return result;

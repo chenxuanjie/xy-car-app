@@ -183,12 +183,6 @@ class _ModsWindowState extends State<ModsWindow> {
                           m: ordered[i],
                           liveBody: ordered[i] != chassis
                               ? null
-                              : remote
-                              ? Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Text('远程只读 · 运动控制请局域网直连',
-                                      style: sans(12, T.text2)),
-                                )
                               : ChassisCard(
                                   store: store,
                                   embedded: true,
