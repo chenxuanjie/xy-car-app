@@ -86,12 +86,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   int get _buttonRpm =>
       _direction == 'ccw' || _direction == 'cw' ? turnRpm : linearRpm;
 
-  bool get canSetRpm =>
-      !store.remoteTrial &&
-      idle &&
-      !_held &&
-      !_tracking &&
-      (latched || permitted);
+  bool get canSetRpm => idle && !_held && !_tracking && (latched || permitted);
 
   void setRpm(double value) {
     if (!canSetRpm || !value.isFinite) return;
@@ -123,9 +118,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   bool get idle =>
       fresh && _sample?['phase'] == 'disarmed' && _sample?['active'] == false;
   bool get permitted => _sample?['permitted'] == true;
-  bool get _windowOpen => !store.remoteTrial || _sample?['trial_open'] == true;
   bool get canBegin =>
-      _windowOpen &&
       !_invalidated &&
       idle &&
       permitted &&
@@ -140,7 +133,6 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   String get status {
     if (!fresh) return _error ?? '正在读取驱动状态';
-    if (!_windowOpen) return '远程试车未开放 · 仅查看';
     final s = _sample!;
     if (latched) {
       if (!idle || s['missing'] != 0) return '急停锁存 · 等待失能';
@@ -159,7 +151,6 @@ class DriveCardRuntime extends StoreCardRuntime {
       return '保护停机 · 原因 ${s['reason']}';
     }
     if (!permitted) return '无控制权 · 急停后重新解除';
-    if (store.remoteTrial) return '远程试车 · 按住运行，松开急停';
     return '键盘和拖动可持续 · 按钮限 1.5 秒';
   }
 
@@ -172,6 +163,10 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   void _step() {
     if (_closed) return;
+    if (store.remoteDrive && _held && !fresh) {
+      emergency(true);
+      return;
+    }
     if (_held &&
         (!fresh || (!_tracking && _duration.elapsedMilliseconds >= 1500))) {
       _stop();
@@ -249,13 +244,13 @@ class DriveCardRuntime extends StoreCardRuntime {
       }
     } catch (_) {
       if (_closed || generation != _generation) return;
-      if (store.remoteTrial &&
+      if (store.remoteDrive &&
           (op == 'clear' || _held || permitted) &&
           op != 'estop') {
         emergency(true);
         return;
       }
-      if (++_missed >= 4 && !store.remoteTrial) _invalidate();
+      if (++_missed >= 4 && !store.remoteDrive) _invalidate();
       if (op == 'clear') _clearError = '解除失败 · 检查控制端后重试';
       _error = '状态超时 · 停止控制';
       _sample = null;
@@ -266,6 +261,15 @@ class DriveCardRuntime extends StoreCardRuntime {
       if (!_closed && generation == _generation) {
         _waiting = false;
         notifyListeners();
+        // A slow round trip can miss the next 85 ms poll. Reuse only a fresh
+        // MCU echo, with one request in flight and no queue of old inputs.
+        if (store.remoteDrive &&
+            !_closed &&
+            generation == _generation &&
+            _held &&
+            elapsed.elapsedMilliseconds >= 85) {
+          _step();
+        }
       }
     }
   }
@@ -320,13 +324,11 @@ class DriveCardRuntime extends StoreCardRuntime {
       !readOnly &&
       switch (id) {
         'track' =>
-          !store.remoteTrial &&
-              (owns(MotionSource.track) || (!_tracking && !_held && canBegin)),
+          owns(MotionSource.track) || (!_tracking && !_held && canBegin),
         'drive_hold' => !_tracking && (_held || canBegin),
         'direction' => idle && !_held && !_tracking && !latched,
         'clear_latch' =>
-          _windowOpen &&
-              idle &&
+          idle &&
               latched &&
               _sample?['challenge'] is String &&
               _sample?['guard'] == 5 &&
@@ -408,7 +410,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   }
 
   bool beginMotion(MotionSource input) {
-    if (store.remoteTrial || !canBegin || _held || _tracking) return false;
+    if (!canBegin || _held || _tracking) return false;
     _source = input;
     return true;
   }
@@ -454,7 +456,7 @@ class DriveCardRuntime extends StoreCardRuntime {
     if (!_held) return;
     _held = false;
     _pendingAction = null;
-    _exchange(store.remoteTrial ? 'estop' : 'stop');
+    _exchange('stop');
   }
 
   @override

@@ -61,7 +61,7 @@ class _Snapshot extends StatefulWidget {
 class _SnapshotState extends State<_Snapshot> {
   static const positions = ['左前', '左后', '右前', '右后', '前中', '后中'];
   late final bool remote = widget.store.activeRoute == VehicleRoute.remote;
-  bool get preview => remote && !widget.store.remoteTrial;
+  bool get preview => remote && !widget.store.remoteDrive;
   bool busy = false;
   String? error;
   String status = '';
@@ -223,7 +223,7 @@ class _SnapshotState extends State<_Snapshot> {
           drive = null;
         }
         setState(() => busy = false);
-        if (!remote && drive == null && !widget.store.isDemo) {
+        if (!preview && drive == null && !widget.store.isDemo) {
           _retry = Timer(const Duration(seconds: 2), _refresh);
         }
       }
@@ -247,11 +247,6 @@ class _SnapshotState extends State<_Snapshot> {
           ),
           _bindings(),
         ],
-        if (widget.store.remoteTrial)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text('WAN · 方向按钮 10 RPM · 最长 1.5 秒', style: sans(12, T.accent)),
-          ),
         if (runtime != null && local != null && card != null)
           ListenableBuilder(
             listenable: runtime,
@@ -265,8 +260,8 @@ class _SnapshotState extends State<_Snapshot> {
                     style: sans(12, runtime.latched ? T.danger : T.accent),
                   ),
                 ),
-                if (!remote) MotionSettings(runtime),
-                if (!remote) DriveKeyboard(runtime),
+                if (!preview) MotionSettings(runtime),
+                if (!preview) DriveKeyboard(runtime),
                 IgnorePointer(
                   ignoring: preview,
                   child: ModuleCardView(

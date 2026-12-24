@@ -88,10 +88,10 @@ class Store extends ChangeNotifier {
   Future<String?> Function(String vehicle)? requestDriverKey;
   void Function(String message)? onDriverDenied;
   bool _authorizing = false;
-  Hmac? _trialMac;
-  int _trialSeq = 0;
-  bool _trial = false;
-  bool get remoteTrial => _trial && activeRoute == VehicleRoute.remote;
+  Hmac? _driveMac;
+  int _driveSeq = 0;
+  bool _signedDrive = false;
+  bool get remoteDrive => _signedDrive && activeRoute == VehicleRoute.remote;
 
   bool dataStale = true;
 
@@ -279,7 +279,7 @@ class Store extends ChangeNotifier {
     link = Link.connected;
     log('SYS', 'connected ${_routes[_routeIndex].endpoint}');
     _startTicker();
-    if (!isDemo && (activeRoute == VehicleRoute.lan || remoteTrial)) {
+    if (!isDemo && (activeRoute == VehicleRoute.lan || remoteDrive)) {
       unawaited(_lockOnConnect(transport));
     } else if (!isDemo && activeRoute == VehicleRoute.remote) {
       unawaited(_discover(transport));
@@ -342,9 +342,9 @@ class Store extends ChangeNotifier {
     _deviceTemperatureDeadline?.cancel();
     _activeProbe = null;
     _authorizing = false;
-    _trial = false;
-    _trialMac = null;
-    _trialSeq = 0;
+    _signedDrive = false;
+    _driveMac = null;
+    _driveSeq = 0;
     _rttMs = null;
     _deviceTemperature = null;
     _captureMode = null;
@@ -572,7 +572,7 @@ class Store extends ChangeNotifier {
 
   Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction, {ChassisMotion? motion, int? rpm}) async {
     final id = connectedVehicleId;
-    if (id == null || isDemo || (activeRoute == VehicleRoute.remote && !remoteTrial)) {
+    if (id == null || isDemo || (activeRoute == VehicleRoute.remote && !remoteDrive)) {
       throw const GatewayRequestException('local_vehicle_required');
     }
     final transport = _t;
@@ -585,11 +585,11 @@ class Store extends ChangeNotifier {
       'vehicle_id': id, 'op': op, 'revision':revision, 'tick':tick, 'direction':direction,
     };
     final Map<String, dynamic> response;
-    if (remoteTrial) {
-      final mac = _trialMac!;
-      final seq = ++_trialSeq;
+    if (remoteDrive) {
+      final mac = _driveMac!;
+      final seq = ++_driveSeq;
       final body = jsonEncode({...fields, 'type':'drive.request', 'seq':seq});
-      final frame = await _request('drive.trial', {
+      final frame = await _request('drive.signed', {
         'body': body, 'proof': mac.convert(utf8.encode('request|$body')).toString(),
       });
       final encoded = frame['body'];
@@ -598,7 +598,7 @@ class Store extends ChangeNotifier {
         throw const GatewayRequestException('invalid_signature');
       }
       response = jsonDecode(encoded) as Map<String, dynamic>;
-      if (response['seq'] != seq || _trialSeq != seq) {
+      if (response['seq'] != seq || _driveSeq != seq) {
         throw const GatewayRequestException('stale_reply');
       }
     } else {
@@ -740,7 +740,7 @@ class Store extends ChangeNotifier {
     _activeProbe = null;
     _rttMs = (probe.elapsedMicroseconds / 1000).round();
     if (link == Link.connecting) {
-      _trial = envelope.trial && _trialMac != null;
+      _signedDrive = envelope.remoteDrive && _driveMac != null;
       _markConnected(_t!);
     } else {
       notifyListeners();
@@ -898,7 +898,7 @@ class Store extends ChangeNotifier {
     }
     final session = Hmac(sha256, utf8.encode(key))
         .convert(utf8.encode('xy-drive-v1|$vehicle|$nonce')).toString();
-    _trialMac = Hmac(sha256, utf8.encode(session));
+    _driveMac = Hmac(sha256, utf8.encode(session));
     final proof = Hmac(sha256, utf8.encode(key))
         .convert(utf8.encode('xy-driver-v1|$vehicle|$nonce')).toString();
     _activeProbe = Stopwatch()..start();

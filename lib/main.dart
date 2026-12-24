@@ -406,7 +406,7 @@ class _StationState extends State<_Station> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('$vehicle · 单车独占 · 试车需现场授权'),
+            Text('$vehicle · 单车独占 · 连接后请手动解除急停'),
             const SizedBox(height: 12),
             TextField(
               autofocus: true,

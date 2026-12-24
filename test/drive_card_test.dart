@@ -29,11 +29,11 @@ class _Vehicle extends Store {
   var time = 0;
   bool active = false;
   bool latched = false;
-  bool wan = false, window = false;
+  bool wan = false;
   @override
-  bool get remoteTrial => wan;
+  bool get remoteDrive => wan;
   bool permitted = true;
-  Completer<void>? delay;
+  Completer<void>? delay, delayedMaintain;
   @override
   Future<Map<String, dynamic>> driveRequest(
     String op,
@@ -53,6 +53,9 @@ class _Vehicle extends Store {
       vectors.add((motion!.x, motion.y));
       rotations.add(motion.yaw);
     }
+    if (op == 'maintain' && delayedMaintain != null) {
+      await delayedMaintain!.future;
+    }
     if (op == 'status' && delay != null) await delay!.future;
     if (op == 'estop') latched = true;
     if (op == 'clear') {
@@ -63,7 +66,6 @@ class _Vehicle extends Store {
     if (op == 'stop' || op == 'estop') active = false;
     return {
       'revision': 2,
-      'trial_open': window,
       'ready': true,
       'accepted': true,
       'permitted': permitted && !latched,
@@ -86,7 +88,36 @@ class _Vehicle extends Store {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('WAN window gates clear, limits motion and latches on release', (
+  testWidgets('WAN lost continuation latches and ignores the late response', (
+    tester,
+  ) async {
+    final store = _Vehicle()
+      ..wan = true
+      ..delayedMaintain = Completer<void>();
+    final source = DriveCardRuntime(store, 2, [
+      '04',
+      '01',
+      '02',
+      '03',
+    ], newTimer: tester.binding.clock.stopwatch);
+    await tester.pump();
+    source.run('track');
+    source.setVector('track', 0, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 85));
+    expect(store.ops.last, 'maintain');
+    await tester.pump(const Duration(milliseconds: 230));
+    expect(store.ops, contains('estop'));
+    expect(store.active, isFalse);
+    store.delayedMaintain!.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(source.latched, isTrue);
+    expect(source.canBegin, isFalse);
+    expect(store.ops.where((op) => op == 'maintain'), hasLength(1));
+    source.dispose();
+    store.dispose();
+  });
+  testWidgets('WAN uses local drive modes and releases without rearming', (
     tester,
   ) async {
     final store = _Vehicle()
@@ -99,22 +130,37 @@ void main() {
       '03',
     ], newTimer: tester.binding.clock.stopwatch);
     await tester.pump();
-    expect(source.available('clear_latch'), isFalse);
-    store.window = true;
-    await tester.pump(const Duration(milliseconds: 90));
     expect(source.available('clear_latch'), isTrue);
     source.run('clear_latch');
     await tester.pump();
-    expect(source.available('track'), isFalse);
-    expect(source.beginMotion(MotionSource.keyboard), isFalse);
+    expect(source.available('track'), isTrue);
     source.setRpm(30);
     source.run('drive_hold');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
-    expect(store.speeds, [10, 10]);
+    expect(store.speeds, [30, 30]);
     source.release('drive_hold');
     await tester.pump();
-    expect(store.ops.last, 'estop');
+    expect(store.ops.last, 'stop');
+    expect(store.latched, isFalse);
+    source.setAxisRpm(15, turn: false);
+    source.setAxisRpm(6, turn: true);
+    for (final input in [MotionSource.keyboard, MotionSource.track]) {
+      expect(source.beginMotion(input), isTrue);
+      source.updateMotion(input, ChassisMotion(0, 1, -1));
+      await tester.pump();
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 85));
+      }
+      expect(store.ops.last, 'maintain');
+      expect(store.vectors.last, (0, 500));
+      expect(store.rotations.last, -200);
+      source.endMotion(input);
+      await tester.pump();
+      expect(store.ops.last, 'stop');
+    }
+    source.emergency(true);
+    await tester.pump();
     expect(store.latched, isTrue);
     source.dispose();
     store.dispose();
