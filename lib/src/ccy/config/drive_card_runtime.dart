@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../data/chassis_motion.dart';
+import '../data/store.dart' show GatewayRequestException;
 import 'store_card_runtime.dart';
 
 enum MotionSource { track, keyboard }
@@ -17,7 +18,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   }) {
     if (readOnly) return;
     store.driveEmergency = emergency;
-    _poll = Timer.periodic(const Duration(milliseconds: 85), (_) => _step());
+    _poll = Timer.periodic(_period, (_) => _step());
     _step();
   }
 
@@ -49,7 +50,11 @@ class DriveCardRuntime extends StoreCardRuntime {
   final int revision;
   final List<String> ids;
   final bool readOnly;
-  Timer? _poll;
+  static const _period = Duration(milliseconds: 85);
+  Timer? _poll, _continuation;
+  bool _checkingIdle = false;
+  String? _trip;
+
   final Stopwatch Function() newTimer;
   late final _age = newTimer();
   late final _duration = newTimer();
@@ -112,6 +117,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   bool get fresh =>
       !_closed &&
       !_invalidated &&
+      !_checkingIdle &&
       _sample != null &&
       _age.elapsedMilliseconds < 200;
   bool get latched => _sample?['estop'] == true;
@@ -138,7 +144,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       if (!idle || s['missing'] != 0) return '急停锁存 · 等待失能';
       if (s['revision'] != revision) return '急停锁存 · 请重新读取配置';
       if (s['errors'] != 0) return '急停锁存 · 总线异常';
-      return _clearError ?? '已急停 · 长按 800 ms 解除';
+      return _clearError ?? _trip ?? '已急停 · 长按 800 ms 解除';
     }
     if (s['revision'] != revision) return '配置变更 · 请重新读取';
     if (s['errors'] != 0 || s['guard'] == 6) return '保护异常 · 禁止起步';
@@ -156,15 +162,22 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   // Keep the emergency callback installed while the modal owns the CAN session.
   void pauseForSetup() {
+    _continuation?.cancel();
     _poll?.cancel();
     _pendingAction = null;
     _stop();
   }
 
+  void _tripRemote(String reason) {
+    store.log('ERR', 'WAN 急停 · $reason', bad: true);
+    emergency(true);
+    _trip = '已急停 · $reason';
+  }
+
   void _step() {
     if (_closed) return;
     if (store.remoteDrive && _held && !fresh) {
-      emergency(true);
+      _tripRemote('反馈已过期 ${_age.elapsedMilliseconds} ms');
       return;
     }
     if (_held &&
@@ -178,6 +191,7 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   Future<void> _exchange(String op) async {
     if (readOnly) return;
+    _continuation?.cancel();
     final generation = ++_generation;
     _waiting = true;
     final elapsed = newTimer()..start();
@@ -199,6 +213,7 @@ class DriveCardRuntime extends StoreCardRuntime {
       final tick = reply['tick'] as int;
       final rebooted = _lastTick != null && tick < _lastTick!;
       _lastTick = tick;
+      _checkingIdle = false;
       _missed = 0;
       if (rebooted || reply['revision'] != revision || reply['ready'] != true) {
         _invalidate();
@@ -214,7 +229,10 @@ class DriveCardRuntime extends StoreCardRuntime {
         ..start();
       store.updateDriveLatch(latched);
       if (_tracking && !_held && !canBegin) _center();
-      if (!latched) _clearError = null;
+      if (!latched) {
+        _clearError = null;
+        _trip = null;
+      }
       if (op == 'clear' && latched) _clearError = '解除未获确认 · 请重试';
       _error = null;
       final action = _pendingAction;
@@ -242,12 +260,46 @@ class DriveCardRuntime extends StoreCardRuntime {
               reply['revision'] != revision)) {
         _stop();
       }
-    } catch (_) {
+    } catch (error) {
       if (_closed || generation != _generation) return;
+      // Only retry an idle read after confirmed disable. No pending input,
+      // no reuse of the old sample, and no retry of any command.
+      final targets = _sample?['targets'];
+      if (store.remoteDrive &&
+          error is TimeoutException &&
+          op == 'status' &&
+          !_checkingIdle &&
+          !_held &&
+          !_tracking &&
+          _pendingAction == null &&
+          permitted &&
+          _sample?['phase'] == 'disarmed' &&
+          _sample?['active'] == false &&
+          _sample?['missing'] == 0 &&
+          targets is List &&
+          targets.length == 4 &&
+          targets.every((value) => value == 0)) {
+        _checkingIdle = true;
+        _error = '状态延迟 · 暂停起步并复核';
+        store.log('WAN', '失能状态查询超时 ${elapsed.elapsedMilliseconds} ms，等待复核');
+        return;
+      }
       if (store.remoteDrive &&
           (op == 'clear' || _held || permitted) &&
           op != 'estop') {
-        emergency(true);
+        final stage = switch (op) {
+          'clear' => '解锁',
+          'begin' => '起步',
+          'maintain' => '续控',
+          'stop' => '停车',
+          _ => '状态',
+        };
+        final reason = error is TimeoutException
+            ? '$stage超时 ${elapsed.elapsedMilliseconds} ms'
+            : error is GatewayRequestException
+            ? '$stage失败 ${error.code}'
+            : '$stage回执异常';
+        _tripRemote(reason);
         return;
       }
       if (++_missed >= 4 && !store.remoteDrive) _invalidate();
@@ -261,14 +313,19 @@ class DriveCardRuntime extends StoreCardRuntime {
       if (!_closed && generation == _generation) {
         _waiting = false;
         notifyListeners();
-        // A slow round trip can miss the next 85 ms poll. Reuse only a fresh
-        // MCU echo, with one request in flight and no queue of old inputs.
+        // If a periodic poll was skipped while waiting, avoid another full
+        // period of delay. The next exchange cancels this one-shot timer.
         if (store.remoteDrive &&
             !_closed &&
             generation == _generation &&
             _held &&
-            elapsed.elapsedMilliseconds >= 85) {
-          _step();
+            (op == 'begin' || op == 'maintain')) {
+          final remaining = _period - elapsed.elapsed;
+          if (remaining <= Duration.zero) {
+            _step();
+          } else {
+            _continuation = Timer(remaining, _step);
+          }
         }
       }
     }
@@ -436,6 +493,7 @@ class DriveCardRuntime extends StoreCardRuntime {
     _center();
     _held = false;
     _clearError = null;
+    _trip = null;
     _pendingAction = latch ? null : 'clear';
     if (latch) {
       _exchange('estop');
@@ -461,6 +519,7 @@ class DriveCardRuntime extends StoreCardRuntime {
 
   @override
   void dispose() {
+    _continuation?.cancel();
     _poll?.cancel();
     _stop();
     _closed = true;

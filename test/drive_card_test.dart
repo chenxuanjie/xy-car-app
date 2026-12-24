@@ -88,6 +88,41 @@ class _Vehicle extends Store {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final recover in [true, false]) {
+    testWidgets(
+      'WAN idle timeout blocks input until verified, recovery=$recover',
+      (tester) async {
+        final store = _Vehicle()..wan = true;
+        final source = DriveCardRuntime(store, 2, [
+          '04',
+          '01',
+          '02',
+          '03',
+        ], newTimer: tester.binding.clock.stopwatch);
+        await tester.pump();
+        store.delay = Completer<void>();
+        await tester.pump(const Duration(milliseconds: 85));
+        await tester.pump(const Duration(milliseconds: 225));
+        expect(source.canBegin, isFalse);
+        expect(store.ops, isNot(contains('estop')));
+        source.run('drive_hold');
+        expect(store.ops, isNot(contains('begin')));
+        if (recover) store.delay!.complete();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 225));
+        expect(source.canBegin, recover);
+        expect(source.latched, !recover);
+        expect(store.ops.where((op) => op == 'estop').length, recover ? 0 : 1);
+        if (!recover) {
+          expect(source.status, contains('状态超时'));
+          store.delay!.complete();
+        }
+        await tester.pump();
+        source.dispose();
+        store.dispose();
+      },
+    );
+  }
   testWidgets('WAN lost continuation latches and ignores the late response', (
     tester,
   ) async {
@@ -108,6 +143,7 @@ void main() {
     expect(store.ops.last, 'maintain');
     await tester.pump(const Duration(milliseconds: 230));
     expect(store.ops, contains('estop'));
+    expect(source.status, contains('急停'));
     expect(store.active, isFalse);
     store.delayedMaintain!.complete();
     await tester.pump(const Duration(milliseconds: 100));
