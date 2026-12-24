@@ -61,6 +61,7 @@ class _Snapshot extends StatefulWidget {
 class _SnapshotState extends State<_Snapshot> {
   static const positions = ['左前', '左后', '右前', '右后', '前中', '后中'];
   late final bool remote = widget.store.activeRoute == VehicleRoute.remote;
+  bool get preview => remote && !widget.store.remoteTrial;
   bool busy = false;
   String? error;
   String status = '';
@@ -181,7 +182,7 @@ class _SnapshotState extends State<_Snapshot> {
           widget.store,
           config['revision'] as int,
           ids,
-          readOnly: remote,
+          readOnly: preview,
           onTopologyLost: _refresh,
           inventoryValues: module.values,
         );
@@ -239,13 +240,18 @@ class _SnapshotState extends State<_Snapshot> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (remote) ...[
+        if (preview) ...[
           Padding(
             padding: const EdgeInsets.all(8),
             child: Text('远程只读 · 轮速暂未上报', style: sans(12, T.accent)),
           ),
           _bindings(),
         ],
+        if (widget.store.remoteTrial)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text('WAN · 方向按钮 10 RPM · 最长 1.5 秒', style: sans(12, T.accent)),
+          ),
         if (runtime != null && local != null && card != null)
           ListenableBuilder(
             listenable: runtime,
@@ -255,14 +261,14 @@ class _SnapshotState extends State<_Snapshot> {
                 Padding(
                   padding: const EdgeInsets.all(8),
                   child: Text(
-                    remote ? '驾驶控件预览 · 请在局域网操作' : runtime.status,
+                    preview ? '驾驶控件预览 · 请在局域网操作' : runtime.status,
                     style: sans(12, runtime.latched ? T.danger : T.accent),
                   ),
                 ),
                 if (!remote) MotionSettings(runtime),
                 if (!remote) DriveKeyboard(runtime),
                 IgnorePointer(
-                  ignoring: remote,
+                  ignoring: preview,
                   child: ModuleCardView(
                     frameless: widget.embedded,
                     layout: layout!,
@@ -287,7 +293,7 @@ class _SnapshotState extends State<_Snapshot> {
               child: Text(local.warning ?? '编辑卡片布局', style: sans(12, T.accent)),
             ),
           ),
-        if (!remote) _bindings(),
+        if (!preview) _bindings(),
       ],
     );
   }

@@ -12,6 +12,7 @@ class Envelope {
     this.id,
     this.vehicleId,
     this.ok,
+    this.trial = false,
     this.error,
   });
 
@@ -25,6 +26,7 @@ class Envelope {
   final String? id;
   final String? vehicleId;
   final bool? ok;
+  final bool trial;
   final String? error;
 
   static Envelope? parse(String raw) {
@@ -44,6 +46,7 @@ class Envelope {
         id: decoded['id'] as String?,
         vehicleId: decoded['vehicle_id'] as String?,
         ok: decoded['ok'] as bool?,
+        trial: decoded['trial'] == true,
         error: decoded['error'] as String?,
       );
     } on FormatException {

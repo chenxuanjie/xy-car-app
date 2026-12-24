@@ -29,6 +29,9 @@ class _Vehicle extends Store {
   var time = 0;
   bool active = false;
   bool latched = false;
+  bool wan = false, window = false;
+  @override
+  bool get remoteTrial => wan;
   bool permitted = true;
   Completer<void>? delay;
   @override
@@ -60,6 +63,7 @@ class _Vehicle extends Store {
     if (op == 'stop' || op == 'estop') active = false;
     return {
       'revision': 2,
+      'trial_open': window,
       'ready': true,
       'accepted': true,
       'permitted': permitted && !latched,
@@ -82,6 +86,39 @@ class _Vehicle extends Store {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('WAN window gates clear, limits motion and latches on release', (
+    tester,
+  ) async {
+    final store = _Vehicle()
+      ..wan = true
+      ..latched = true;
+    final source = DriveCardRuntime(store, 2, [
+      '04',
+      '01',
+      '02',
+      '03',
+    ], newTimer: tester.binding.clock.stopwatch);
+    await tester.pump();
+    expect(source.available('clear_latch'), isFalse);
+    store.window = true;
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(source.available('clear_latch'), isTrue);
+    source.run('clear_latch');
+    await tester.pump();
+    expect(source.available('track'), isFalse);
+    expect(source.beginMotion(MotionSource.keyboard), isFalse);
+    source.setRpm(30);
+    source.run('drive_hold');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(store.speeds, [10, 10]);
+    source.release('drive_hold');
+    await tester.pump();
+    expect(store.ops.last, 'estop');
+    expect(store.latched, isTrue);
+    source.dispose();
+    store.dispose();
+  });
   testWidgets(
     'real layouts are per vehicle, read-only in preview, and reject unsafe imports',
     (tester) async {

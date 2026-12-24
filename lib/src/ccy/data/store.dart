@@ -88,6 +88,11 @@ class Store extends ChangeNotifier {
   Future<String?> Function(String vehicle)? requestDriverKey;
   void Function(String message)? onDriverDenied;
   bool _authorizing = false;
+  Hmac? _trialMac;
+  int _trialSeq = 0;
+  bool _trial = false;
+  bool get remoteTrial => _trial && activeRoute == VehicleRoute.remote;
+
   bool dataStale = true;
 
   final List<ModuleVm> modules = [];
@@ -274,7 +279,7 @@ class Store extends ChangeNotifier {
     link = Link.connected;
     log('SYS', 'connected ${_routes[_routeIndex].endpoint}');
     _startTicker();
-    if (!isDemo && activeRoute == VehicleRoute.lan) {
+    if (!isDemo && (activeRoute == VehicleRoute.lan || remoteTrial)) {
       unawaited(_lockOnConnect(transport));
     } else if (!isDemo && activeRoute == VehicleRoute.remote) {
       unawaited(_discover(transport));
@@ -337,6 +342,9 @@ class Store extends ChangeNotifier {
     _deviceTemperatureDeadline?.cancel();
     _activeProbe = null;
     _authorizing = false;
+    _trial = false;
+    _trialMac = null;
+    _trialSeq = 0;
     _rttMs = null;
     _deviceTemperature = null;
     _captureMode = null;
@@ -564,18 +572,38 @@ class Store extends ChangeNotifier {
 
   Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction, {ChassisMotion? motion, int? rpm}) async {
     final id = connectedVehicleId;
-    if (id == null || isDemo || activeRoute == VehicleRoute.remote) {
+    if (id == null || isDemo || (activeRoute == VehicleRoute.remote && !remoteTrial)) {
       throw const GatewayRequestException('local_vehicle_required');
     }
     final transport = _t;
     if (op == 'estop') _driveKey = _challenge = null;
-    final response = await _request('drive.request', {
+    final fields = <String, Object?>{
       if (motion != null) ...motion.toJson(),
       'rpm': ?rpm,
       if (_driveKey != null) 'key': _driveKey,
       if (op == 'clear') 'challenge': _challenge,
       'vehicle_id': id, 'op': op, 'revision':revision, 'tick':tick, 'direction':direction,
-    });
+    };
+    final Map<String, dynamic> response;
+    if (remoteTrial) {
+      final mac = _trialMac!;
+      final seq = ++_trialSeq;
+      final body = jsonEncode({...fields, 'type':'drive.request', 'seq':seq});
+      final frame = await _request('drive.trial', {
+        'body': body, 'proof': mac.convert(utf8.encode('request|$body')).toString(),
+      });
+      final encoded = frame['body'];
+      if (encoded is! String ||
+          mac.convert(utf8.encode('reply|$encoded')).toString() != frame['proof']) {
+        throw const GatewayRequestException('invalid_signature');
+      }
+      response = jsonDecode(encoded) as Map<String, dynamic>;
+      if (response['seq'] != seq || _trialSeq != seq) {
+        throw const GatewayRequestException('stale_reply');
+      }
+    } else {
+      response = await _request('drive.request', fields);
+    }
     if (!identical(transport, _t) || id != connectedVehicleId || response['vehicle_id'] != id) {
       throw const GatewayRequestException('vehicle_mismatch');
     }
@@ -712,6 +740,7 @@ class Store extends ChangeNotifier {
     _activeProbe = null;
     _rttMs = (probe.elapsedMicroseconds / 1000).round();
     if (link == Link.connecting) {
+      _trial = envelope.trial && _trialMac != null;
       _markConnected(_t!);
     } else {
       notifyListeners();
@@ -867,6 +896,9 @@ class Store extends ChangeNotifier {
       _denyDriver(key == null ? '已取消连接' : '驾驶凭证格式错误');
       return;
     }
+    final session = Hmac(sha256, utf8.encode(key))
+        .convert(utf8.encode('xy-drive-v1|$vehicle|$nonce')).toString();
+    _trialMac = Hmac(sha256, utf8.encode(session));
     final proof = Hmac(sha256, utf8.encode(key))
         .convert(utf8.encode('xy-driver-v1|$vehicle|$nonce')).toString();
     _activeProbe = Stopwatch()..start();
