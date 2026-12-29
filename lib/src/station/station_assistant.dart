@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_ai_assistant/ai_service.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AgUiClient,
@@ -9,7 +10,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AiServiceCheckResult,
         AiServiceCheckState,
         AiServiceCheckStep,
-        AiServiceSettingsDraft,
+        AiAccountPresentation,
         AssistantConversation,
         AssistantLocalizations,
         AssistantMessage,
@@ -22,10 +23,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantRole,
         AssistantThreadSnapshot,
         AssistantWorkspace,
-        DefaultAiServiceSettings,
-        accountAiProvider,
-        defaultAiServicePresets,
-        newAiProvider;
+        DefaultAiServiceSettings;
 import 'package:app_ai_assistant/model_access.dart' show AiClientException;
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:app_client/app_client.dart'
@@ -59,12 +57,16 @@ final class StationAssistant {
     AiServicePreferences? servicePreferences,
   }) : _readAccount = readAccount,
        _readHistoryAccount = readHistoryAccount ?? readAccount,
+       _accountPreferences = AccountAiPreferenceController(
+         StationAiPreferenceStore(historyPreferences),
+       ),
        _history = AssistantHistoryStore(historyPreferences),
        _webPreferences = kIsWeb ? historyPreferences : null,
        _servicePreferences = ValueNotifier(
          servicePreferences ?? AiServicePreferences(),
        ) {
     _endpoint = _configuredEndpoint();
+    _activatePreferences();
     _http = _AssistantTransport(
       readAccount: _currentAccount,
       readCustomService: () => _customService,
@@ -112,6 +114,7 @@ final class StationAssistant {
     _models,
     _customModels,
     _servicePreferences,
+    _accountPreferences,
     _syncStatus,
     _voice,
   ]);
@@ -120,7 +123,58 @@ final class StationAssistant {
   Future<void>? _closing;
   bool _open = false;
 
-  AiServiceSettingsDraft get _active => _servicePreferences.value.active;
+  final AccountAiPreferenceController<StationAiScope> _accountPreferences;
+  int _accountEpoch = 0;
+  Future<void>? _writes;
+  StationAiScope? get _scope {
+    final account = useAccountService && _endpoint == null
+        ? _readAccount()
+        : null;
+    return account == null
+        ? null
+        : (origin: account.session.origin.origin, userId: account.userId);
+  }
+
+  void _activatePreferences() {
+    _accountEpoch++;
+    _resolved = null;
+    unawaited(_accountPreferences.activate(_scope));
+  }
+
+  ({
+    _ModelCatalog? catalog,
+    AccountAiPreferences prefs,
+    AiServiceSettingsDraft draft,
+  })?
+  _resolved;
+  AiServiceSettingsDraft get _accountDraft {
+    if (_accountPreferences.scope != _scope || _scope == null) {
+      return defaultAccountAiService;
+    }
+    final catalog = _models.value.data;
+    final prefs = _accountPreferences.value;
+    final cached = _resolved;
+    if (cached != null && cached.catalog == catalog && cached.prefs == prefs) {
+      return cached.draft;
+    }
+    final draft = AiModelPolicy.resolve(
+      prefs,
+      models: catalog == null
+          ? null
+          : [catalog.defaultModel, ...catalog.models],
+      defaultModel: catalog?.defaultModel,
+      efforts: catalog?.efforts,
+      tiers: catalog?.tiers,
+    ).toAccountDraft();
+    _resolved = (catalog: catalog, prefs: prefs, draft: draft);
+    return draft;
+  }
+
+  AiServiceSettingsDraft get _active {
+    final stored = _servicePreferences.value.active;
+    return stored.provider == accountAiProvider ? _accountDraft : stored;
+  }
+
   static const _defaultEffort = 'low';
   static const _defaultTier = 'default';
   static const _effortOptions = [
@@ -180,19 +234,22 @@ final class StationAssistant {
         return known.where(entries.contains).toList();
       }
 
-      if (defaultModel is! String || defaultModel.isEmpty || data is! List) {
+      if (defaultModel is! String ||
+          !AiModelPolicy.allowsModel(defaultModel) ||
+          data is! List) {
         throw const FormatException('Invalid model catalog');
       }
       final models = <String>{};
       for (final entry in data) {
         if (entry is! Map || entry['id'] is! String) {
-          throw const FormatException('Invalid model');
+          continue;
         }
-        models.add(entry['id'] as String);
+        final id = entry['id'] as String;
+        if (AiModelPolicy.allowsModel(id)) models.add(id.trim());
       }
       if (!_closed && current() && _currentAccount() == account) {
         _models.value = AsyncSnapshot.withData(ConnectionState.done, (
-          defaultModel: defaultModel,
+          defaultModel: defaultModel.trim(),
           models: models.toList()..sort(),
           efforts: advertised('efforts', _effortOptions, _defaultEffort),
           tiers: advertised('tiers', _tierOptions, _defaultTier),
@@ -389,6 +446,7 @@ final class StationAssistant {
       chat.stop();
     }
     await _voice.stop();
+    if (_writes case final pending?) await pending;
     await flush();
   }
 
@@ -518,6 +576,7 @@ final class StationAssistant {
     _syncStatus.value = 'local';
     _modelLoader.invalidate();
     _models.value = const AsyncSnapshot.nothing();
+    _activatePreferences();
     _restoreHistory(keepCurrentScope: true);
     unawaited(loadModels());
   }
@@ -532,6 +591,7 @@ final class StationAssistant {
     await _voice.close();
     _closed = true;
     _modelLoader.invalidate();
+    _accountPreferences.dispose();
     _servicePreferences.dispose();
     _models.dispose();
     _customModels.dispose();
@@ -556,6 +616,8 @@ final class StationAssistant {
     final custom = _customService;
     final models = _chatModels(strings);
     final canRefresh = account != null || custom != null;
+    final epoch = _accountEpoch;
+    final provider = _active.provider;
     final catalog = _models.value.data;
     final legacyAccount =
         account != null &&
@@ -606,7 +668,14 @@ final class StationAssistant {
           ? text('获取模型失败，请重试。', 'Could not load models. Try again.')
           : null,
       refreshModels: canRefresh ? () => _refreshChatModels(strings) : null,
-      saveModel: canRefresh ? _saveChatModel : null,
+      saveModel: !canRefresh
+          ? null
+          : (id) {
+              if (epoch != _accountEpoch || provider != _active.provider) {
+                throw AiServiceError.sessionExpired;
+              }
+              return _saveChatModel(id);
+            },
       modelSettings: _chatSettings(strings),
       transcribeLive: _voice.canTranscribe
           ? (stop, onPartial) => _voice.transcribe(
@@ -641,10 +710,8 @@ final class StationAssistant {
               .toSet(),
         ),
         if (account != null &&
-            selection.model != null &&
-            selection.model != 'default')
-          'model': selection.model
-        else if (account != null && _active.model.isNotEmpty)
+            _active.model.isNotEmpty &&
+            _active.model != 'default')
           'model': _active.model,
         if (account != null) ..._accountGeneration(_active),
         'locale': strings.locale.languageCode,
@@ -700,7 +767,7 @@ final class StationAssistant {
         effort:
             (_currentAccount() != null
                     ? _models.value.data?.efforts ?? const []
-                    : _reasoningEfforts(model))
+                    : AiModelPolicy.selectableEfforts(model))
                 .contains(_active.effort)
             ? _active.effort
             : null,
@@ -736,9 +803,10 @@ final class StationAssistant {
 
   List<AssistantModelSetting> _chatSettings(AssistantLocalizations strings) {
     final text = strings.localized;
+    final epoch = _accountEpoch;
     final choices = {
       if (_readAccount() != null && useAccountService && _endpoint == null)
-        accountAiProvider: defaultAiServicePresets.first,
+        accountAiProvider: _accountDraft,
       for (final preset in _servicePreferences.value.presets)
         if (CustomAiService.fromDraft(preset) != null) preset.provider: preset,
       _active.provider: _active,
@@ -749,7 +817,7 @@ final class StationAssistant {
     final custom = _customService != null;
     final efforts = account != null
         ? catalog?.efforts ?? const <String>[]
-        : _reasoningEfforts(_active.model);
+        : AiModelPolicy.selectableEfforts(_active.model);
     final tiers = account != null
         ? catalog?.tiers ?? const <String>[]
         : _tierOptions;
@@ -762,7 +830,9 @@ final class StationAssistant {
           for (final choice in choices.values)
             AssistantOption(
               choice.provider,
-              choice.name,
+              choice.provider == accountAiProvider
+                  ? text('默认AI服务', 'Default AI Service')
+                  : choice.name,
               description: choice.model.isNotEmpty
                   ? choice.model
                   : choice.provider == accountAiProvider
@@ -771,6 +841,9 @@ final class StationAssistant {
             ),
         ],
         onSelected: (id) async {
+          if (epoch != _accountEpoch || provider != _active.provider) {
+            throw AiServiceError.sessionExpired;
+          }
           if (id == _active.provider) return null;
           await _saveService(choices[id]!);
           return _refreshChatModels(strings);
@@ -810,7 +883,8 @@ final class StationAssistant {
           onSelected: efforts.isEmpty
               ? null
               : (value) async {
-                  if (_currentAccount() != account ||
+                  if (epoch != _accountEpoch ||
+                      _currentAccount() != account ||
                       _active.provider != provider) {
                     throw StateError('Provider changed.');
                   }
@@ -839,7 +913,8 @@ final class StationAssistant {
           onSelected: tiers.isEmpty
               ? null
               : (value) async {
-                  if (_currentAccount() != account ||
+                  if (epoch != _accountEpoch ||
+                      _currentAccount() != account ||
                       _active.provider != provider) {
                     throw StateError('Provider changed.');
                   }
@@ -857,8 +932,12 @@ final class StationAssistant {
     ];
   }
 
-  String get settingsSummary => [
-    _active.name,
+  String settingsSummary(BuildContext context) => [
+    _active.provider == accountAiProvider
+        ? AssistantLocalizations.of(
+            context,
+          ).localized('默认AI服务', 'Default AI Service')
+        : _active.name,
     _active.model,
   ].where((value) => value.isNotEmpty).join(' · ');
 
@@ -887,11 +966,15 @@ final class StationAssistant {
           embedded: true,
           fullPage: fullPage,
           initial: _active,
-          presets: _servicePreferences.value.presets,
+          accountPresentation: AiAccountPresentation.defaultService,
+          accountScope: _accountEpoch,
+          accountTiers: canSetGeneration
+              ? catalog?.tiers
+              : const [_defaultTier],
+          presets: [..._servicePreferences.value.presets, _accountDraft],
           accountModels: [
             if (catalog != null) ...{catalog.defaultModel, ...catalog.models},
           ],
-          effortsFor: _reasoningEfforts,
           accountOptions: canSetGeneration,
           accountEfforts: catalog?.efforts,
           onSave: (draft, onProgress) => _saveAndCheck(draft, onProgress, text),
@@ -929,26 +1012,20 @@ final class StationAssistant {
     );
   }
 
-  static List<String> _reasoningEfforts(String model) =>
-      const {
-        'gpt-5.6',
-        'gpt-5.6-sol',
-        'gpt-5.6-terra',
-        'gpt-5.6-luna',
-        'gpt-6-astra',
-        'gpt-6-sol',
-        'gpt-6.1-sol',
-        'gpt-6.1-terra',
-        'gpt-6-luna',
-      }.contains(model)
-      ? const ['low', 'medium', 'high', 'xhigh', 'max']
-      : const [];
-
   Future<AiServiceCheckResult> _saveAndCheck(
     AiServiceSettingsDraft draft,
     ValueChanged<AiServiceCheckStep> onProgress,
     String Function(String zh, String en) text,
   ) async {
+    final epoch = _accountEpoch;
+    void guard() {
+      if (_closed ||
+          epoch != _accountEpoch ||
+          _scope != _accountPreferences.scope) {
+        throw AiServiceError.sessionExpired;
+      }
+    }
+
     var selection = draft;
     var models = <String>[];
     final managed = draft.provider == accountAiProvider;
@@ -960,17 +1037,9 @@ final class StationAssistant {
         (draft: selection, models: models, state: state, message: text(zh, en));
 
     if (managed) {
-      final preset = defaultAiServicePresets.first;
-      selection = (
-        provider: preset.provider,
-        name: preset.name,
-        baseUrl: preset.baseUrl,
-        apiKey: '',
-        model: draft.model,
-        effort: draft.effort ?? preset.effort,
-        tier: draft.tier,
-      );
+      selection = accountPreferencesFromDraft(draft).toAccountDraft();
       await _saveService(selection);
+      guard();
       if (_currentAccount() == null) {
         return useAccountService && _endpoint == null
             ? result(
@@ -986,32 +1055,24 @@ final class StationAssistant {
       }
       onProgress(AiServiceCheckStep.loadingModels);
       await loadModels(refresh: true);
+      guard();
+      if (_active.provider != accountAiProvider) {
+        throw AiServiceError.checkFailed;
+      }
       final catalog = _models.value.data;
       if (catalog == null) {
-        return result(
-          AiServiceCheckState.failed,
-          '已保存，无法获取 NAS 模型列表。',
-          'Saved, but the NAS model list could not be loaded.',
+        final error = _models.value.error;
+        throw AiServiceError.classify(
+          error ?? AiServiceError.catalogUnavailable,
+          managed: true,
+          saved: true,
+          loadingModels: true,
+          statusCode: error is AppClientFailure ? error.status : null,
         );
       }
       models = {catalog.defaultModel, ...catalog.models}.toList();
-      final model = models.contains(selection.model)
-          ? selection.model
-          : catalog.defaultModel;
-      selection = (
-        provider: selection.provider,
-        name: selection.name,
-        baseUrl: selection.baseUrl,
-        apiKey: '',
-        model: model,
-        effort: catalog.efforts.contains(selection.effort)
-            ? selection.effort
-            : _defaultEffort,
-        tier: catalog.tiers.contains(selection.tier)
-            ? selection.tier
-            : _defaultTier,
-      );
-      await _saveService(selection, keepCatalog: true);
+      // A retired model falls back in memory only.
+      selection = _accountDraft;
       onProgress(AiServiceCheckStep.probingChat);
       final connected = await _probeAccount(selection);
       return connected
@@ -1068,12 +1129,10 @@ final class StationAssistant {
         service,
       )).where((id) => id.isNotEmpty).toSet().toList()..sort();
     } on AiClientException {
-      return result(
-        AiServiceCheckState.failed,
-        '已保存，无法获取模型列表。',
-        'Saved, but the model list could not be loaded.',
-      );
+      throw AiServiceError.catalogUnavailable;
     }
+    guard();
+    if (_active != selection) throw AiServiceError.checkFailed;
     if (!models.contains(selection.model)) {
       if (selection.model.isNotEmpty) {
         selection = (
@@ -1118,7 +1177,39 @@ final class StationAssistant {
     AiServiceSettingsDraft draft, {
     bool keepCatalog = false,
   }) async {
+    final epoch = _accountEpoch;
+    final write = (_writes ?? Future<void>.value()).then((_) async {
+      if (_closed ||
+          epoch != _accountEpoch ||
+          _scope != _accountPreferences.scope) {
+        throw AiServiceError.sessionExpired;
+      }
+      await _persistService(draft, keepCatalog: keepCatalog, epoch: epoch);
+    });
+    final tail = _writes = write.catchError((Object _) {});
+    try {
+      await write;
+    } finally {
+      if (identical(_writes, tail)) _writes = null;
+    }
+  }
+
+  Future<void> _persistService(
+    AiServiceSettingsDraft draft, {
+    required bool keepCatalog,
+    required int epoch,
+  }) async {
     final previous = _servicePreferences.value;
+    if (draft.provider == accountAiProvider) {
+      if (_accountPreferences.scope != null && draft != _accountDraft) {
+        await _accountPreferences.save(accountPreferencesFromDraft(draft));
+        if (_closed || epoch != _accountEpoch) {
+          throw AiServiceError.sessionExpired;
+        }
+      }
+      if (previous.active.provider == accountAiProvider) return;
+      draft = defaultAccountAiService;
+    }
     if (previous.active == draft &&
         (keepCatalog || draft.provider != accountAiProvider)) {
       return;
@@ -1132,7 +1223,7 @@ final class StationAssistant {
       ],
     );
     await next.save(webStorage: _webPreferences);
-    if (_closed) return;
+    if (_closed || epoch != _accountEpoch) throw AiServiceError.sessionExpired;
     if (!keepCatalog) {
       _modelLoader.invalidate();
       _models.value = const AsyncSnapshot.nothing();

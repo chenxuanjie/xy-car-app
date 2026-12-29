@@ -330,11 +330,11 @@ void main() {
           assistantRequests.add(request.url.path);
           return switch (request.url.path) {
             '/v1/models' => http.Response(
-              '{"object":"list","data":[{"id":"gpt-6.1-sol","object":"model","created":0,"owned_by":"demo"}]}',
+              '{"object":"list","data":[{"id":"vendor/new-model:v2","object":"model","created":0,"owned_by":"demo"}]}',
               200,
             ),
             '/v1/chat/completions' => http.Response(
-              '{"id":"probe","object":"chat.completion","created":0,"model":"gpt-6.1-sol","choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}',
+              '{"id":"probe","object":"chat.completion","created":0,"model":"vendor/new-model:v2","choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}',
               200,
             ),
             _ => throw StateError('Unexpected request'),
@@ -432,7 +432,14 @@ void main() {
       expect(assistantRequests, ['/v1/models']);
       await tester.ensureVisible(model);
       await tap(tester, model);
-      await tap(tester, find.text('gpt-6.1-sol'));
+      await tap(tester, find.text('vendor/new-model:v2'));
+      final effort = find.byKey(
+        const ValueKey('desktop-settings-ai-reasoning'),
+      );
+      await tester.ensureVisible(effort);
+      await tap(tester, effort);
+      await tap(tester, find.text('最高').last);
+      expect(find.text('最高'), findsOneWidget);
       await tester.ensureVisible(save);
       await tap(tester, save);
       expect(find.textContaining('Chat Completions 探测通过'), findsOneWidget);
@@ -450,7 +457,7 @@ void main() {
       await tap(tester, find.text('可读文本'));
       expect(
         tester.widget<SelectableText>(exported).data,
-        contains('gpt-6.1-sol'),
+        contains('vendor/new-model:v2'),
       );
       expect(
         tester.widget<SelectableText>(exported).data,
@@ -459,7 +466,7 @@ void main() {
       await tap(tester, find.byType(BackButton));
       await tester.ensureVisible(provider);
       await tap(tester, provider);
-      await tap(tester, find.text('Loomex').last);
+      await tap(tester, find.text('默认AI服务').last);
       await tester.ensureVisible(save);
       await tap(tester, save);
       expect(find.textContaining('已恢复默认服务'), findsOneWidget);
@@ -469,7 +476,7 @@ void main() {
       await tester.enterText(find.byType(TextField), code);
       await tap(tester, find.text('填入设置'));
       expect(tester.widget<TextField>(key).controller!.text, isEmpty);
-      expect(find.text('gpt-6.1-sol'), findsOneWidget);
+      expect(find.text('vendor/new-model:v2'), findsOneWidget);
       final devices = find.text('设备连接');
       await tester.ensureVisible(devices);
       await tap(tester, devices);
@@ -906,6 +913,38 @@ void main() {
     expect(find.text('0 航点数'), findsOneWidget);
   });
 
+  testWidgets('compact AI settings keep custom fields out of default service', (
+    tester,
+  ) async {
+    const size = Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await start(tester, size);
+    await tap(tester, find.byTooltip('系统设置'));
+    final row = find.widgetWithText(SettingsNavRow, 'AI 服务');
+    await tester.ensureVisible(row);
+    await tap(tester, row);
+    final provider = find.byKey(const ValueKey('desktop-settings-ai-provider'));
+    final key = find.byKey(const ValueKey('desktop-settings-ai-api-key'));
+    final account = find.text('打开账号设置');
+    expect(account, findsOneWidget);
+    await tester.ensureVisible(provider);
+    await tap(tester, provider);
+    await tap(tester, find.text('OpenAI').last);
+    expect(account, findsNothing);
+    await tester.ensureVisible(key);
+    await tester.enterText(key, 'fixture-key');
+    await tester.ensureVisible(provider);
+    await tap(tester, provider);
+    await tap(tester, find.text('默认AI服务').last);
+    expect(key, findsNothing);
+    expect(find.text('接口地址'), findsNothing);
+    expect(find.text('fixture-key'), findsNothing);
+    expect(account, findsOneWidget);
+  });
+
   testWidgets('mobile switches among map, camera, assistant and logs', (
     tester,
   ) async {
@@ -940,7 +979,9 @@ void main() {
       greaterThan(tester.getTopLeft(provider).dy),
     );
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('接口地址'), findsOneWidget);
+    expect(find.text('接口地址'), findsNothing);
+    expect(find.text('API Key'), findsNothing);
+    expect(find.text('默认AI服务'), findsOneWidget);
     expect(find.text('供应商'), findsOneWidget);
     expect(find.text('模型'), findsOneWidget);
     await tap(tester, provider);

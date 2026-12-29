@@ -95,7 +95,7 @@ class _StationSettingsPage extends ConsumerWidget {
         title: (context) => localized(context, 'AI 服务', 'AI Service'),
         icon: Icons.auto_awesome_rounded,
         wideCard: false,
-        compactSummary: (_) => modules.assistant.settingsSummary,
+        compactSummary: modules.assistant.settingsSummary,
         onOpenCompactPage: (context) =>
             StationNavigation.of(context).show(StationLocation.aiService),
         entries: [

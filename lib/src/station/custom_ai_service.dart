@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_ai_assistant/ai_service.dart';
+import 'package:app_ai_assistant_services/app_ai_assistant_services.dart'
+    show AccountAiPreferenceStore;
 import 'package:app_ai_assistant/app_ai_assistant.dart'
-    show
-        AiServiceSettingsDraft,
-        accountAiProvider,
-        chatCompletionsAsAgUi,
-        defaultAiServicePresets;
+    show chatCompletionsAsAgUi;
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -14,11 +13,46 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../network/service_config.dart';
+
+typedef StationAiScope = ({String origin, String userId});
+
+final class StationAiPreferenceStore
+    implements AccountAiPreferenceStore<StationAiScope> {
+  const StationAiPreferenceStore(this.storage);
+  final SharedPreferences storage;
+  String _key(StationAiScope scope) =>
+      '$xyCarAppId.assistant.preferences.${base64Url.encode(utf8.encode(jsonEncode([scope.origin, scope.userId])))}';
+
+  @override
+  Future<AccountAiPreferences?> read(StationAiScope scope) async {
+    final raw = storage.get(_key(scope));
+    if (raw is! String) return null;
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic> || data['serviceMode'] != 'account') {
+        return null;
+      }
+      return accountPreferencesFromDraft(AiServiceCodec.decode(data));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(StationAiScope scope, AccountAiPreferences value) async {
+    final payload = AiServiceCodec.encode(value.toAccountDraft());
+    if (!await storage.setString(_key(scope), jsonEncode(payload))) {
+      throw AiServiceError.saveFailed;
+    }
+  }
+}
+
 final class AiServicePreferences {
   AiServicePreferences({
     AiServiceSettingsDraft? active,
     Iterable<AiServiceSettingsDraft> presets = const [],
-  }) : active = active ?? defaultAiServicePresets.first,
+  }) : active = active ?? defaultAccountAiService,
        presets = List.unmodifiable(presets);
 
   static const _storage = FlutterSecureStorage();
@@ -44,7 +78,8 @@ final class AiServicePreferences {
           active: _decode(active, web: webStorage != null),
           presets: presets
               .map((item) => _decode(item, web: webStorage != null))
-              .whereType<AiServiceSettingsDraft>(),
+              .whereType<AiServiceSettingsDraft>()
+              .where((draft) => draft.provider != accountAiProvider),
         );
       }
       if (value case {
@@ -79,8 +114,15 @@ final class AiServicePreferences {
   Future<void> save({SharedPreferences? webStorage}) async {
     final web = webStorage != null;
     final payload = jsonEncode({
-      'active': _encode(active, web: web),
-      'presets': [for (final preset in presets) _encode(preset, web: web)],
+      // A legacy account draft has no owner. Only restore the device's service choice.
+      'active': _encode(
+        active.provider == accountAiProvider ? defaultAccountAiService : active,
+        web: web,
+      ),
+      'presets': [
+        for (final preset in presets)
+          if (preset.provider != accountAiProvider) _encode(preset, web: web),
+      ],
     });
     if (webStorage != null) {
       if (!await webStorage.setString(_storageKey, payload)) {
@@ -115,6 +157,7 @@ final class AiServicePreferences {
       'model': final String model,
       'tier': final String tier,
     }) {
+      if (provider == accountAiProvider) return defaultAccountAiService;
       final draft = (
         provider: provider,
         name: name,
@@ -128,8 +171,7 @@ final class AiServicePreferences {
         effort: value['effort'] is String ? value['effort'] as String : null,
         tier: tier == 'fast' ? 'fast' : 'default',
       );
-      if (provider == accountAiProvider ||
-          (web && CustomAiService.parseBaseUrl(url) != null) ||
+      if ((web && CustomAiService.parseBaseUrl(url) != null) ||
           CustomAiService.fromDraft(draft) != null) {
         return draft;
       }
@@ -227,7 +269,8 @@ final class CustomAiTransport {
   final AiClient _client;
 
   Future<List<String>> listModels(CustomAiService service) async => [
-    for (final model in await _client.listModels(service.endpoint())) model.id,
+    for (final model in await _client.listModels(service.endpoint()))
+      if (AiModelPolicy.allowsModel(model.id)) model.id.trim(),
   ];
 
   Future<bool> check(CustomAiService service) async => (await _client.check(
