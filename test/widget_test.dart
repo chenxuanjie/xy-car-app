@@ -12,6 +12,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -32,6 +33,8 @@ import 'package:xy_car_app/src/ccy/ui/gen_bar.dart';
 import 'package:xy_car_app/src/ccy/ui/module_card.dart';
 import 'package:xy_car_app/src/ccy/ui/settings_shell.dart';
 import 'package:xy_car_app/src/ccy/ui/top_bar.dart';
+import 'package:xy_car_app/src/state/station_providers.dart'
+    show vehicleStoreProvider;
 import 'package:xy_car_app/src/station/station_vehicles.dart';
 import 'package:xy_car_app/src/station/vehicle_discovery.dart';
 import 'package:xy_car_app/src/station/vehicle_notifications.dart';
@@ -1945,7 +1948,10 @@ void main() {
       );
       await tap(tester, find.byTooltip('系统设置'));
       await tap(tester, find.text('Wi-Fi'));
-      final store = tester.widget<WifiPage>(find.byType(WifiPage)).link;
+      final store = ProviderScope.containerOf(
+        tester.element(find.byType(WifiPage)),
+        listen: false,
+      ).read(vehicleStoreProvider);
       VehicleSelection selection(VehicleRoute route, String? vehicleId) =>
           VehicleSelection(
             vehicleId: vehicleId,
@@ -2136,7 +2142,12 @@ void main() {
                   200,
                 );
               case 'missions':
-                return http.Response('{"names":[],"next":null}', 200);
+                return http.Response(
+                  '{"names":["old-account-route"],"next":null}',
+                  200,
+                );
+              case 'logout':
+                return http.Response('{}', 200);
               case 'mission':
                 expect(request.method, 'POST');
                 expect(jsonDecode(request.body), {
@@ -2219,6 +2230,13 @@ void main() {
     expect(find.text('1 航点数'), findsOneWidget);
     await tap(tester, archive);
     expect(tester.widget<TextField>(name).controller!.text, '延迟存档');
+    expect(find.text('old-account-route'), findsOneWidget);
+    await modules.identity.signOut();
+    await tester.pumpAndSettle();
+    expect(find.text('账号已变化'), findsOneWidget);
+    expect(find.text('old-account-route'), findsNothing);
+    expect(name, findsNothing);
+    expect(save, findsNothing);
     await tap(tester, close);
   });
 

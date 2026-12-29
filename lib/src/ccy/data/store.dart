@@ -82,11 +82,16 @@ class Store extends ChangeNotifier {
   String? linkError;
   bool dataStale = true;
 
-  final List<ModuleVm> modules = [];
+  List<ModuleVm> _modules = const [];
+  List<ModuleVm> get modules => _modules;
   MotionState motion = MotionState.empty;
   LinkState linkState = LinkState.empty;
-  final List<AlertVm> alerts = [];
-  final List<LogVm> logs = [];
+  List<AlertVm> _alerts = const [];
+  List<AlertVm> get alerts => _alerts;
+  // Publish one immutable snapshot per change, even across multiple scopes.
+  final List<LogVm> _logs = [];
+  List<LogVm>? _logSnapshot;
+  List<LogVm> get logs => _logSnapshot ??= List.unmodifiable(_logs);
   final List<PendingCmd> pending = [];
 
   String? selectedId;
@@ -163,8 +168,9 @@ class Store extends ChangeNotifier {
   }
 
   void log(String dir, String text, {bool bad = false}) {
-    logs.insert(0, LogVm(dir, text, bad: bad, vehicleId: _vehicleId));
-    if (logs.length > 200) logs.removeRange(200, logs.length);
+    _logSnapshot = null;
+    _logs.insert(0, LogVm(dir, text, bad: bad, vehicleId: _vehicleId));
+    if (_logs.length > 200) _logs.removeLast();
   }
 
   bool isPending(String cmd, {String? identity, String? key}) {
@@ -324,8 +330,8 @@ class Store extends ChangeNotifier {
     dataStale = true;
     motion = MotionState.empty;
     linkState = LinkState.empty;
-    modules.clear();
-    alerts.clear();
+    _modules = const [];
+    _alerts = const [];
     selectedId = null;
     liveTx = null;
     liveTxAt = null;
@@ -816,8 +822,7 @@ class Store extends ChangeNotifier {
           e.payload['module_identity'] as String?,
           DateTime.now(),
         );
-        alerts.insert(0, a);
-        if (alerts.length > 20) alerts.removeRange(20, alerts.length);
+        _alerts = List.unmodifiable([a, ..._alerts.take(19)]);
         log('EVT', '${a.code} ${a.message}');
         break;
       case 'config':
@@ -865,9 +870,7 @@ class Store extends ChangeNotifier {
       for (final raw in p['modules'] as List)
         ModuleVm.fromJson(raw as Map<String, dynamic>),
     ];
-    modules
-      ..clear()
-      ..addAll(next);
+    if (!listEquals(next, _modules)) _modules = List.unmodifiable(next);
     if (selected == null) {
       selectedId = modules.firstOrNull?.identity;
     }

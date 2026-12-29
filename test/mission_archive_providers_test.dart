@@ -24,6 +24,63 @@ import 'package:xy_car_app/src/video/video_settings.dart';
 import 'package:xy_car_app/src/video/vision_detection_settings.dart';
 
 void main() {
+  final archive = missionArchiveProvider(0);
+  test(
+    'old account pages, reads and saves cannot reach the next archive',
+    () async {
+      for (final action in ['page', 'read', 'save']) {
+        final gate = Completer<http.Response>();
+        var generation = 0;
+        final session = await _verifiedSession((request) async {
+          if (request.url.path.endsWith('/missions') &&
+              !request.url.queryParameters.containsKey('after')) {
+            return _jsonResponse({
+              'names': ['account-$generation'],
+              'next': 'more',
+            });
+          }
+          return gate.future;
+        });
+        addTearDown(session.dispose);
+        final container = ProviderContainer.test(
+          retry: noProviderRetry,
+          overrides: [
+            missionAccountGenerationProvider.overrideWith((ref) => generation),
+            stationDataClientProvider.overrideWithValue(
+              StationDataClient(() => session),
+            ),
+          ],
+        );
+        container.listen(archive, (_, _) {});
+        expect((await container.read(archive.future)).names, ['account-0']);
+        final old = container.read(archive.notifier);
+        final pending = switch (action) {
+          'page' => old.loadMore().then<StationMission?>((_) => null),
+          'read' => old.readMission('account-0'),
+          _ => old.saveMission((name: 'account-0', waypoints: const [])),
+        };
+        await pumpEventQueue();
+        generation++;
+        container.invalidate(missionAccountGenerationProvider);
+        expect((await container.read(archive.future)).names, isEmpty);
+        final next = missionArchiveProvider(generation);
+        container.listen(next, (_, _) {});
+        expect((await container.read(next.future)).names, ['account-1']);
+        gate.complete(
+          _jsonResponse({
+            'names': ['late'],
+            'next': null,
+            'mission': {'name': 'late', 'waypoints': []},
+          }),
+        );
+        expect(await pending, isNull);
+        expect(container.read(archive).requireValue.names, isEmpty);
+        expect(container.read(next).requireValue.names, ['account-1']);
+        expect(await old.readMission('late'), isNull);
+      }
+    },
+  );
+
   test(
     'MissionArchiveNotifier paginates, reads, and preserves loaded list on save failure',
     () async {
@@ -75,50 +132,51 @@ void main() {
       final container = ProviderContainer.test(
         retry: noProviderRetry,
         overrides: [
+          missionAccountGenerationProvider.overrideWithValue(0),
           stationDataClientProvider.overrideWithValue(
             StationDataClient(() => session),
           ),
         ],
       );
       // Keep the autoDispose provider alive across async steps.
-      final sub = container.listen(missionArchiveProvider, (_, _) {});
+      final sub = container.listen(archive, (_, _) {});
       addTearDown(sub.close);
 
-      final initial = await container.read(missionArchiveProvider.future);
+      final initial = await container.read(archive.future);
       expect(initial.listed, isTrue);
       expect(initial.names, ['route-a']);
       expect(initial.nextCursor, 'cursor-1');
 
-      await container.read(missionArchiveProvider.notifier).loadMore();
-      final afterMore = container.read(missionArchiveProvider).requireValue;
+      await container.read(archive.notifier).loadMore();
+      final afterMore = container.read(archive).requireValue;
       expect(afterMore.names, ['route-a', 'route-b']);
       expect(afterMore.nextCursor, isNull);
 
       final loaded = await container
-          .read(missionArchiveProvider.notifier)
+          .read(archive.notifier)
           .readMission('route-b');
       expect(loaded?.name, 'route-b');
       expect(loaded?.waypoints, const [Offset(0.25, 0.75)]);
 
       // Failed save keeps loaded list intact and records actionError.
-      final failed = await container
-          .read(missionArchiveProvider.notifier)
-          .saveMission((name: 'route-c', waypoints: const [Offset(0.5, 0.5)]));
+      final failed = await container.read(archive.notifier).saveMission((
+        name: 'route-c',
+        waypoints: const [Offset(0.5, 0.5)],
+      ));
       expect(failed, isNull);
-      final afterFailedSave = container
-          .read(missionArchiveProvider)
-          .requireValue;
+      final afterFailedSave = container.read(archive).requireValue;
       expect(afterFailedSave.names, ['route-a', 'route-b']);
       expect(afterFailedSave.saving, isFalse);
       expect(afterFailedSave.actionError, isA<AppClientFailure>());
 
       // Retry succeeds and clears actionError.
       failSave = false;
-      final saved = await container
-          .read(missionArchiveProvider.notifier)
-          .saveMission((name: 'route-c', waypoints: const [Offset(0.5, 0.5)]));
+      final saved = await container.read(archive.notifier).saveMission((
+        name: 'route-c',
+        waypoints: const [Offset(0.5, 0.5)],
+      ));
       expect(saved?.name, 'route-c');
-      final afterSuccess = container.read(missionArchiveProvider).requireValue;
+      final afterSuccess = container.read(archive).requireValue;
       expect(afterSuccess.saving, isFalse);
       expect(afterSuccess.actionError, isNull);
     },
@@ -151,27 +209,29 @@ void main() {
       final container = ProviderContainer.test(
         retry: noProviderRetry,
         overrides: [
+          missionAccountGenerationProvider.overrideWithValue(0),
           stationDataClientProvider.overrideWithValue(
             StationDataClient(() => session),
           ),
         ],
       );
-      final sub = container.listen(missionArchiveProvider, (_, _) {});
+      final sub = container.listen(archive, (_, _) {});
 
       await expectLater(
-        container.read(missionArchiveProvider.future),
+        container.read(archive.future),
         throwsA(isA<AppClientFailure>()),
       );
-      expect(container.read(missionArchiveProvider).hasError, isTrue);
+      expect(container.read(archive).hasError, isTrue);
 
-      container.read(missionArchiveProvider.notifier).reload();
-      final recovered = await container.read(missionArchiveProvider.future);
+      container.read(archive.notifier).reload();
+      final recovered = await container.read(archive.future);
       expect(recovered.names, ['recovered']);
 
       // Start a save, dispose the autoDispose provider mid-flight, then finish.
-      final pendingSave = container
-          .read(missionArchiveProvider.notifier)
-          .saveMission((name: 'late', waypoints: const [Offset(0.1, 0.2)]));
+      final pendingSave = container.read(archive.notifier).saveMission((
+        name: 'late',
+        waypoints: const [Offset(0.1, 0.2)],
+      ));
       await pumpEventQueue();
       sub.close();
       await pumpEventQueue();

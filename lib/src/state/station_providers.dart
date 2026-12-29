@@ -32,15 +32,19 @@ final vehicleStoreProvider = Provider<Store>((ref) {
   return store;
 });
 
-abstract class _StoreSliceNotifier<T> extends Notifier<T> {
+abstract class StoreSliceNotifier<T> extends Notifier<T> {
+  Provider<Store> get source => vehicleStoreProvider;
   T readSlice(Store store);
+  bool shouldUpdate(Store store, T current) => true;
 
   @override
   T build() {
-    final store = ref.watch(vehicleStoreProvider);
+    final store = ref.watch(source);
     var disposed = false;
     void sync() {
-      if (!disposed) state = readSlice(store);
+      if (disposed || !shouldUpdate(store, state)) return;
+      final next = readSlice(store);
+      if (next != state) state = next;
     }
 
     store.addListener(sync);
@@ -65,7 +69,7 @@ final vehicleLinkStatusProvider =
     );
 
 class VehicleLinkStatusNotifier
-    extends _StoreSliceNotifier<VehicleLinkStatusSnapshot> {
+    extends StoreSliceNotifier<VehicleLinkStatusSnapshot> {
   @override
   VehicleLinkStatusSnapshot readSlice(Store store) => (
     link: store.link,
@@ -80,7 +84,7 @@ final deviceTemperatureProvider =
       DeviceTemperatureNotifier.new,
     );
 
-class DeviceTemperatureNotifier extends _StoreSliceNotifier<double?> {
+class DeviceTemperatureNotifier extends StoreSliceNotifier<double?> {
   @override
   double? readSlice(Store store) => store.deviceTemperature;
 }
@@ -90,8 +94,7 @@ final cameraCaptureModeProvider =
       CameraCaptureModeNotifier.new,
     );
 
-class CameraCaptureModeNotifier
-    extends _StoreSliceNotifier<CameraCaptureMode?> {
+class CameraCaptureModeNotifier extends StoreSliceNotifier<CameraCaptureMode?> {
   @override
   CameraCaptureMode? readSlice(Store store) => store.captureMode;
 }
@@ -101,7 +104,7 @@ final vehicleSelectionRevisionProvider =
       VehicleSelectionRevisionNotifier.new,
     );
 
-class VehicleSelectionRevisionNotifier extends _StoreSliceNotifier<int> {
+class VehicleSelectionRevisionNotifier extends StoreSliceNotifier<int> {
   @override
   int readSlice(Store store) => store.vehicleSelectionRevision;
 }

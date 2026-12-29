@@ -6,7 +6,7 @@ import '../ccy/data/models.dart';
 import '../ccy/data/state.dart';
 import '../ccy/data/store.dart';
 import 'foundation_providers.dart' show noProviderRetry;
-import 'station_providers.dart' show VehicleLinkStatusSnapshot;
+import 'station_providers.dart';
 
 /// Scoped [Store] for the CCY HUD subtree (live vehicle store or demo store).
 ///
@@ -55,29 +55,9 @@ class _CcyStoreScopeMarker extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-abstract class _CcyStoreSliceNotifier<T> extends Notifier<T> {
-  T readSlice(Store store);
-
-  /// Override to avoid allocating a fresh snapshot when backing collections
-  /// inside [store] have not changed.
-  bool shouldUpdate(Store store, T current) => true;
-
+abstract class _CcyStoreSliceNotifier<T> extends StoreSliceNotifier<T> {
   @override
-  T build() {
-    final store = ref.watch(ccyStoreProvider);
-    var disposed = false;
-    void sync() {
-      if (disposed || !shouldUpdate(store, state)) return;
-      state = readSlice(store);
-    }
-
-    store.addListener(sync);
-    ref.onDispose(() {
-      disposed = true;
-      store.removeListener(sync);
-    });
-    return readSlice(store);
-  }
+  Provider<Store> get source => ccyStoreProvider;
 }
 
 final ccyLinkStatusProvider =
@@ -86,15 +66,9 @@ final ccyLinkStatusProvider =
       dependencies: [ccyStoreProvider],
     );
 
-class CcyLinkStatusNotifier
-    extends _CcyStoreSliceNotifier<VehicleLinkStatusSnapshot> {
+class CcyLinkStatusNotifier extends VehicleLinkStatusNotifier {
   @override
-  VehicleLinkStatusSnapshot readSlice(Store store) => (
-    link: store.link,
-    rttMs: store.rttMs,
-    linkError: store.linkError,
-    activeRoute: store.activeRoute,
-  );
+  Provider<Store> get source => ccyStoreProvider;
 }
 
 final ccyDeviceTemperatureProvider =
@@ -103,9 +77,9 @@ final ccyDeviceTemperatureProvider =
       dependencies: [ccyStoreProvider],
     );
 
-class CcyDeviceTemperatureNotifier extends _CcyStoreSliceNotifier<double?> {
+class CcyDeviceTemperatureNotifier extends DeviceTemperatureNotifier {
   @override
-  double? readSlice(Store store) => store.deviceTemperature;
+  Provider<Store> get source => ccyStoreProvider;
 }
 
 final ccyDataStaleProvider = NotifierProvider<CcyDataStaleNotifier, bool>(
@@ -156,8 +130,8 @@ final class CcyAlertsSnapshot {
     required this.topThreeCount,
   });
 
-  factory CcyAlertsSnapshot.from(List<AlertVm> source) {
-    final copy = List<AlertVm>.unmodifiable(source);
+  factory CcyAlertsSnapshot.from(Store store) {
+    final copy = store.alerts;
     var active = 0;
     for (final alert in copy) {
       if (alert.severity != 'ack') active++;
@@ -194,11 +168,10 @@ final ccyAlertsProvider =
 class CcyAlertsNotifier extends _CcyStoreSliceNotifier<CcyAlertsSnapshot> {
   @override
   bool shouldUpdate(Store store, CcyAlertsSnapshot current) =>
-      !listEquals(current.alerts, store.alerts);
+      !identical(current.alerts, store.alerts);
 
   @override
-  CcyAlertsSnapshot readSlice(Store store) =>
-      CcyAlertsSnapshot.from(store.alerts);
+  CcyAlertsSnapshot readSlice(Store store) => CcyAlertsSnapshot.from(store);
 }
 
 typedef CcyGenNowSnapshot = ({
@@ -236,10 +209,8 @@ class CcyGenNowNotifier extends _CcyStoreSliceNotifier<CcyGenNowSnapshot> {
 final class CcyGenLogsSnapshot {
   const CcyGenLogsSnapshot._({required this.liveTx, required this.logs});
 
-  factory CcyGenLogsSnapshot.from(Store store) => CcyGenLogsSnapshot._(
-    liveTx: store.liveTx,
-    logs: List<LogVm>.unmodifiable(store.logs),
-  );
+  factory CcyGenLogsSnapshot.from(Store store) =>
+      CcyGenLogsSnapshot._(liveTx: store.liveTx, logs: store.logs);
 
   final String? liveTx;
   final List<LogVm> logs;
@@ -263,7 +234,7 @@ final ccyGenLogsProvider =
 class CcyGenLogsNotifier extends _CcyStoreSliceNotifier<CcyGenLogsSnapshot> {
   @override
   bool shouldUpdate(Store store, CcyGenLogsSnapshot current) =>
-      current.liveTx != store.liveTx || !listEquals(current.logs, store.logs);
+      current.liveTx != store.liveTx || !identical(current.logs, store.logs);
 
   @override
   CcyGenLogsSnapshot readSlice(Store store) => CcyGenLogsSnapshot.from(store);
@@ -277,9 +248,8 @@ final ccyModulesProvider = NotifierProvider<CcyModulesNotifier, List<ModuleVm>>(
 class CcyModulesNotifier extends _CcyStoreSliceNotifier<List<ModuleVm>> {
   @override
   bool shouldUpdate(Store store, List<ModuleVm> current) =>
-      !listEquals(current, store.modules);
+      !identical(current, store.modules);
 
   @override
-  List<ModuleVm> readSlice(Store store) =>
-      List<ModuleVm>.unmodifiable(store.modules);
+  List<ModuleVm> readSlice(Store store) => store.modules;
 }

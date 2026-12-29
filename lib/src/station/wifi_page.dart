@@ -20,14 +20,12 @@ import 'wifi_profiles.dart';
 class WifiPage extends ConsumerStatefulWidget {
   const WifiPage({
     super.key,
-    required this.link,
     required this.profiles,
     required this.serviceScope,
     required this.onSelectVehicle,
     this.showAppBar = true,
   });
 
-  final Store link;
   final WifiProfiles profiles;
   final String serviceScope;
   final Future<void> Function(BuildContext) onSelectVehicle;
@@ -38,6 +36,8 @@ class WifiPage extends ConsumerStatefulWidget {
 }
 
 class _WifiPageState extends ConsumerState<WifiPage> {
+  Store get _link => ref.read(vehicleStoreProvider);
+
   static const _pollInterval = Duration(seconds: 1);
   static const _maxDhcpTimeout = 2147483646;
   final _form = GlobalKey<FormState>();
@@ -187,11 +187,11 @@ class _WifiPageState extends ConsumerState<WifiPage> {
     final request = Object();
     _statusRequest = request;
     try {
-      final status = await widget.link.requestWifi('get');
+      final status = await _link.requestWifi('get');
       if (!mounted || _statusRequest != request) return;
       final vehicle = status['vehicle_id'];
       if (vehicle is! String ||
-          vehicle != widget.link.connectedVehicleId ||
+          vehicle != _link.connectedVehicleId ||
           !_validStatus(status)) {
         throw const GatewayRequestException('invalid_response');
       }
@@ -208,7 +208,7 @@ class _WifiPageState extends ConsumerState<WifiPage> {
         } else if (!_ipv4Dirty && !mapEquals(_savedIpv4, ipv4)) {
           _loadIpv4(ipv4);
         }
-        widget.link.observeWifiOperation(
+        _link.observeWifiOperation(
           _operation['id'] as String?,
           _operation['phase'] as String?,
         );
@@ -313,7 +313,7 @@ class _WifiPageState extends ConsumerState<WifiPage> {
     };
     unawaited(
       _run((generation) async {
-        final reply = await widget.link.requestWifi('save_sta_ipv4', payload);
+        final reply = await _link.requestWifi('save_sta_ipv4', payload);
         final ipv4 = reply['ipv4'];
         if (ipv4 is! Map<String, dynamic> || !_validIpv4(ipv4)) {
           throw const GatewayRequestException('invalid_response');
@@ -361,7 +361,7 @@ class _WifiPageState extends ConsumerState<WifiPage> {
   void _applyRequest(Map<String, Object?> payload) {
     unawaited(
       _run((generation) async {
-        await widget.link.applyWifiConfiguration(payload, accountId: _account);
+        await _link.applyWifiConfiguration(payload, accountId: _account);
         if (!mounted || generation != _generation) return;
         setState(() {
           _message = tr('车辆已接收配置', 'Vehicle accepted the request');
@@ -376,10 +376,7 @@ class _WifiPageState extends ConsumerState<WifiPage> {
   void _confirm(String operationId) {
     unawaited(
       _run((generation) async {
-        await widget.link.confirmWifiConfiguration(
-          operationId,
-          accountId: _account,
-        );
+        await _link.confirmWifiConfiguration(operationId, accountId: _account);
         if (!mounted || generation != _generation) return;
         setState(() {
           _message = tr('车辆已保存网络配置', 'Vehicle saved the network configuration');
@@ -450,7 +447,7 @@ class _WifiPageState extends ConsumerState<WifiPage> {
   Widget _appLink() => Consumer(
     builder: (context, ref, _) {
       final status = ref.watch(vehicleLinkStatusProvider);
-      final target = widget.link.activeTarget;
+      final target = _link.activeTarget;
       if (status.link != Link.connected || target == null) {
         return const SizedBox.shrink();
       }
@@ -788,10 +785,10 @@ class _WifiPageState extends ConsumerState<WifiPage> {
     final phase = _operation['phase'] as String?;
     final error = _error ?? _operation['error'] as String?;
     final waiting = const {'applying', 'confirm', 'finishing'}.contains(phase);
-    final pending = widget.link.pendingWifiConfirmation(_account);
+    final pending = _link.pendingWifiConfirmation(_account);
     final needsConfirmation =
         phase == 'confirm' && pending != null && _operation['id'] == pending;
-    final local = widget.link.canConfigureWifi;
+    final local = _link.canConfigureWifi;
     final canApply = !_busy && !waiting && _status != null && local;
     final hotspotRunning = _network('ap')['connected'] == true;
 

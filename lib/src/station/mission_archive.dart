@@ -28,7 +28,13 @@ String _stationDataError(Object error, _Translate tr) {
 }
 
 class _MissionArchive extends ConsumerStatefulWidget {
-  const _MissionArchive({required this.tr, required this.current});
+  const _MissionArchive({
+    required this.tr,
+    required this.current,
+    required this.generation,
+  });
+
+  final int generation;
 
   final _Translate tr;
   final StationMission current;
@@ -46,19 +52,21 @@ class _MissionArchiveState extends ConsumerState<_MissionArchive> {
     super.dispose();
   }
 
+  AsyncNotifierProvider<MissionArchiveNotifier, MissionArchiveState>
+  get _archive => missionArchiveProvider(widget.generation);
+
   Future<void> _load(String name) async {
-    final mission = await ref
-        .read(missionArchiveProvider.notifier)
-        .readMission(name);
+    final mission = await ref.read(_archive.notifier).readMission(name);
     if (mounted && mission != null) {
       Navigator.pop(context, mission);
     }
   }
 
   Future<void> _save() async {
-    final mission = await ref.read(missionArchiveProvider.notifier).saveMission(
-      (name: _name.text.trim(), waypoints: widget.current.waypoints),
-    );
+    final mission = await ref.read(_archive.notifier).saveMission((
+      name: _name.text.trim(),
+      waypoints: widget.current.waypoints,
+    ));
     if (!mounted || mission == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(widget.tr('任务已保存', 'Mission saved'))),
@@ -69,7 +77,19 @@ class _MissionArchiveState extends ConsumerState<_MissionArchive> {
   @override
   Widget build(BuildContext context) {
     final tr = widget.tr;
-    final asyncArchive = ref.watch(missionArchiveProvider);
+    if (ref.watch(missionAccountGenerationProvider) != widget.generation) {
+      return AlertDialog(
+        title: Text(tr('账号已变化', 'Account changed')),
+        content: Text(tr('请重新打开任务存档。', 'Reopen saved missions to continue.')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(tr('关闭', 'Close')),
+          ),
+        ],
+      );
+    }
+    final asyncArchive = ref.watch(_archive);
     final archive = asyncArchive.value;
     final working = asyncArchive.isLoading || (archive?.busy ?? false);
     final saving = archive?.saving ?? false;
@@ -107,8 +127,7 @@ class _MissionArchiveState extends ConsumerState<_MissionArchive> {
               if (notice case final text?) Text(text),
               if (!listed && !working)
                 TextButton(
-                  onPressed: () =>
-                      ref.read(missionArchiveProvider.notifier).reload(),
+                  onPressed: () => ref.read(_archive.notifier).reload(),
                   child: Text(tr('重试读取列表', 'Retry loading missions')),
                 ),
               if (listed && names.isEmpty)
@@ -131,9 +150,7 @@ class _MissionArchiveState extends ConsumerState<_MissionArchive> {
                 TextButton(
                   onPressed: working
                       ? null
-                      : () => unawaited(
-                          ref.read(missionArchiveProvider.notifier).loadMore(),
-                        ),
+                      : () => unawaited(ref.read(_archive.notifier).loadMore()),
                   child: Text(tr('加载更多', 'Load more')),
                 ),
             ],

@@ -387,7 +387,11 @@ class _StationState extends ConsumerState<_Station> {
     final generation = mission.accountGeneration;
     final result = await showDialog<StationMission>(
       context: _navigatorContext,
-      builder: (context) => _MissionArchive(tr: tr, current: mission.snapshot),
+      builder: (context) => _MissionArchive(
+        tr: tr,
+        current: mission.snapshot,
+        generation: generation,
+      ),
     );
     if (!mounted || result == null) return;
     ref
@@ -604,7 +608,6 @@ class _StationState extends ConsumerState<_Station> {
                 title: 'Wi-Fi',
                 tag: 'NETWORK',
                 child: WifiPage(
-                  link: _vehicleLink,
                   profiles: _modules.wifiProfiles,
                   serviceScope: kIsWeb
                       ? Uri.base.origin

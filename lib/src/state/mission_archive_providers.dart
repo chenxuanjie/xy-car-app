@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../station/station_data.dart';
+import 'station_providers.dart' show stationMissionProvider;
 import 'foundation_providers.dart' show stationDataClientProvider;
 
 final class MissionArchiveState {
@@ -68,21 +69,33 @@ final class MissionArchiveState {
   );
 }
 
+final missionAccountGenerationProvider = Provider<int>(
+  (ref) => ref.watch(stationMissionProvider.select((s) => s.accountGeneration)),
+);
+
 /// Auto-disposed async controller for the Saved Missions dialog.
 ///
 /// Reference pattern for paginated async list + mutations in Riverpod 3:
 /// - initial fetch lives in `Future<T> build()`
 /// - mutations preserve already-loaded list data on failure
 /// - `ref.mounted` guards every post-`await` state write
-final missionArchiveProvider =
-    AsyncNotifierProvider.autoDispose<
-      MissionArchiveNotifier,
-      MissionArchiveState
-    >(MissionArchiveNotifier.new);
+final missionArchiveProvider = AsyncNotifierProvider.autoDispose
+    .family<MissionArchiveNotifier, MissionArchiveState, int>(
+      MissionArchiveNotifier.new,
+    );
 
 class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
+  MissionArchiveNotifier(this.generation);
+  final int generation;
+
+  bool get _active =>
+      ref.mounted && ref.read(missionAccountGenerationProvider) == generation;
+
   @override
   Future<MissionArchiveState> build() async {
+    if (ref.watch(missionAccountGenerationProvider) != generation) {
+      return const MissionArchiveState();
+    }
     final client = ref.watch(stationDataClientProvider);
     final page = await client.listMissions();
     return MissionArchiveState(
@@ -93,11 +106,12 @@ class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
   }
 
   void reload() {
-    if (state.isLoading || (state.value?.busy ?? false)) return;
+    if (!_active || state.isLoading || (state.value?.busy ?? false)) return;
     ref.invalidateSelf();
   }
 
   Future<void> loadMore() async {
+    if (!_active) return;
     final current = state.value;
     if (state.isLoading ||
         current == null ||
@@ -112,7 +126,7 @@ class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
       final page = await ref
           .read(stationDataClientProvider)
           .listMissions(after: current.nextCursor);
-      if (!ref.mounted) return;
+      if (!_active) return;
       state = AsyncData(
         current.copyWith(
           names: [...current.names, ...page.names],
@@ -124,7 +138,7 @@ class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
         ),
       );
     } catch (error) {
-      if (!ref.mounted) return;
+      if (!_active) return;
       state = AsyncData(
         current.copyWith(loadingMore: false, actionError: error),
       );
@@ -132,6 +146,7 @@ class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
   }
 
   Future<StationMission?> readMission(String name) async {
+    if (!_active) return null;
     final current = state.value;
     if (state.isLoading || current == null || current.busy) return null;
     state = AsyncData(
@@ -141,13 +156,13 @@ class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
       final mission = await ref
           .read(stationDataClientProvider)
           .readMission(name);
-      if (!ref.mounted) return null;
+      if (!_active) return null;
       state = AsyncData(
         current.copyWith(loadingMission: false, clearActionError: true),
       );
       return mission;
     } catch (error) {
-      if (!ref.mounted) return null;
+      if (!_active) return null;
       state = AsyncData(
         current.copyWith(loadingMission: false, actionError: error),
       );
@@ -156,7 +171,7 @@ class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
   }
 
   Future<StationMission?> saveMission(StationMission mission) async {
-    if (state.isLoading) return null;
+    if (!_active || state.isLoading) return null;
     final current = state.value ?? const MissionArchiveState();
     if (current.busy) return null;
     state = AsyncData(current.copyWith(saving: true, clearActionError: true));
@@ -164,13 +179,13 @@ class MissionArchiveNotifier extends AsyncNotifier<MissionArchiveState> {
       final saved = await ref
           .read(stationDataClientProvider)
           .saveMission(mission);
-      if (!ref.mounted) return null;
+      if (!_active) return null;
       state = AsyncData(
         current.copyWith(saving: false, clearActionError: true),
       );
       return saved;
     } catch (error) {
-      if (!ref.mounted) return null;
+      if (!_active) return null;
       state = AsyncData(current.copyWith(saving: false, actionError: error));
       return null;
     }

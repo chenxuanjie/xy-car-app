@@ -163,6 +163,27 @@ void main() {
       expect(alertsUpdates, 1);
       expect(tempUpdates, 0);
       expect(container.read(ccyModulesProvider).single.identity, 'imu-1');
+      final logs = store.logs;
+      expect(container.read(ccyGenLogsProvider).logs, same(logs));
+      expect(container.read(ccyAlertsProvider).alerts, same(store.alerts));
+      expect(container.read(ccyModulesProvider), same(store.modules));
+      expect(logs.clear, throwsUnsupportedError);
+      expect(store.modules.clear, throwsUnsupportedError);
+      expect(store.alerts.clear, throwsUnsupportedError);
+      for (var i = 0; i < 250; i++) {
+        store.log('EVT', 'entry $i');
+      }
+      store.select('imu-1');
+      final full = container.read(ccyGenLogsProvider).logs;
+      expect(full.length, 200);
+      expect(full, isNot(same(logs)));
+      for (var i = 0; i < 1000; i++) {
+        store.select('imu-1');
+      }
+      expect(store.logs, same(full));
+      expect(genLogsUpdates, 2);
+      expect(modulesUpdates, 1);
+      expect(alertsUpdates, 1);
     },
   );
 
