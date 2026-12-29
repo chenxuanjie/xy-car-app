@@ -88,6 +88,25 @@ class _Vehicle extends Store {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'old runtime ignores late feedback and cannot command a new connection',
+    (tester) async {
+      final store = _Vehicle()..delay = Completer<void>();
+      final old = DriveCardRuntime(store, 2, const ['04', '01', '02', '03']);
+      expect(store.ops, ['status']);
+      store.disconnect();
+      store.delay!.complete();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(old.canBegin, isFalse);
+      old.emergency(true);
+      old.run('drive_hold');
+      old.dispose();
+      expect(store.ops, ['status']);
+      expect(store.driveEmergency, isNull);
+      store.dispose();
+    },
+  );
+
   for (final recover in [true, false]) {
     testWidgets(
       'WAN idle timeout blocks input until verified, recovery=$recover',

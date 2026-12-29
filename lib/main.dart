@@ -327,9 +327,11 @@ class _StationState extends ConsumerState<_Station> {
 
   Future<String?> _requestDriverKey(String vehicle) async {
     if (!mounted) return null;
+    final revision = _driverStore.connectionRevision;
+    final context = _navigatorContext;
     var key = '';
-    return showDialog<String>(
-      context: _navigatorContext,
+    final route = DialogRoute<String>(
+      context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('远程驾驶授权'),
         content: Column(
@@ -361,6 +363,21 @@ class _StationState extends ConsumerState<_Station> {
         ],
       ),
     );
+
+    void closeStalePrompt() {
+      if (_driverStore.connectionRevision == revision) return;
+      // Remove only this request, even if another route is now on top.
+      scheduleMicrotask(() {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+    }
+
+    _driverStore.addListener(closeStalePrompt);
+    try {
+      return await Navigator.of(context, rootNavigator: true).push(route);
+    } finally {
+      _driverStore.removeListener(closeStalePrompt);
+    }
   }
 
   @override

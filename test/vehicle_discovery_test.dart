@@ -59,6 +59,124 @@ void main() {
     expect(calls, 3);
   });
 
+  final lan = VehicleSelection(
+    vehicleId: 'car',
+    routes: [
+      (route: VehicleRoute.lan, endpoint: Uri.parse('ws://192.168.1.20/ws')),
+    ],
+  );
+
+  testWidgets(
+    'inventory joins discovery, cancels retries after recovery and resets on reconnect',
+    (tester) async {
+      final first = _Lan();
+      final second = _Lan();
+      final transports = [first, second];
+      final store = Store(newTransport: () => transports.removeAt(0));
+      await store.connectVehicle(lan);
+      await tester.pump();
+      final revision = store.connectionRevision;
+      final selection = store.vehicleSelectionRevision;
+      expect(first.reads, hasLength(1));
+      final read = store.readChassis();
+      expect(store.readChassis(), same(read));
+      expect(first.reads, hasLength(1));
+      first.reply(first.reads.single, 'chassis.result', {}, ok: false);
+      await expectLater(read, throwsA(isA<GatewayRequestException>()));
+      final recovery = store.readChassis();
+      first.inventory(1);
+      await recovery;
+      await tester.pump(const Duration(seconds: 3));
+      expect(first.reads, hasLength(2));
+      expect(store.chassisSnapshot?['revision'], 1);
+
+      final interrupted = expectLater(
+        store.readChassis(),
+        throwsA(isA<GatewayRequestException>()),
+      );
+      await first.close();
+      await tester.pump();
+      await interrupted;
+      expect(store.chassisSnapshot, isNull);
+      expect(store.driveLatched, isFalse);
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(store.connectedVehicleId, 'car');
+      expect(store.vehicleSelectionRevision, selection);
+      expect(store.connectionRevision, isNot(revision));
+      final current = store.readChassis();
+      expect(second.reads, hasLength(1));
+      second.inventory(2);
+      expect((await current)['revision'], 2);
+      store.dispose();
+      await tester.pump();
+    },
+  );
+
+  testWidgets('superseded LAN replies cannot undo a newer emergency response', (
+    tester,
+  ) async {
+    final transport = _Lan();
+    final store = Store(newTransport: () => transport);
+    await store.connectVehicle(lan);
+    await tester.pump();
+    transport.inventory(1);
+    await tester.pump();
+    final stale = expectLater(
+      store.driveRequest('status', 1, 0, 'idle'),
+      throwsA(
+        isA<GatewayRequestException>().having(
+          (e) => e.code,
+          'code',
+          'stale_reply',
+        ),
+      ),
+    );
+    final statusId = transport.drive.last;
+    final stop = store.driveRequest('estop', 1, 0, 'idle');
+    transport.reply(transport.drive.last, 'drive.result', {'estop': true});
+    await stop;
+    transport.reply(statusId, 'drive.result', {'estop': false});
+    await stale;
+    store.dispose();
+    await tester.pump();
+  });
+
+  testWidgets(
+    'switching vehicles discards an outstanding authorization prompt',
+    (tester) async {
+      final relay = _GateRelay(false);
+      final next = _Lan('other');
+      final transports = [relay, next];
+      final store = Store(newTransport: () => transports.removeAt(0));
+      final key = Completer<String?>();
+      store.requestDriverKey = (_) => key.future;
+      store.onDriverDenied = (message) => fail(message);
+      await store.connectVehicle(
+        VehicleSelection(
+          vehicleId: 'car',
+          routes: [
+            (
+              route: VehicleRoute.remote,
+              endpoint: Uri.parse('wss://station.invalid/'),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(store.link, Link.connecting);
+      await store.connectVehicle(
+        VehicleSelection(vehicleId: 'other', routes: lan.routes),
+      );
+      await tester.pump();
+      key.complete(null);
+      await tester.pump();
+      expect(store.connectedVehicleId, 'other');
+      expect(relay.proofFrame, isNull);
+      store.dispose();
+      await tester.pump();
+    },
+  );
+
   testWidgets('slow relay handshake reads modules without taking control', (
     tester,
   ) async {
@@ -281,5 +399,55 @@ class _GateRelay extends _SlowRelay {
         'payload': {'nonce': 'b' * 64},
       }),
     );
+  }
+}
+
+class _Lan extends _SlowRelay {
+  _Lan([this.vehicle = 'car']);
+  final String vehicle;
+  final reads = <String>[];
+  final drive = <String>[];
+
+  @override
+  Future<void> open(Uri uri) async {}
+
+  void reply(
+    String id,
+    String type,
+    Map<String, dynamic> payload, {
+    bool ok = true,
+  }) {
+    frames.add(
+      jsonEncode({
+        'v': 1,
+        'id': id,
+        'type': type,
+        'vehicle_id': vehicle,
+        'ok': ok,
+        'payload': {'vehicle_id': vehicle, ...payload},
+      }),
+    );
+  }
+
+  void inventory(int revision) => reply(reads.last, 'chassis.result', {
+    'revision': revision,
+    'modules': [],
+  });
+
+  @override
+  void send(String data) {
+    final request = jsonDecode(data) as Map<String, dynamic>;
+    final id = request['id'] as String;
+    switch (request['type']) {
+      case 'ping':
+        reply(id, 'pong', {});
+      case 'drive.request':
+        drive.add(id);
+        if (drive.length == 1) reply(id, 'drive.result', {'estop': true});
+      case 'chassis.get':
+        reads.add(id);
+      default:
+        fail('Unexpected request: ${request['type']}');
+    }
   }
 }

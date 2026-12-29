@@ -1058,6 +1058,40 @@ void main() {
     expect(tester.getRect(narrowComposer), compactLayout);
   }, skip: !kIsWeb);
 
+  testWidgets(
+    'driver prompt expires and closes without retrying the connection',
+    (tester) async {
+      final transport = _ProbeTransport();
+      await start(
+        tester,
+        const Size(1024, 760),
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      transport._frames.add(
+        jsonEncode({
+          'v': 1,
+          'type': 'driver.challenge',
+          'id': transport._probeId,
+          'vehicle_id': 'car',
+          'payload': {'nonce': 'a' * 64},
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 59));
+      expect(find.text('远程驾驶授权'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('远程驾驶授权'), findsNothing);
+      expect(find.textContaining('驾驶凭证输入超时'), findsWidgets);
+      await tester.pump(const Duration(seconds: 5));
+      expect(transport.closeCount, 1);
+      expect(transport.openCount, 1);
+    },
+  );
+
   testWidgets('desktop connects and disconnects a discovered vehicle', (
     tester,
   ) async {
@@ -2745,13 +2779,17 @@ class _ProbeTransport implements Transport {
     }
     if (probe['type'] == 'drive.request' || probe['type'] == 'chassis.get') {
       expectSync(probe['vehicle_id'], isNotEmpty);
-      _frames.add(jsonEncode({
-        'v': 1,
-        'type': probe['type'] == 'drive.request' ? 'drive.result' : 'chassis.result',
-        'id': probe['id'],
-        'ok': false,
-        'error': 'mcu_unavailable',
-      }));
+      _frames.add(
+        jsonEncode({
+          'v': 1,
+          'type': probe['type'] == 'drive.request'
+              ? 'drive.result'
+              : 'chassis.result',
+          'id': probe['id'],
+          'ok': false,
+          'error': 'mcu_unavailable',
+        }),
+      );
       return;
     }
     if (probe['type'] == 'wifi.request') {

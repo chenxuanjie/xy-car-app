@@ -16,6 +16,8 @@ class _Store extends Store {
   bool remote = false;
   int reads = 0;
   @override
+  Map<String, dynamic>? chassisSnapshot;
+  @override
   final List<ModuleVm> modules = [];
   _Store([Map<String, dynamic>? caps])
     : super(newTransport: () => throw UnimplementedError()) {
@@ -112,6 +114,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.reads, 2);
       expect(store.driveEmergency, isNull);
+    },
+  );
+
+  testWidgets(
+    'LAN card reuses fresh discovery but manual refresh always reads',
+    (tester) async {
+      final store = _Store();
+      addTearDown(store.dispose);
+      store.chassisSnapshot = await store.readChassis();
+      store.lastModulesAt = DateTime.now();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ChassisCard(store: store)),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('P01'), findsOneWidget);
+      expect(store.reads, 1);
+      await tester.tap(find.text('读取配置'));
+      await tester.pump();
+      expect(store.reads, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 

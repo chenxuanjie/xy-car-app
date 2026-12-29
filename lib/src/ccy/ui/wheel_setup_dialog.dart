@@ -21,7 +21,7 @@ class WheelSetupDialog extends StatefulWidget {
 class _WheelSetupDialogState extends State<WheelSetupDialog> {
   static const names = ['左前', '左后', '右前', '右后'];
   late final vehicle = widget.store.connectedVehicleId;
-  late final selection = widget.store.vehicleSelectionRevision;
+  late final connection = widget.store.connectionRevision;
   late int revision = widget.config['revision'] as int;
   List<dynamic> draft = [];
   String? token, failure;
@@ -30,7 +30,7 @@ class _WheelSetupDialogState extends State<WheelSetupDialog> {
   bool get sameVehicle =>
       vehicle != null &&
       vehicle == widget.store.connectedVehicleId &&
-      selection == widget.store.vehicleSelectionRevision;
+      connection == widget.store.connectionRevision;
   String port(int i) => 'P0${i + 1}';
   String id(Object? n) => n == null ? '—' : n.toString().padLeft(2, '0');
   String binding(dynamic p) => p['can_id'] == null

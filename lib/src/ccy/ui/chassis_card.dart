@@ -31,12 +31,7 @@ class ChassisCard extends StatelessWidget {
       final id = store.connectedVehicleId;
       if (store.isDemo || id == null) return const SizedBox.shrink();
       return _Snapshot(
-        key: ValueKey((
-          store,
-          id,
-          store.vehicleSelectionRevision,
-          store.activeRoute,
-        )),
+        key: ValueKey((store, id, store.connectionRevision, store.activeRoute)),
         store: store,
         expanded: expanded,
         embedded: embedded,
@@ -61,6 +56,9 @@ class _Snapshot extends StatefulWidget {
 class _SnapshotState extends State<_Snapshot> {
   static const positions = ['左前', '左后', '右前', '右后', '前中', '后中'];
   late final bool remote = widget.store.activeRoute == VehicleRoute.remote;
+  late final int _connection;
+  bool get _current =>
+      mounted && _connection == widget.store.connectionRevision;
   bool get preview => remote && !widget.store.remoteDrive;
   bool busy = false;
   String? error;
@@ -76,7 +74,7 @@ class _SnapshotState extends State<_Snapshot> {
 
   Future<void> _configure() async {
     final config = _inventory;
-    if (_inSetup || busy || config == null) return;
+    if (!_current || _inSetup || busy || config == null) return;
     final runtime = drive;
     if (runtime != null &&
         (!runtime.idle || runtime.permitted || !runtime.latched)) {
@@ -96,7 +94,7 @@ class _SnapshotState extends State<_Snapshot> {
       );
     } finally {
       _inSetup = false;
-      if (mounted) await _refresh();
+      if (_current) await _refresh();
     }
   }
 
@@ -111,11 +109,12 @@ class _SnapshotState extends State<_Snapshot> {
   @override
   void initState() {
     super.initState();
+    _connection = widget.store.connectionRevision;
     _refresh(initial: true);
   }
 
   Future<void> _refresh({bool initial = false}) async {
-    if (_inSetup || busy || !mounted) return;
+    if (_inSetup || busy || !_current) return;
     _retry?.cancel();
     setState(() {
       editor?.dispose();
@@ -128,9 +127,13 @@ class _SnapshotState extends State<_Snapshot> {
       _inventory = null;
     });
     try {
-      final snapshot = remote && initial ? widget.store.chassisSnapshot : null;
+      // Reuse only fresh discovery data. Reopening a card later must revalidate it.
+      final age = widget.store.modulesAgeMs;
+      final snapshot = initial && age >= 0 && age < 1000
+          ? widget.store.chassisSnapshot
+          : null;
       final config = snapshot ?? await widget.store.readChassis();
-      if (!mounted) return;
+      if (!_current) return;
       final ports = config['ports'] as List;
       if (ports.length != positions.length) throw const FormatException();
       final rows = <String>[];
@@ -173,7 +176,7 @@ class _SnapshotState extends State<_Snapshot> {
         if (module == null || description == null || !module.hasActuator) {
           throw const FormatException('麦轮未就绪');
         }
-        if (!mounted) return;
+        if (!_current) return;
         final ids = [
           for (final i in [0, 2, 1, 3])
             (ports[i]['can_id'] as int).toString().padLeft(2, '0'),
@@ -192,7 +195,7 @@ class _SnapshotState extends State<_Snapshot> {
           source,
           description,
         );
-        if (!mounted || source != drive) {
+        if (!_current || source != drive) {
           local.dispose();
           return;
         }
@@ -217,7 +220,7 @@ class _SnapshotState extends State<_Snapshot> {
     } on TypeError {
       error = '配置格式异常';
     } finally {
-      if (mounted) {
+      if (_current) {
         if (editor == null) {
           drive?.dispose();
           drive = null;

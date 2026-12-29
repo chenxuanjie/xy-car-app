@@ -16,6 +16,7 @@ class DriveCardRuntime extends StoreCardRuntime {
     this.readOnly = false,
     this.inventoryValues = const {},
   }) {
+    _connection = store.connectionRevision;
     if (readOnly) return;
     store.driveEmergency = emergency;
     _poll = Timer.periodic(_period, (_) => _step());
@@ -112,7 +113,9 @@ class DriveCardRuntime extends StoreCardRuntime {
   bool get _tracking => _source != null;
   bool owns(MotionSource input) => _source == input;
   String? _pendingAction;
-  bool _closed = false;
+  late final int _connection;
+  bool _disposed = false;
+  bool get _closed => _disposed || _connection != store.connectionRevision;
 
   bool get fresh =>
       !_closed &&
@@ -175,7 +178,11 @@ class DriveCardRuntime extends StoreCardRuntime {
   }
 
   void _step() {
-    if (_closed) return;
+    if (_closed) {
+      _poll?.cancel();
+      _continuation?.cancel();
+      return;
+    }
     if (store.remoteDrive && _held && !fresh) {
       _tripRemote('反馈已过期 ${_age.elapsedMilliseconds} ms');
       return;
@@ -190,7 +197,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   }
 
   Future<void> _exchange(String op) async {
-    if (readOnly) return;
+    if (readOnly || _closed) return;
     _continuation?.cancel();
     final generation = ++_generation;
     _waiting = true;
@@ -522,7 +529,7 @@ class DriveCardRuntime extends StoreCardRuntime {
     _continuation?.cancel();
     _poll?.cancel();
     _stop();
-    _closed = true;
+    _disposed = true;
     if (store.driveEmergency == emergency) store.driveEmergency = null;
     super.dispose();
   }
