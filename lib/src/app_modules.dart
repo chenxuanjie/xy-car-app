@@ -14,7 +14,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account/account_session.dart';
 import 'account/identity_gateway.dart';
-import 'network/local_station_service.dart';
 import 'network/service_config.dart';
 import 'station/station_assistant.dart';
 import 'station/station_navigation.dart';
@@ -195,19 +194,16 @@ final class StationModules {
       options: settingsOptions.values,
     );
     final gateway = StationIdentityGateway(
-      useLiveAccountService && !isBoardWeb
-          ? AccountSession.connect(
+      isBoardWeb
+          ? null
+          : AccountSession.connect(
               AppJsonClient.parseOrigin(
                 kIsWeb
                     ? Uri.base.origin
                     : storage.getString(accountOriginPreference) ??
                           xyCarServiceOrigin,
               ),
-            )
-          : LocalStationService(
-              storage,
-              offline: isBoardWeb,
-            ).connect(browser: kIsWeb),
+            ),
       storage,
     );
     StationAssistant? pendingAssistant;
@@ -221,7 +217,6 @@ final class StationModules {
       appId: xyCarAppId,
       preferences: storage,
       serviceScope: () {
-        if (!useLiveAccountService) return 'preview';
         return kIsWeb
             ? Uri.base.origin
             : AppJsonClient.parseOrigin(
@@ -261,7 +256,7 @@ final class StationModules {
           );
 
     final assistant = StationAssistant(
-      useAccountService: useLiveAccountService && !isBoardWeb,
+      useAccountService: !isBoardWeb,
       historyPreferences: storage,
       transport: assistantClient,
       servicePreferences: await AiServicePreferences.restore(
@@ -298,9 +293,14 @@ final class StationModules {
         VehicleDirectory(
           kIsWeb ? Uri.parse(Uri.base.origin) : Uri.parse(xyCarVehicleOrigin),
           // The loopback preview proxies HTTP only. Use the NAS for WSS.
-          relayOrigin: kIsWeb &&
+          relayOrigin:
+              kIsWeb &&
                   const bool.fromEnvironment('XY_CAR_PREVIEW_RELAY') &&
-                  const {'localhost', '127.0.0.1', '::1'}.contains(Uri.base.host)
+                  const {
+                    'localhost',
+                    '127.0.0.1',
+                    '::1',
+                  }.contains(Uri.base.host)
               ? Uri.parse(xyCarVehicleOrigin)
               : null,
           client: vehicleDiscoveryClient,
@@ -316,7 +316,7 @@ final class StationModules {
     }
   }
 
-  bool get canConfigureAccount => !kIsWeb && useLiveAccountService;
+  bool get canConfigureAccount => !kIsWeb;
   String get accountOrigin =>
       _preferences.getString(accountOriginPreference) ?? xyCarServiceOrigin;
 

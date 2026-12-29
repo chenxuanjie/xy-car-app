@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/main.dart';
 import 'package:xy_car_app/src/account/account_session.dart';
 import 'package:xy_car_app/src/app_modules.dart';
+import 'package:xy_car_app/src/network/service_config.dart';
 import 'package:xy_car_app/src/ccy/ccy_preview.dart';
 import 'package:xy_car_app/src/ccy/config/config_designer_page.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
@@ -2073,6 +2074,82 @@ void main() {
     tester,
   ) async {
     final modules = await start(tester, const Size(1440, 900));
+    expect(
+      modules.gateway.session.origin,
+      Uri.parse(kIsWeb ? Uri.base.origin : xyCarServiceOrigin),
+    );
+    final claims = base64Url.encode(
+      utf8.encode(
+        jsonEncode({
+          'sub': 'fixture-user',
+          'app_id': 'xy_car_app',
+          'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300,
+        }),
+      ),
+    );
+    final missions = <String, Object?>{};
+    var authenticated = false;
+    modules.gateway.selectSession(
+      AccountSession(
+        ServiceSession(
+          AppJsonClient(
+            Uri.https('station-test.invalid'),
+            applicationId: 'xy_car_app',
+            client: MockClient((request) async {
+              final path = request.url.path;
+              expect(path, startsWith('/v1/apps/xy_car_app/'));
+              http.Response reply(Object body) => http.Response(
+                jsonEncode(body),
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+              switch (path.split('/').last) {
+                case 'bootstrap':
+                  return reply({
+                    'csrf_token': 'fixture',
+                    'authenticated': authenticated,
+                  });
+                case 'login':
+                  final payload = jsonDecode(request.body);
+                  expect(payload['account'], 'fixture-user');
+                  expect(payload['password'], 'fixture-password');
+                  authenticated = true;
+                  continue verified;
+                verified:
+                case 'restore':
+                  expect(authenticated, isTrue);
+                  return reply({
+                    'user_id': 'fixture-user',
+                    'display_name': 'Fixture User',
+                    'app_id': 'xy_car_app',
+                    'access_token': 'fixture.$claims.fixture',
+                  });
+                case 'logout':
+                  authenticated = false;
+                  return reply({});
+                case 'missions':
+                  expect(authenticated, isTrue);
+                  return reply({'names': missions.keys.toList(), 'next': null});
+                case 'mission':
+                  expect(authenticated, isTrue);
+                  if (request.method == 'POST') {
+                    final body = jsonDecode(request.body);
+                    missions[body['name'] as String] = body;
+                    return reply({'mission': body});
+                  }
+                  return reply({
+                    'mission': missions[request.url.queryParameters['name']],
+                  });
+              }
+              throw StateError('Unexpected request: $path');
+            }),
+          ),
+          browser: true,
+        ),
+        nativeStore: null,
+        preferences: SharedPreferences.getInstance,
+      ),
+    );
     await tap(tester, find.byTooltip('系统设置'));
     final account = find.text('账号');
     await tester.ensureVisible(account);
@@ -2087,14 +2164,14 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey('identity.username')),
-      'demo',
+      'fixture-user',
     );
     await tester.enterText(
       find.byKey(const ValueKey('identity.password')),
-      'demo',
+      'fixture-password',
     );
     await tap(tester, find.byKey(const ValueKey('identity.submit')));
-    expect(find.text('XY-CAR Demo'), findsOneWidget);
+    expect(find.text('Fixture User'), findsOneWidget);
     expect(find.text('验证码'), findsNothing);
     expect(modules.identity.isVerified, isTrue);
 
@@ -2131,8 +2208,8 @@ void main() {
     await tap(tester, account);
     await tap(tester, find.text('退出登录'));
     expect(modules.identity.isVerified, isFalse);
-    expect(await modules.savedLogins.accounts(), ['demo']);
-    expect(await modules.savedLogins.passwordFor('demo'), isNull);
+    expect(await modules.savedLogins.accounts(), ['fixture-user']);
+    expect(await modules.savedLogins.passwordFor('fixture-user'), isNull);
     await expectLater(modules.data.listMissions(), throwsException);
   });
 
@@ -2560,7 +2637,29 @@ Future<StationModules> start(
         buildNumber: '2',
       ),
     );
-    if (kIsWeb) await modules.gateway.clearLocalSession();
+    if (kIsWeb) {
+      await modules.gateway.clearLocalSession();
+    } else {
+      // Keep the platform vault and real HTTP outside the widget test clock.
+      modules.gateway.selectSession(
+        AccountSession(
+          ServiceSession(
+            AppJsonClient(
+              modules.gateway.session.origin,
+              applicationId: 'xy_car_app',
+              client: MockClient(
+                (request) async => throw StateError(
+                  'Unexpected account request: ${request.url.path}',
+                ),
+              ),
+            ),
+            browser: false,
+          ),
+          nativeStore: null,
+          preferences: SharedPreferences.getInstance,
+        ),
+      );
+    }
     return modules;
   }))!;
   await tester.pumpWidget(

@@ -5,7 +5,7 @@ $previousNoProxy = $env:NO_PROXY
 try {
     if ($Rebuild -or !(Test-Path 'build/web/index.html')) {
         flutter --no-version-check build web --no-pub --release --no-wasm-dry-run --no-web-resources-cdn `
-            --dart-define=XY_CAR_PREVIEW_RELAY=true --dart-define=XY_CAR_LIVE_ACCOUNT=false `
+            --dart-define=XY_CAR_PREVIEW_RELAY=true `
             --dart-define=XY_CAR_CCY_DEFAULT=true --dart-define=CCY_CONFIG_SPIKE=true
         if ($LASTEXITCODE) { throw 'Web build failed' }
     }

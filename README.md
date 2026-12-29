@@ -14,7 +14,7 @@ flutter run -d chrome
 flutter test
 ```
 
-开发运行默认使用进程内的测试服务，账号和密码均为 `demo`。正式构建默认使用现有 `xy_car_app` 账号服务。可用 `--dart-define=XY_CAR_LIVE_ACCOUNT=true` 在开发时连接正式服务，或设为 `false` 在 Release 构建中使用测试服务。
+开发和正式构建均使用 `xy_car_app` 账号服务。Web 通过同源 `/api/` 访问服务，本机使用 `pwsh -NoProfile -File scripts/start_vehicle_web.ps1 -Rebuild` 启动，访问 `http://127.0.0.1:8089/`。板端离线 Web 不提供账号登录。
 
 Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏主题」选择 CCY。点按顶栏 `LINK` 打开车辆连接弹窗。顶栏显示 WebSocket 往返延迟，尚未收到有效探测回包或断开时显示 `LINK —`。
 
@@ -100,7 +100,7 @@ XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，Fa
 在现有 Web 布局下，浏览器窗口至少需要 1280 逻辑像素宽。通过车辆连接面板填写 X5 的 IPv4 地址，或在本地联调构建时指定目标。以下命令使用 PowerShell，先将环境变量 XY_HOST 设为车端 IP。
 
 ```powershell
-flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_CCY_DEFAULT=true --dart-define=XY_CAR_LAN_HOST=$env:XY_HOST --dart-define=XY_CAR_LIVE_ACCOUNT=false
+flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_CCY_DEFAULT=true --dart-define=XY_CAR_LAN_HOST=$env:XY_HOST
 flutter test --dart-define=XY_HOST=$env:XY_HOST test/chassis_lan_test.dart test/chassis_card_test.dart
 ```
 

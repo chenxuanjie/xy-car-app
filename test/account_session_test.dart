@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:app_client/app_client.dart';
+import 'package:app_identity/logic.dart';
+import 'package:xy_car_app/src/account/identity_gateway.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,6 +12,27 @@ import 'package:xy_car_app/src/account/account_session.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final origin = Uri.parse('https://xy-car.test');
+
+  test(
+    'offline board never accepts credentials or restores a preview user',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'xy_car_app.preview.browser': true,
+      });
+      final gateway = StationIdentityGateway(
+        null,
+        await SharedPreferences.getInstance(),
+      );
+      addTearDown(gateway.dispose);
+      expect(gateway.cachedUser, isNull);
+      expect(await gateway.verifyCurrentUser(), isNull);
+      await expectLater(
+        gateway.signIn(account: 'fixture', password: 'fixture'),
+        throwsA(isA<IdentityFailure>()),
+      );
+      await gateway.clearLocalSession();
+    },
+  );
 
   for (final browser in [true, false]) {
     test(
