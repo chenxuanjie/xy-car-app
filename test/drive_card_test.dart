@@ -13,85 +13,43 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xy_car_app/src/ccy/config/config_loader.dart';
 import 'package:xy_car_app/src/ccy/config/drive_card_runtime.dart';
 import 'package:xy_car_app/src/ccy/config/module_card_view.dart';
-import 'package:xy_car_app/src/ccy/data/store.dart';
+import 'fake_drive_vehicle.dart';
 import 'package:xy_car_app/src/ccy/ui/rows/hold.dart';
 
-class _Vehicle extends Store {
-  _Vehicle() : super(newTransport: () => throw UnimplementedError());
-  String vehicle = 'first';
-  @override
-  String get connectedVehicleId => vehicle;
-  final ops = <String>[];
-  final speeds = <int?>[];
-  final unexpectedRpm = <int>[];
-  final rotations = <int>[];
-  final vectors = <(int?, int?)>[];
-  var time = 0;
-  bool active = false;
-  bool latched = false;
-  bool wan = false;
-  @override
-  bool get remoteDrive => wan;
-  bool permitted = true;
-  Completer<void>? delay, delayedMaintain;
-  @override
-  Future<Map<String, dynamic>> driveRequest(
-    String op,
-    int revision,
-    int tick,
-    String direction, {
-    ChassisMotion? motion,
-    int? rpm,
-  }) async {
-    ops.add(op);
-    if (op == 'begin' || op == 'maintain') {
-      speeds.add(rpm);
-    } else if (rpm != null) {
-      unexpectedRpm.add(rpm);
-    }
-    if (direction == 'motion') {
-      vectors.add((motion!.x, motion.y));
-      rotations.add(motion.yaw);
-    }
-    if (op == 'maintain' && delayedMaintain != null) {
-      await delayedMaintain!.future;
-    }
-    if (op == 'status' && delay != null) await delay!.future;
-    if (op == 'estop') latched = true;
-    if (op == 'clear') {
-      latched = false;
-      permitted = true;
-    }
-    if (op == 'begin') active = true;
-    if (op == 'stop' || op == 'estop') active = false;
-    return {
-      'revision': 2,
-      'ready': true,
-      'accepted': true,
-      'permitted': permitted && !latched,
-      if (latched) 'challenge': 'test',
-      'disable_failures': 0,
-      'tick': ++time,
-      'active': active,
-      'mine': active,
-      'phase': active ? 'running' : 'disarmed',
-      'missing': 0,
-      'guard': 5,
-      'guard_missing': 0,
-      'errors': 0,
-      'estop': latched,
-      'targets': [0, 0, 0, 0],
-      'actual': [0, null, null, null],
-    };
-  }
-}
-
 void main() {
+  testWidgets(
+    'drive ignores unrelated store changes and cancels held input once',
+    (tester) async {
+      final store = FakeDriveVehicle();
+      addTearDown(store.dispose);
+      final source = DriveCardRuntime(store, 2, [
+        '04',
+        '01',
+        '02',
+        '03',
+      ], newTimer: tester.binding.clock.stopwatch);
+      await tester.pump();
+      var changes = 0;
+      source.addListener(() => changes++);
+      store.select('unrelated');
+      expect(changes, 0);
+      source.run('drive_hold');
+      await tester.pump();
+      expect(store.ops, contains('begin'));
+      source.cancelInput();
+      source.cancelInput();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(store.ops.where((op) => op == 'stop'), hasLength(1));
+      expect(store.ops.where((op) => op == 'begin'), hasLength(1));
+      expect(store.ops, isNot(contains('maintain')));
+      source.dispose();
+    },
+  );
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
     'old runtime ignores late feedback and cannot command a new connection',
     (tester) async {
-      final store = _Vehicle()..delay = Completer<void>();
+      final store = FakeDriveVehicle()..delay = Completer<void>();
       final old = DriveCardRuntime(store, 2, const ['04', '01', '02', '03']);
       expect(store.ops, ['status']);
       store.disconnect();
@@ -111,7 +69,7 @@ void main() {
     testWidgets(
       'WAN idle timeout blocks input until verified, recovery=$recover',
       (tester) async {
-        final store = _Vehicle()..wan = true;
+        final store = FakeDriveVehicle()..wan = true;
         final source = DriveCardRuntime(store, 2, [
           '04',
           '01',
@@ -145,7 +103,7 @@ void main() {
   testWidgets('WAN lost continuation latches and ignores the late response', (
     tester,
   ) async {
-    final store = _Vehicle()
+    final store = FakeDriveVehicle()
       ..wan = true
       ..delayedMaintain = Completer<void>();
     final source = DriveCardRuntime(store, 2, [
@@ -175,7 +133,7 @@ void main() {
   testWidgets('WAN uses local drive modes and releases without rearming', (
     tester,
   ) async {
-    final store = _Vehicle()
+    final store = FakeDriveVehicle()
       ..wan = true
       ..latched = true;
     final source = DriveCardRuntime(store, 2, [
@@ -225,7 +183,7 @@ void main() {
     (tester) async {
       addTearDown(rootBundle.clear);
       SharedPreferences.setMockInitialValues({});
-      final store = _Vehicle()..latched = true;
+      final store = FakeDriveVehicle()..latched = true;
       final source = DriveCardRuntime(
         store,
         2,
@@ -326,13 +284,17 @@ void main() {
       expect(invalid.draft().controls[4].binding, 'track');
       expect(invalid.current, invalid.defaults);
       invalid.dispose();
+      expect(restored.attached, isTrue);
+      store.disconnect();
+      expect(restored.attached, isFalse);
+      await expectLater(restored.save(null), throwsStateError);
       source.dispose();
     },
   );
   testWidgets('MCU tick rollback invalidates a held session without resuming', (
     tester,
   ) async {
-    final store = _Vehicle()..time = 5000;
+    final store = FakeDriveVehicle()..time = 5000;
     addTearDown(store.dispose);
     var reloads = 0;
     final runtime = DriveCardRuntime(
@@ -359,7 +321,7 @@ void main() {
   testWidgets('motion limits constrain each input and reset on estop', (
     tester,
   ) async {
-    final store = _Vehicle();
+    final store = FakeDriveVehicle();
     addTearDown(store.dispose);
     final drive = DriveCardRuntime(store, 2, [
       '04',
@@ -411,7 +373,7 @@ void main() {
   testWidgets(
     'compact settings show separate limits and restore without motion',
     (tester) async {
-      final store = _Vehicle()..latched = true;
+      final store = FakeDriveVehicle()..latched = true;
       addTearDown(store.dispose);
       final drive = DriveCardRuntime(store, 2, [
         '04',
@@ -451,7 +413,7 @@ void main() {
   testWidgets('RPM is shared, fixed during a press and reset on estop', (
     tester,
   ) async {
-    final store = _Vehicle()..latched = true;
+    final store = FakeDriveVehicle()..latched = true;
     addTearDown(store.dispose);
     final drive = DriveCardRuntime(store, 2, [
       '04',
@@ -491,7 +453,7 @@ void main() {
   testWidgets(
     'keyboard requires focus, combines axes and stops on loss of focus',
     (tester) async {
-      final store = _Vehicle();
+      final store = FakeDriveVehicle();
       addTearDown(store.dispose);
       final drive = DriveCardRuntime(store, 2, [
         '04',
@@ -595,7 +557,7 @@ void main() {
         layoutAsset: 'assets/config/chassis.v2.layout.json',
       );
       expect(cfg.validation.issues, isEmpty);
-      final store = _Vehicle();
+      final store = FakeDriveVehicle();
       final runtime = DriveCardRuntime(store, 2, [
         '04',
         '01',
@@ -670,7 +632,7 @@ void main() {
         layoutAsset: 'assets/config/chassis.v2.layout.json',
       );
       expect(cfg.validation.issues, isEmpty);
-      final store = _Vehicle();
+      final store = FakeDriveVehicle();
       final runtime = DriveCardRuntime(store, 2, [
         '04',
         '01',

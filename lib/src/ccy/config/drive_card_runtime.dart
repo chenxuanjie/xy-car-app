@@ -15,7 +15,7 @@ class DriveCardRuntime extends StoreCardRuntime {
     this.onTopologyLost,
     this.readOnly = false,
     this.inventoryValues = const {},
-  }) {
+  }) : super(listen: false) {
     _connection = store.connectionRevision;
     if (readOnly) return;
     store.driveEmergency = emergency;
@@ -115,6 +115,7 @@ class DriveCardRuntime extends StoreCardRuntime {
   String? _pendingAction;
   late final int _connection;
   bool _disposed = false;
+  bool get sessionActive => !_closed && !_invalidated;
   bool get _closed => _disposed || _connection != store.connectionRevision;
 
   bool get fresh =>
@@ -163,12 +164,17 @@ class DriveCardRuntime extends StoreCardRuntime {
     return '键盘和拖动可持续 · 按钮限 1.5 秒';
   }
 
+  // Clearing input never resumes a hold or pending unlock on return.
+  void cancelInput() {
+    _pendingAction = null;
+    _stop();
+  }
+
   // Keep the emergency callback installed while the modal owns the CAN session.
   void pauseForSetup() {
     _continuation?.cancel();
     _poll?.cancel();
-    _pendingAction = null;
-    _stop();
+    cancelInput();
   }
 
   void _tripRemote(String reason) {

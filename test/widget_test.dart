@@ -2392,6 +2392,39 @@ void main() {
     expect(find.text('前往更新'), findsNothing);
   }, skip: !kIsWeb);
 
+  testWidgets('CCY demo opens and closes while disconnected', (tester) async {
+    const wide = Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = wide;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final modules = await start(tester, wide);
+    await modules.settings.preferences.update(wideWebThemePreference, 'ccy');
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('监控'));
+    expect(find.text('暂无模块数据'), findsOneWidget);
+
+    await tester.tap(find.text('查看演示模块'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byType(ModuleCard), findsNWidgets(7));
+    expect(find.text('退出演示'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsNothing);
+    await tester.tap(find.text('IMU 姿态'));
+    await tester.pump();
+    final imuCard = tester.widget<ModuleCard>(
+      find.ancestor(of: find.text('IMU 姿态'), matching: find.byType(ModuleCard)),
+    );
+    expect(imuCard.open, isTrue);
+    expect(imuCard.selected, isTrue);
+
+    await tester.tap(find.text('退出演示'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('mon-mods')), findsOneWidget);
+    expect(find.text('暂无模块数据'), findsOneWidget);
+    expect(find.byType(ModuleCard), findsNothing);
+  }, skip: !kIsWeb);
+
   testWidgets('CCY theme switches only on wide Web and keeps its preference', (
     tester,
   ) async {
@@ -2436,7 +2469,7 @@ void main() {
     );
     expect(modules.settings.preferences.values[wideWebThemePreference], 'ccy');
     await tester.binding.handlePopRoute();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     expect(find.text('TELOPS'), findsOneWidget);
     expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsOneWidget);
     await tap(tester, find.byTooltip('车辆连接'));
@@ -2447,27 +2480,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.byKey(const ValueKey('mon-mods')), findsOneWidget);
     expect(find.text('模块 / MODULES'), findsOneWidget);
-    expect(find.text('暂无模块数据'), findsOneWidget);
-
-    await tester.tap(find.text('查看演示模块'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 60));
-    expect(find.byType(ModuleCard), findsNWidgets(7));
-    expect(find.text('退出演示'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsNothing);
-    await tester.tap(find.text('IMU 姿态'));
-    await tester.pump();
-    final imuCard = tester.widget<ModuleCard>(
-      find.ancestor(of: find.text('IMU 姿态'), matching: find.byType(ModuleCard)),
-    );
-    expect(imuCard.open, isTrue);
-    expect(imuCard.selected, isTrue);
-
-    await tester.tap(find.text('退出演示'));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('mon-mods')), findsOneWidget);
-    expect(find.text('暂无模块数据'), findsOneWidget);
-    expect(find.byType(ModuleCard), findsNothing);
+    expect(find.text('正在读取车体模块'), findsOneWidget);
+    expect(find.text('查看演示模块'), findsNothing);
     expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsOneWidget);
     expect(transport.openCount, 1);
     expect(transport.closeCount, 0);

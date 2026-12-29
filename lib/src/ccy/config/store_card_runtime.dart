@@ -5,8 +5,8 @@ import 'card_runtime.dart';
 /// 把真实 Store 的遥测映射成卡片能消费的运行时。
 /// id 约定与 assets/config/live.*.json 对应。
 class StoreCardRuntime extends CardRuntime {
-  StoreCardRuntime(this.store) {
-    store.addListener(_onStore);
+  StoreCardRuntime(this.store, {bool listen = true}) {
+    if (listen) store.addListener(_onStore);
   }
 
   final Store store;

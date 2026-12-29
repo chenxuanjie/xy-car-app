@@ -107,7 +107,13 @@ class CcyMotionNotifier extends _CcyStoreSliceNotifier<CcyMotionSnapshot> {
       (motion: store.motion, stale: store.dataStale || store.motionAgeMs > 100);
 }
 
-typedef CcyInventoryStatus = ({bool live, bool remotePreview, bool loaded});
+typedef CcyInventoryStatus = ({
+  String? vehicle,
+  int connection,
+  VehicleRoute? route,
+  bool remotePreview,
+  bool loaded,
+});
 
 final ccyInventoryStatusProvider =
     NotifierProvider<CcyInventoryStatusNotifier, CcyInventoryStatus>(
@@ -119,7 +125,9 @@ class CcyInventoryStatusNotifier
     extends _CcyStoreSliceNotifier<CcyInventoryStatus> {
   @override
   CcyInventoryStatus readSlice(Store store) => (
-    live: !store.isDemo && store.connectedVehicleId != null,
+    vehicle: store.isDemo ? null : store.connectedVehicleId,
+    connection: store.connectionRevision,
+    route: store.activeRoute,
     remotePreview:
         store.activeRoute == VehicleRoute.remote && !store.remoteDrive,
     loaded: store.lastModulesAt != null,

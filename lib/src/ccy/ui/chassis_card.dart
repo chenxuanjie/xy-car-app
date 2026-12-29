@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/ccy_providers.dart';
 import '../../station/vehicle_discovery.dart';
 import '../config/config_designer_page.dart';
 import '../config/drive_layout.dart';
@@ -25,18 +27,29 @@ class ChassisCard extends StatelessWidget {
   final Store store;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
-    builder: (context, _) {
-      final id = store.connectedVehicleId;
-      if (store.isDemo || id == null) return const SizedBox.shrink();
-      return _Snapshot(
-        key: ValueKey((store, id, store.connectionRevision, store.activeRoute)),
-        store: store,
-        expanded: expanded,
-        embedded: embedded,
-      );
-    },
+  Widget build(BuildContext context) => CcyStoreScope(
+    store: store,
+    child: Consumer(
+      builder: (context, ref, _) {
+        final session = ref.watch(ccyInventoryStatusProvider);
+        if (session.vehicle == null) return const SizedBox.shrink();
+        if (session.remotePreview) {
+          ref.watch(ccyLinkStatusProvider.select((value) => value.rttMs));
+        }
+        return _Snapshot(
+          key: ValueKey((
+            store,
+            session.vehicle,
+            session.connection,
+            session.route,
+            session.remotePreview,
+          )),
+          store: store,
+          expanded: expanded,
+          embedded: embedded,
+        );
+      },
+    ),
   );
 }
 
@@ -53,7 +66,7 @@ class _Snapshot extends StatefulWidget {
   State<_Snapshot> createState() => _SnapshotState();
 }
 
-class _SnapshotState extends State<_Snapshot> {
+class _SnapshotState extends State<_Snapshot> with WidgetsBindingObserver {
   static const positions = ['左前', '左后', '右前', '右后', '前中', '后中'];
   late final bool remote = widget.store.activeRoute == VehicleRoute.remote;
   late final int _connection;
@@ -68,7 +81,35 @@ class _SnapshotState extends State<_Snapshot> {
   DriveLayout? editor;
   Timer? _retry;
   bool _inSetup = false;
+  bool _refreshAfterLoad = false;
+
+  void _topologyLost() {
+    if (!_current || _inSetup) return;
+    if (busy) {
+      _refreshAfterLoad = true;
+    } else {
+      unawaited(_refresh());
+    }
+  }
+
+  @override
+  void didUpdateWidget(_Snapshot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.expanded && oldWidget.expanded) drive?.cancelInput();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false) drive?.cancelInput();
+  }
+
   Map<String, dynamic>? _inventory;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) drive?.cancelInput();
+  }
 
   void _layoutChanged() => setState(() {});
 
@@ -100,6 +141,7 @@ class _SnapshotState extends State<_Snapshot> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _retry?.cancel();
     editor?.dispose();
     drive?.dispose();
@@ -109,6 +151,7 @@ class _SnapshotState extends State<_Snapshot> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _connection = widget.store.connectionRevision;
     _refresh(initial: true);
   }
@@ -186,7 +229,7 @@ class _SnapshotState extends State<_Snapshot> {
           config['revision'] as int,
           ids,
           readOnly: preview,
-          onTopologyLost: _refresh,
+          onTopologyLost: _topologyLost,
           inventoryValues: module.values,
         );
         final source = drive!;
@@ -195,7 +238,7 @@ class _SnapshotState extends State<_Snapshot> {
           source,
           description,
         );
-        if (!_current || source != drive) {
+        if (!_current || source != drive || !source.sessionActive) {
           local.dispose();
           return;
         }
@@ -221,11 +264,14 @@ class _SnapshotState extends State<_Snapshot> {
       error = '配置格式异常';
     } finally {
       if (_current) {
-        if (editor == null) {
+        if (editor == null || _refreshAfterLoad) {
+          editor?.dispose();
+          editor = null;
           drive?.dispose();
           drive = null;
         }
         setState(() => busy = false);
+        _refreshAfterLoad = false;
         if (!preview && drive == null && !widget.store.isDemo) {
           _retry = Timer(const Duration(seconds: 2), _refresh);
         }

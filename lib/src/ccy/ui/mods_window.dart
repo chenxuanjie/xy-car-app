@@ -91,7 +91,7 @@ class _ModsWindowState extends State<ModsWindow> {
         builder: (context, ref, _) {
           final modules = ref.watch(ccyModulesProvider);
           final inventory = ref.watch(ccyInventoryStatusProvider);
-          final live = inventory.live;
+          final live = inventory.vehicle != null;
           final stale = !live && ref.watch(ccyDataStaleProvider);
           final chassis = live
               ? modules.where((m) => m.role == 'chassis_drive').firstOrNull

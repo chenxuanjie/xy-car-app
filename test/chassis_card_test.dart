@@ -10,6 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
 import 'package:xy_car_app/src/ccy/ui/chassis_card.dart';
 
+import 'package:xy_car_app/src/ccy/config/drive_layout.dart';
+
+import 'fake_drive_vehicle.dart';
+
 class _Store extends Store {
   @override
   VehicleRoute? get activeRoute => remote ? VehicleRoute.remote : null;
@@ -73,7 +77,78 @@ class _Store extends Store {
   }
 }
 
+class _LiveVehicle extends FakeDriveVehicle {
+  _LiveVehicle(this.inventory);
+  final _Store inventory;
+  @override
+  List<ModuleVm> get modules => inventory.modules;
+  @override
+  Future<Map<String, dynamic>> readChassis() async => {
+    ...await inventory.readChassis(),
+    'pending': false,
+  };
+}
+
 void main() {
+  tearDown(rootBundle.clear);
+  testWidgets(
+    'collapse, navigation and background stop input without rearming',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final caps =
+          jsonDecode(
+                await rootBundle.loadString(
+                  'assets/config/chassis.v2.capabilities.json',
+                ),
+              )
+              as Map<String, dynamic>;
+      caps['wheel_rpm'] = {'min': 1, 'max': 30, 'default': 10};
+      caps['motion_axes'] = ['x', 'y', 'yaw'];
+      final inventory = _Store(caps);
+      addTearDown(inventory.dispose);
+      final store = _LiveVehicle(inventory);
+      addTearDown(store.dispose);
+      Widget app(bool expanded) => MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ChassisCard(store: store, expanded: expanded),
+          ),
+        ),
+      );
+      await tester.pumpWidget(app(true));
+      await tester.pumpAndSettle();
+      final runtime = DriveLayout.of(store)!.source;
+      for (final cause in ['collapse', 'navigation', 'background']) {
+        runtime.run('drive_hold');
+        await tester.pump();
+        expect(store.active, isTrue, reason: cause);
+        switch (cause) {
+          case 'collapse':
+            await tester.pumpWidget(app(false));
+            await tester.pumpWidget(app(true));
+          case 'navigation':
+            final nav = tester.state<NavigatorState>(find.byType(Navigator));
+            nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+            await tester.pumpAndSettle();
+            nav.pop();
+          case 'background':
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.inactive,
+            );
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+        }
+        await tester.pumpAndSettle();
+        expect(store.active, isFalse, reason: cause);
+      }
+      expect(store.ops.where((op) => op == 'stop'), hasLength(3));
+      expect(store.ops.where((op) => op == 'begin'), hasLength(3));
+      expect(inventory.reads, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets(
     'WAN card expands with bindings and preview without drive access',
     (tester) async {

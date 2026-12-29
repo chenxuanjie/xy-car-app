@@ -113,7 +113,9 @@ class DriveLayout extends ChangeNotifier {
   late final Map<String, Object?> defaults;
   late Map<String, Object?> current;
   bool get attached =>
-      of(source.store) == this && source.store.connectedVehicleId == vehicle;
+      of(source.store) == this &&
+      source.sessionActive &&
+      source.store.connectedVehicleId == vehicle;
   bool get editable => attached && source.canEditLayout;
 
   LayoutDraft draft([Map<String, Object?>? json]) => LayoutDraft(
@@ -197,7 +199,7 @@ class DriveLayout extends ChangeNotifier {
         ? await prefs.remove(key)
         : await prefs.setString(key, jsonEncode(value));
     if (!success) throw StateError('本机存储写入失败');
-    if (!attached) return;
+    if (!attached) throw StateError('已保存到原车辆，连接已变化，请重新打开布局');
     current = value;
     warning = null;
     notifyListeners();
