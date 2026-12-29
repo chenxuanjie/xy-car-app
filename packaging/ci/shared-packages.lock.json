@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "archiveSha256": "482222edfca3d43d826740acb8648b8472033e19ae6776782a14b3134a05310c",
+  "archiveSha256": "c1975a91ff18268167e7b3a013b0468d1ceb0804f851de85124b2c8ec292fcda",
   "workspaceCommit": "7767537a76b73dd251741ae87ba3a46c81943244",
   "packages": [
     {
@@ -174,6 +174,7 @@
     "app-foundation/packages/app_settings/lib/src/settings_transfer_page.dart": "75f7c7e96143650fac2b64d38f2404f782929694b9471af9cb714b0cd5e43ef6",
     "app-foundation/packages/app_settings/lib/src/settings_wide_layout.dart": "948984764a318663d8fb266def2b28158c6622b31944fa3177873c53383b022e",
     "app-foundation/packages/app_settings/pubspec.yaml": "a68efb36e12d44230f32b5510c1482fb0a167654b7424d57f989af553f75c32d",
+    "app-foundation/packages/app_update/android/src/main/java/com/myproject/app_update/AppUpdatePlugin.java": "633fb4c3a4b7b79b026188db8f2d94b49691fc19faad163e93c7e0845cf42b57",
     "app-foundation/packages/app_update/lib/app_update.dart": "ac999f3191aa7dddf0da0e64da0afcf296781e6c23b1dc2e99d8348d54efe46d",
     "app-foundation/packages/app_update/lib/installer.dart": "837ed2359fd1003a4d6396577edc3653d83e919ba1dd2a4d420ca8bd840e1c43",
     "app-foundation/packages/app_update/lib/logic.dart": "ac485af107935885a06bf575684541176864280e5cc83a3d4d1a87dd2df3eef6",
