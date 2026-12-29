@@ -5,6 +5,7 @@ import '../../state/ccy_providers.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
+import 'chassis_card.dart';
 import 'kit.dart';
 import 'layout.dart';
 import 'module_card.dart';
@@ -19,12 +20,10 @@ class ModsWindow extends StatefulWidget {
   const ModsWindow({
     super.key,
     required this.store,
-    required this.onOpenDemo,
     this.width = L.modsW,
     this.height = L.modsH,
   });
   final Store store;
-  final VoidCallback onOpenDemo;
   final double width;
   final double height;
 
@@ -89,16 +88,18 @@ class _ModsWindowState extends State<ModsWindow> {
       child: Consumer(
         builder: (context, ref, _) {
           final modules = ref.watch(ccyModulesProvider);
-          final stale = ref.watch(ccyDataStaleProvider);
-
-          // 顺序由 _state.order 持有：导航栏长按排序后，卡片列表跟着换序
-          _state.syncModules(modules.map((m) => m.identity).toList());
-          if (_state.selected == null && modules.isNotEmpty) {
-            _state.selected = modules.first.identity;
+          final inventory = ref.watch(ccyInventoryStatusProvider);
+          final live = inventory.vehicle != null;
+          final stale = !live && ref.watch(ccyDataStaleProvider);
+          final chassis = live
+              ? modules.where((m) => m.role == 'chassis_drive').firstOrNull
+              : null;
+          final byId = {for (final m in modules) m.identity: m};
+          _state.syncModules(byId.keys.toList());
+          if (!byId.containsKey(_state.selected)) {
+            _state.selected = _state.order.firstOrNull;
           }
           store.syncSelection(_state.selected);
-
-          final byId = {for (final m in modules) m.identity: m};
           final ordered = [
             for (final id in _state.order)
               if (byId[id] != null) byId[id]!,
@@ -112,16 +113,13 @@ class _ModsWindowState extends State<ModsWindow> {
               title: S.modules,
               dimmed: stale,
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(S.noModuleData, style: sans(12, T.text2)),
-                    if (!store.isDemo)
-                      TextButton(
-                        onPressed: widget.onOpenDemo,
-                        child: const Text(S.openDemoModules),
-                      ),
-                  ],
+                child: Text(
+                  inventory.remotePreview
+                      ? '远程只读 · 暂无模块数据'
+                      : live && !inventory.loaded
+                      ? '正在读取车体模块'
+                      : S.noModuleData,
+                  style: sans(12, T.text2),
                 ),
               ),
             );
@@ -174,6 +172,15 @@ class _ModsWindowState extends State<ModsWindow> {
                               child: ModuleCard(
                                 store: store,
                                 m: ordered[i],
+                                liveBody: ordered[i] != chassis
+                                    ? null
+                                    : ChassisCard(
+                                        store: store,
+                                        embedded: true,
+                                        expanded: _state.isOpen(
+                                          ordered[i].identity,
+                                        ),
+                                      ),
                                 index: _state.numberOf(ordered[i].identity),
                                 open: _state.isOpen(ordered[i].identity),
                                 selected:

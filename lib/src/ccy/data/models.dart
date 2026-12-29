@@ -46,6 +46,8 @@ class RuntimeVm {
 class ModuleVm {
   ModuleVm({
     required this.identity,
+    this.description,
+    this.values = const {},
     required this.type,
     required this.role,
     required this.vendor,
@@ -61,6 +63,8 @@ class ModuleVm {
   });
 
   final String identity;
+  final Map<String, dynamic>? description;
+  final Map<String, dynamic> values;
   final String type;
   final String role;
   final String vendor;
@@ -79,6 +83,8 @@ class ModuleVm {
   static ModuleVm fromJson(Map<String, dynamic> j) {
     final rt = j['runtime'] as Map<String, dynamic>? ?? const {};
     return ModuleVm(
+      description: j['capabilities'] as Map<String, dynamic>?,
+      values: j['values'] as Map<String, dynamic>? ?? const {},
       identity: j['module_identity'] as String? ?? '?',
       type: j['module_type'] as String? ?? 'custom',
       role: j['module_role'] as String? ?? 'custom',

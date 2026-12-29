@@ -9,27 +9,12 @@ class S {
   static const noLogs = '无日志';
   static const noModule = 'no module';
   static const noModuleData = '暂无模块数据';
-  static const openDemoModules = '查看演示模块';
-  static const exitDemo = '退出演示';
-  static const backToVehicle = '返回实车视图';
-
-  // 控件
-  static const targetSpeed = '目标速度';
-  static const enable = '使能 / ENABLE';
-  static const wheelLf = '轮速 LF';
-  static const firmware = '固件';
-  static const estop = '急停  E-STOP';
-  static const estopClear = '解除急停·按住';
 
   // 遥测标签
   static const linSpeed = '线速度';
   static const angSpeed = '角速度';
-  static const rtt = '链路时延';
-  static const loss = '丢包率';
 
   static String wheelCh(int i) => '轮速 CH${i + 1}';
-  static String modulesCount(int n) => '$n / 9';
-  static String chCount(int n) => '$n CH';
   static String activeAlerts(int n) => '$n ACTIVE';
 
   // 顶栏

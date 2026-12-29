@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xy_car_app/main.dart';
 import 'package:xy_car_app/src/account/account_session.dart';
 import 'package:xy_car_app/src/app_modules.dart';
+import 'package:xy_car_app/src/network/service_config.dart';
 import 'package:xy_car_app/src/ccy/ccy_preview.dart';
 import 'package:xy_car_app/src/ccy/config/config_designer_page.dart';
 import 'package:xy_car_app/src/ccy/data/store.dart';
@@ -329,11 +330,11 @@ void main() {
           assistantRequests.add(request.url.path);
           return switch (request.url.path) {
             '/v1/models' => http.Response(
-              '{"object":"list","data":[{"id":"gpt-6.1-sol","object":"model","created":0,"owned_by":"demo"}]}',
+              '{"object":"list","data":[{"id":"vendor/new-model:v2","object":"model","created":0,"owned_by":"demo"}]}',
               200,
             ),
             '/v1/chat/completions' => http.Response(
-              '{"id":"probe","object":"chat.completion","created":0,"model":"gpt-6.1-sol","choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}',
+              '{"id":"probe","object":"chat.completion","created":0,"model":"vendor/new-model:v2","choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}',
               200,
             ),
             _ => throw StateError('Unexpected request'),
@@ -431,7 +432,14 @@ void main() {
       expect(assistantRequests, ['/v1/models']);
       await tester.ensureVisible(model);
       await tap(tester, model);
-      await tap(tester, find.text('gpt-6.1-sol'));
+      await tap(tester, find.text('vendor/new-model:v2'));
+      final effort = find.byKey(
+        const ValueKey('desktop-settings-ai-reasoning'),
+      );
+      await tester.ensureVisible(effort);
+      await tap(tester, effort);
+      await tap(tester, find.text('最高').last);
+      expect(find.text('最高'), findsOneWidget);
       await tester.ensureVisible(save);
       await tap(tester, save);
       expect(find.textContaining('Chat Completions 探测通过'), findsOneWidget);
@@ -449,7 +457,7 @@ void main() {
       await tap(tester, find.text('可读文本'));
       expect(
         tester.widget<SelectableText>(exported).data,
-        contains('gpt-6.1-sol'),
+        contains('vendor/new-model:v2'),
       );
       expect(
         tester.widget<SelectableText>(exported).data,
@@ -458,7 +466,7 @@ void main() {
       await tap(tester, find.byType(BackButton));
       await tester.ensureVisible(provider);
       await tap(tester, provider);
-      await tap(tester, find.text('Loomex').last);
+      await tap(tester, find.text('默认AI服务').last);
       await tester.ensureVisible(save);
       await tap(tester, save);
       expect(find.textContaining('已恢复默认服务'), findsOneWidget);
@@ -468,7 +476,7 @@ void main() {
       await tester.enterText(find.byType(TextField), code);
       await tap(tester, find.text('填入设置'));
       expect(tester.widget<TextField>(key).controller!.text, isEmpty);
-      expect(find.text('gpt-6.1-sol'), findsOneWidget);
+      expect(find.text('vendor/new-model:v2'), findsOneWidget);
       final devices = find.text('设备连接');
       await tester.ensureVisible(devices);
       await tap(tester, devices);
@@ -905,6 +913,38 @@ void main() {
     expect(find.text('0 航点数'), findsOneWidget);
   });
 
+  testWidgets('compact AI settings keep custom fields out of default service', (
+    tester,
+  ) async {
+    const size = Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await start(tester, size);
+    await tap(tester, find.byTooltip('系统设置'));
+    final row = find.widgetWithText(SettingsNavRow, 'AI 服务');
+    await tester.ensureVisible(row);
+    await tap(tester, row);
+    final provider = find.byKey(const ValueKey('desktop-settings-ai-provider'));
+    final key = find.byKey(const ValueKey('desktop-settings-ai-api-key'));
+    final account = find.text('打开账号设置');
+    expect(account, findsOneWidget);
+    await tester.ensureVisible(provider);
+    await tap(tester, provider);
+    await tap(tester, find.text('OpenAI').last);
+    expect(account, findsNothing);
+    await tester.ensureVisible(key);
+    await tester.enterText(key, 'fixture-key');
+    await tester.ensureVisible(provider);
+    await tap(tester, provider);
+    await tap(tester, find.text('默认AI服务').last);
+    expect(key, findsNothing);
+    expect(find.text('接口地址'), findsNothing);
+    expect(find.text('fixture-key'), findsNothing);
+    expect(account, findsOneWidget);
+  });
+
   testWidgets('mobile switches among map, camera, assistant and logs', (
     tester,
   ) async {
@@ -939,7 +979,9 @@ void main() {
       greaterThan(tester.getTopLeft(provider).dy),
     );
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('接口地址'), findsOneWidget);
+    expect(find.text('接口地址'), findsNothing);
+    expect(find.text('API Key'), findsNothing);
+    expect(find.text('默认AI服务'), findsOneWidget);
     expect(find.text('供应商'), findsOneWidget);
     expect(find.text('模型'), findsOneWidget);
     await tap(tester, provider);
@@ -1058,6 +1100,40 @@ void main() {
     expect(tester.getRect(narrowComposer), compactLayout);
   }, skip: !kIsWeb);
 
+  testWidgets(
+    'driver prompt expires and closes without retrying the connection',
+    (tester) async {
+      final transport = _ProbeTransport();
+      await start(
+        tester,
+        const Size(1024, 760),
+        newVehicleTransport: () => transport,
+        listedVehicles: () => [_listedVehicle(lanIp: null)],
+      );
+      await openVehicleDialog(tester);
+      await tap(tester, find.text('car'));
+      transport._frames.add(
+        jsonEncode({
+          'v': 1,
+          'type': 'driver.challenge',
+          'id': transport._probeId,
+          'vehicle_id': 'car',
+          'payload': {'nonce': 'a' * 64},
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 59));
+      expect(find.text('远程驾驶授权'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('远程驾驶授权'), findsNothing);
+      expect(find.textContaining('驾驶凭证输入超时'), findsWidgets);
+      await tester.pump(const Duration(seconds: 5));
+      expect(transport.closeCount, 1);
+      expect(transport.openCount, 1);
+    },
+  );
+
   testWidgets('desktop connects and disconnects a discovered vehicle', (
     tester,
   ) async {
@@ -1136,7 +1212,6 @@ void main() {
               store: store,
               onThemeSettings: () {},
               onVehicleSettings: () {},
-              onExitDemo: () {},
               openInfo: true,
               openMods: true,
               openGen: true,
@@ -2040,6 +2115,82 @@ void main() {
     tester,
   ) async {
     final modules = await start(tester, const Size(1440, 900));
+    expect(
+      modules.gateway.session.origin,
+      Uri.parse(kIsWeb ? Uri.base.origin : xyCarServiceOrigin),
+    );
+    final claims = base64Url.encode(
+      utf8.encode(
+        jsonEncode({
+          'sub': 'fixture-user',
+          'app_id': 'xy_car_app',
+          'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300,
+        }),
+      ),
+    );
+    final missions = <String, Object?>{};
+    var authenticated = false;
+    modules.gateway.selectSession(
+      AccountSession(
+        ServiceSession(
+          AppJsonClient(
+            Uri.https('station-test.invalid'),
+            applicationId: 'xy_car_app',
+            client: MockClient((request) async {
+              final path = request.url.path;
+              expect(path, startsWith('/v1/apps/xy_car_app/'));
+              http.Response reply(Object body) => http.Response(
+                jsonEncode(body),
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+              switch (path.split('/').last) {
+                case 'bootstrap':
+                  return reply({
+                    'csrf_token': 'fixture',
+                    'authenticated': authenticated,
+                  });
+                case 'login':
+                  final payload = jsonDecode(request.body);
+                  expect(payload['account'], 'fixture-user');
+                  expect(payload['password'], 'fixture-password');
+                  authenticated = true;
+                  continue verified;
+                verified:
+                case 'restore':
+                  expect(authenticated, isTrue);
+                  return reply({
+                    'user_id': 'fixture-user',
+                    'display_name': 'Fixture User',
+                    'app_id': 'xy_car_app',
+                    'access_token': 'fixture.$claims.fixture',
+                  });
+                case 'logout':
+                  authenticated = false;
+                  return reply({});
+                case 'missions':
+                  expect(authenticated, isTrue);
+                  return reply({'names': missions.keys.toList(), 'next': null});
+                case 'mission':
+                  expect(authenticated, isTrue);
+                  if (request.method == 'POST') {
+                    final body = jsonDecode(request.body);
+                    missions[body['name'] as String] = body;
+                    return reply({'mission': body});
+                  }
+                  return reply({
+                    'mission': missions[request.url.queryParameters['name']],
+                  });
+              }
+              throw StateError('Unexpected request: $path');
+            }),
+          ),
+          browser: true,
+        ),
+        nativeStore: null,
+        preferences: SharedPreferences.getInstance,
+      ),
+    );
     await tap(tester, find.byTooltip('系统设置'));
     final account = find.text('账号');
     await tester.ensureVisible(account);
@@ -2054,14 +2205,14 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey('identity.username')),
-      'demo',
+      'fixture-user',
     );
     await tester.enterText(
       find.byKey(const ValueKey('identity.password')),
-      'demo',
+      'fixture-password',
     );
     await tap(tester, find.byKey(const ValueKey('identity.submit')));
-    expect(find.text('XY-CAR Demo'), findsOneWidget);
+    expect(find.text('Fixture User'), findsOneWidget);
     expect(find.text('验证码'), findsNothing);
     expect(modules.identity.isVerified, isTrue);
 
@@ -2098,8 +2249,8 @@ void main() {
     await tap(tester, account);
     await tap(tester, find.text('退出登录'));
     expect(modules.identity.isVerified, isFalse);
-    expect(await modules.savedLogins.accounts(), ['demo']);
-    expect(await modules.savedLogins.passwordFor('demo'), isNull);
+    expect(await modules.savedLogins.accounts(), ['fixture-user']);
+    expect(await modules.savedLogins.passwordFor('fixture-user'), isNull);
     await expectLater(modules.data.listMissions(), throwsException);
   });
 
@@ -2358,6 +2509,29 @@ void main() {
     expect(find.text('前往更新'), findsNothing);
   }, skip: !kIsWeb);
 
+  testWidgets(
+    'CCY disconnected view keeps vehicle access without simulated modules',
+    (tester) async {
+      const wide = Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = wide;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final modules = await start(tester, wide);
+      await modules.settings.preferences.update(wideWebThemePreference, 'ccy');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('监控'));
+      expect(find.text('暂无模块数据'), findsOneWidget);
+      expect(find.byType(ModuleCard), findsNothing);
+      expect(find.text('查看演示模块'), findsNothing);
+      expect(find.text('退出演示'), findsNothing);
+      await tap(tester, find.byTooltip('车辆连接'));
+      expect(find.text('连接车端热点'), findsOneWidget);
+      await tap(tester, find.text('关闭'));
+    },
+    skip: !kIsWeb,
+  );
+
   testWidgets('CCY theme switches only on wide Web and keeps its preference', (
     tester,
   ) async {
@@ -2402,7 +2576,7 @@ void main() {
     );
     expect(modules.settings.preferences.values[wideWebThemePreference], 'ccy');
     await tester.binding.handlePopRoute();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     expect(find.text('TELOPS'), findsOneWidget);
     expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsOneWidget);
     await tap(tester, find.byTooltip('车辆连接'));
@@ -2413,27 +2587,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.byKey(const ValueKey('mon-mods')), findsOneWidget);
     expect(find.text('模块 / MODULES'), findsOneWidget);
-    expect(find.text('暂无模块数据'), findsOneWidget);
-
-    await tester.tap(find.text('查看演示模块'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 60));
-    expect(find.byType(ModuleCard), findsNWidgets(7));
-    expect(find.text('退出演示'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsNothing);
-    await tester.tap(find.text('IMU 姿态'));
-    await tester.pump();
-    final imuCard = tester.widget<ModuleCard>(
-      find.ancestor(of: find.text('IMU 姿态'), matching: find.byType(ModuleCard)),
-    );
-    expect(imuCard.open, isTrue);
-    expect(imuCard.selected, isTrue);
-
-    await tester.tap(find.text('退出演示'));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('mon-mods')), findsOneWidget);
-    expect(find.text('暂无模块数据'), findsOneWidget);
-    expect(find.byType(ModuleCard), findsNothing);
+    expect(find.text('正在读取车体模块'), findsOneWidget);
+    expect(find.text('查看演示模块'), findsNothing);
     expect(find.textContaining(RegExp(r'^LAN \d+ ms$')), findsOneWidget);
     expect(transport.openCount, 1);
     expect(transport.closeCount, 0);
@@ -2523,7 +2678,29 @@ Future<StationModules> start(
         buildNumber: '2',
       ),
     );
-    if (kIsWeb) await modules.gateway.clearLocalSession();
+    if (kIsWeb) {
+      await modules.gateway.clearLocalSession();
+    } else {
+      // Keep the platform vault and real HTTP outside the widget test clock.
+      modules.gateway.selectSession(
+        AccountSession(
+          ServiceSession(
+            AppJsonClient(
+              modules.gateway.session.origin,
+              applicationId: 'xy_car_app',
+              client: MockClient(
+                (request) async => throw StateError(
+                  'Unexpected account request: ${request.url.path}',
+                ),
+              ),
+            ),
+            browser: false,
+          ),
+          nativeStore: null,
+          preferences: SharedPreferences.getInstance,
+        ),
+      );
+    }
     return modules;
   }))!;
   await tester.pumpWidget(
@@ -2739,6 +2916,21 @@ class _ProbeTransport implements Transport {
           'id': probe['id'],
           'ok': cameraMode != null,
           'payload': {'mode': cameraMode?.id, 'phase': 'ready'},
+        }),
+      );
+      return;
+    }
+    if (probe['type'] == 'drive.request' || probe['type'] == 'chassis.get') {
+      expectSync(probe['vehicle_id'], isNotEmpty);
+      _frames.add(
+        jsonEncode({
+          'v': 1,
+          'type': probe['type'] == 'drive.request'
+              ? 'drive.result'
+              : 'chassis.result',
+          'id': probe['id'],
+          'ok': false,
+          'error': 'mcu_unavailable',
         }),
       );
       return;

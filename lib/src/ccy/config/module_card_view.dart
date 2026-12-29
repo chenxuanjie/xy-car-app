@@ -143,6 +143,9 @@ class ModuleCardView extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               CcyVectorPad(
+                enabled: !runtime.holdVector(cap.id) || runtime.available(cap.id),
+                onStart: runtime.holdVector(cap.id) ? () => runtime.run(cap.id) : null,
+                onRelease: runtime.holdVector(cap.id) ? () => runtime.release(cap.id) : null,
                 x: v['x']!,
                 y: v['y']!,
                 onChanged: (x, y) => runtime.setVector(cap.id, x, y),
@@ -184,6 +187,7 @@ class ModuleCardView extends StatelessWidget {
             label: label.isEmpty ? cap.title : label,
             options: names,
             selectedIndex: current,
+            enabled: runtime.available(cap.id),
             onChanged: (i) => runtime.setText(cap.id, cap.enumValues[i]),
           ),
         );
@@ -193,7 +197,7 @@ class ModuleCardView extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
           child: CcyValueRow(
             label: label.isEmpty ? cap.title : label,
-            value: _fmt(runtime.number(cap.id)),
+            value: _fmt(runtime.number(cap.id), integer: cap.type == 'integer'),
             unit: cap.unit,
             tone: T.ok,
           ),
@@ -237,7 +241,7 @@ class ModuleCardView extends StatelessWidget {
         );
       case 'action':
         final action = capabilities.actions[control.action];
-        if (action == null) return const SizedBox.shrink();
+        if (action == null || !runtime.visible(action.id)) return const SizedBox.shrink();
         final title = label.isEmpty ? action.title : label;
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
@@ -245,14 +249,16 @@ class ModuleCardView extends StatelessWidget {
               ? CcyHoldAction(
                   label: title,
                   holdMs: 800,
+                  enabled: runtime.available(action.id),
+                  onRelease: () => runtime.release(action.id),
                   danger: action.danger,
                   onPressed: () => runtime.run(action.id),
                 )
               : CcyActionButton(
                   label: title,
-                  hint: action.danger ? 'DESTRUCTIVE' : 'PRESS',
-                  danger: action.danger,
-                  onTap: () => runtime.run(action.id),
+                  hint: action.id == 'stop_now' ? 'E-STOP' : action.danger ? 'DESTRUCTIVE' : 'PRESS',
+                  danger: action.danger || action.id == 'stop_now',
+                  onTap: runtime.available(action.id) ? () => runtime.run(action.id) : null,
                 ),
         );
       default:
@@ -265,7 +271,9 @@ class ModuleCardView extends StatelessWidget {
     child: child,
   );
 
-  static String _fmt(double value) {
+  static String _fmt(double value, {bool integer = false}) {
+    if (!value.isFinite) return "—";
+    if (integer) return value.toStringAsFixed(0);
     final fixed = value.toStringAsFixed(2);
     return fixed.endsWith('0') ? fixed.substring(0, fixed.length - 1) : fixed;
   }

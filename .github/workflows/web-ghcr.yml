@@ -155,8 +155,9 @@ jobs:
           test "$(curl -4sS --noproxy '*' -o /dev/null -w '%{http_code}' -H "If-None-Match: W/$etag" "$base/favicon.png")" = 304
           test "$(curl -4sS --noproxy '*' -o /dev/null -w '%{http_code}' -H 'If-None-Match: "stale"' "$base/favicon.png")" = 200
           test "$(curl -4sS --noproxy '*' -o /dev/null -w '%{http_code}' "$base/assets/missing.svg")" = 404
-          request "$base/assets/assets/ccy/img/feed.jpg" > "$RUNNER_TEMP/ccy-feed.jpg"
-          cmp assets/ccy/img/feed.jpg "$RUNNER_TEMP/ccy-feed.jpg"
+          request "$base/assets/assets/ccy/svg/robot-chassis.svg" > "$RUNNER_TEMP/ccy-chassis.svg"
+          cmp assets/ccy/svg/robot-chassis.svg "$RUNNER_TEMP/ccy-chassis.svg"
+          test "$(curl -4sS --noproxy '*' -o /dev/null -w '%{http_code}' "$base/assets/assets/ccy/img/feed.jpg")" = 404
           test "$(curl -4sS --noproxy '*' -o /dev/null -w '%{http_code}' "$base/api/v1/apps/other/client-config")" = 404
           request "$base/api/v1/apps/xy_car_app/client-config" > "$RUNNER_TEMP/xy-car-client-config"
           cmp "$fixture/v1/apps/xy_car_app/client-config" "$RUNNER_TEMP/xy-car-client-config"

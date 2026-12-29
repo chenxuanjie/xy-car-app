@@ -95,7 +95,7 @@ class _StationSettingsPage extends ConsumerWidget {
         title: (context) => localized(context, 'AI 服务', 'AI Service'),
         icon: Icons.auto_awesome_rounded,
         wideCard: false,
-        compactSummary: (_) => modules.assistant.settingsSummary,
+        compactSummary: modules.assistant.settingsSummary,
         onOpenCompactPage: (context) =>
             StationNavigation.of(context).show(StationLocation.aiService),
         entries: [
@@ -248,7 +248,7 @@ class _StationSettingsPage extends ConsumerWidget {
           Icons.design_services_outlined,
           '布局设计器',
           'Layout designer',
-          (_) => const ConfigDesignerPage(),
+          (_) => ConfigDesignerPage(store: store),
           summary: (context) => localized(
             context,
             '增删排序 + 实时校验 + 导出 JSON',

@@ -11,14 +11,17 @@ final class StationIdentityGateway
         IdentityLocalSessionCleanup {
   StationIdentityGateway(this._session, this._preferences);
 
-  AccountSession _session;
+  // Board-hosted Web runs offline and has no account endpoint.
+  AccountSession? _session;
   final SharedPreferences _preferences;
   IdentityUser? _user;
 
-  AccountSession get session => _session;
+  AccountSession get session =>
+      _session ??
+      (throw const IdentityFailure(IdentityFailureCode.providerUnavailable));
   @override
   IdentityUser? get cachedUser {
-    final hint = _session.cachedBrowserUserId(_preferences);
+    final hint = _session?.cachedBrowserUserId(_preferences);
     return _user ?? (hint == null ? null : IdentityUser(id: hint));
   }
 
@@ -26,7 +29,7 @@ final class StationIdentityGateway
   Stream<IdentityEvent> get changes => const Stream.empty();
 
   void selectSession(AccountSession session) {
-    _session.dispose();
+    _session?.dispose();
     _session = session;
     _user = null;
   }
@@ -37,14 +40,14 @@ final class StationIdentityGateway
     required String password,
     String? otp,
   }) => _run(() async {
-    final user = await _session.signIn(account, password, otp ?? '');
+    final user = await session.signIn(account, password, otp ?? '');
     return _user = _toUser(user);
   });
 
   @override
   Future<IdentityUser?> verifyCurrentUser() => _run(() async {
     try {
-      final user = await _session.restore();
+      final user = await _session?.restore();
       return _user = user == null ? null : _toUser(user);
     } on AppClientFailure catch (error) {
       if (error.status == 403) _user = null;
@@ -79,22 +82,22 @@ final class StationIdentityGateway
   }
 
   @override
-  void cancelRequests() => _session.cancelRequests();
+  void cancelRequests() => _session?.cancelRequests();
 
   @override
   Future<void> clearLocalSession() async {
     _user = null;
-    await _session.clearLocalSession();
+    await _session?.clearLocalSession();
   }
 
   @override
   Future<void> signOut() async {
     _user = null;
-    if (!await _session.signOut()) {
+    if (await _session?.signOut() == false) {
       throw const IdentityFailure(IdentityFailureCode.remoteSignOutUnconfirmed);
     }
   }
 
   @override
-  Future<void> dispose() async => _session.dispose();
+  Future<void> dispose() async => _session?.dispose();
 }

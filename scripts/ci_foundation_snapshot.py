@@ -66,6 +66,12 @@ def allowed_file(relative):
         and (
             (len(parts) == 4 and parts[3] in MANIFEST_FILES)
             or (len(parts) >= 5 and parts[3] in {"lib", "assets", "bin", "windows"})
+            # Flutter validates Android plugin entry points even for Web pub get.
+            or (
+                parts[3:6] == ("android", "src", "main")
+                and parts[6:7] in {("java",), ("kotlin",)}
+                and path.suffix in {".java", ".kt"}
+            )
         )
     )
 

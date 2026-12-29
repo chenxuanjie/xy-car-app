@@ -14,7 +14,7 @@ flutter run -d chrome
 flutter test
 ```
 
-开发运行默认使用进程内的测试服务，账号和密码均为 `demo`。正式构建默认使用现有 `xy_car_app` 账号服务。可用 `--dart-define=XY_CAR_LIVE_ACCOUNT=true` 在开发时连接正式服务，或设为 `false` 在 Release 构建中使用测试服务。
+开发和正式构建均使用 `xy_car_app` 账号服务。Web 通过同源 `/api/` 访问服务，本机使用 `pwsh -NoProfile -File scripts/start_vehicle_web.ps1 -Rebuild` 启动，访问 `http://127.0.0.1:8089/`。板端离线 Web 不提供账号登录。
 
 Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏主题」选择 CCY。点按顶栏 `LINK` 打开车辆连接弹窗。顶栏显示 WebSocket 往返延迟，尚未收到有效探测回包或断开时显示 `LINK —`。
 
@@ -30,7 +30,7 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 测量要求新版板端编码器与网关，以及支持 `RTCRtpScriptTransform`、`requestVideoFrameCallback` 的安全浏览器上下文（HTTPS 或 localhost）。关闭时不创建测量 Worker、不请求时钟校准。没有时间戳、画面停滞或平台不支持时显示对应状态，不生成替代毫秒数；原生播放器当前没有逐帧编码数据与显示时间接口，开启该选项会显示平台不支持。
 
-可用 `flutter run -d chrome --dart-define=XY_CAR_CCY_DEMO=true` 打开原有本地驾驶舱演示。点击 CCY 底栏的「设置」可切回经典主题。
+CCY 模块窗只显示已连接车辆上报的模块。点击 CCY 底栏的「设置」可切回经典主题。
 
 系统设置中的 Wi-Fi 页面共用当前车辆连接。在页面中可读实际 STA 和热点状态，编辑个人预设，或下发配置并在车端应用后确认。个人预设按服务地址、账号和车辆保存在本机。Windows 和 Android 可以选择在系统安全存储中记住密码。Web 配网时按次输入密码。
 
@@ -40,7 +40,9 @@ Web 窗口宽度达到 1280 逻辑像素时，可在「系统设置 → 宽屏�
 
 聊天主界面直接用 Foundation 的公共组件。宽屏使用桌面输入区，空间足够时停靠会话栏，窄屏用会话抽屉。系统设置跟随已选择的主题。经典主题使用 Foundation 默认设置，宽屏用分类标签，窄屏用账号卡和独立的 AI 服务页。CCY 主题使用切角分组卡片，窗口缩窄后改为单列。聊天中的「AI 服务设置」会定位到对应主题的配置界面。两套设置使用相同的账号、偏好和服务配置。
 
-供应商下拉包含 Loomex、OpenAI、DeepSeek 和自定义 OpenAI 兼容服务。自定义服务填写 HTTPS 基础地址和 API Key，点击「保存并检测」获取 `/models`，选择模型后再次检测 `/chat/completions`。选择 Loomex 并保存可恢复账号服务。Loomex 默认使用低推理强度和标准速度。NAS 的模型列表声明支持的选项后，可在聊天模型菜单或 AI 服务设置中修改。AI 配置可粘贴导入和复制导出，复制时默认省略 API Key。Web 依赖服务方的 CORS 配置，刷新后保留服务和模型等设置，自定义服务需重新填写 API Key。Android 和 Windows 将配置保存在系统安全存储。
+选择「默认AI服务」并保存即可使用当前账号，无需填写地址或 API Key。初始偏好为低推理强度和标准速度，可用选项由 NAS 的模型目录决定。模型、推理强度和速度按应用、账号服务地址和用户 ID 分开保存在本机，暂不跨设备同步。旧版未标明账号的默认服务偏好不会自动归入当前账号。旧模型下架后，助手会临时使用目录中的默认模型。
+
+供应商下拉还提供 OpenAI、DeepSeek 和自定义 OpenAI 兼容服务。填写 HTTPS 基础地址和 API Key，点击「保存并检测」获取 `/models`，选择模型后再次检测 `/chat/completions`。AI 配置支持粘贴导入和复制导出，默认服务始终省略地址和密钥，自定义服务默认省略密钥。Web 依赖服务方的 CORS 配置，刷新后保留服务和模型等设置，自定义服务需重新填写 API Key。Android 和 Windows 将自定义服务配置保存在系统安全存储。
 
 助手会话登录后复用共用 FastAPI 与 PowerSync 同步，访客历史只保存在本机。首次接入会迁移该账号原先的本地会话；账号、服务 origin 和应用各自隔离。离线时写入本机，恢复网络后由 PowerSync 上传。运行阶段、部分回答、失败重试和上下文摘要随会话保存。草稿、阅读位置与面板展开状态保存在当前设备。退出或切换账号前会等待保存，失败时保留会话。
 
@@ -93,3 +95,25 @@ XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，Fa
 ### Web 容器停止
 
 `xy-car-web` 使用 SIGQUIT，Nginx worker 最多等待 45 秒，Compose 给容器 60 秒。首次替换旧容器也应指定 60 秒停止超时。更新会断开长连接，更新后检查页面和车辆 WebSocket 重连。仅更新 Web 时保留同项目的视频中继和私有配置。
+
+
+## 局域网底盘配置联调
+
+在现有 Web 布局下，浏览器窗口至少需要 1280 逻辑像素宽。通过车辆连接面板填写 X5 的 IPv4 地址，或在本地联调构建时指定目标。以下命令使用 PowerShell，先将环境变量 XY_HOST 设为车端 IP。
+
+```powershell
+flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_CCY_DEFAULT=true --dart-define=XY_CAR_LAN_HOST=$env:XY_HOST
+flutter test --dart-define=XY_HOST=$env:XY_HOST test/chassis_lan_test.dart test/chassis_card_test.dart
+```
+
+用本机 HTTP 静态服务打开 build/web。CCY_DEFAULT 只决定未保存主题偏好时的初始值。若曾选经典主题，在系统设置的宽屏主题中选择 CCY。提供 XY_CAR_LAN_HOST 后网页将直连该车并展开 MOD，车端同源部署仍使用自身的 /ws。账号使用本地开发服务，底盘配置来自实车。此构建只用于本地联调，发布时省略以上联调参数。
+
+### Windows 多车联调
+
+首次或更新后从仓库根目录运行 `.\scripts\start_vehicle_web.ps1 -Rebuild`，复用此次构建时可省略 `-Rebuild`。需先安装 Flutter、获取项目依赖并准备 Python 3。打开 [本机地面站](http://127.0.0.1:8089/)，首次使用新版请按 Ctrl+F5。保持启动窗口运行。
+
+网页启动时读取一次车辆列表。打开顶部 LINK 后每 5 秒刷新一次。点击车辆名称优先尝试局域网，右侧云朵直接使用 WSS 中继。远程连接可查看模块。启用远程驾驶的车辆需要独立凭证。核对顶栏 WAN 后，在 M01 长按解除急停。方向按钮、WASD/QE、TRACK 和 1–30 RPM 调速与局域网共用同一套控制逻辑。松开会请求停车，超时或断线后须重新确认急停状态。标定和卡片编辑仍需局域网直连。车辆端需向同一服务报到，并使用不同 ID。
+
+本机构建省略 `XY_CAR_LAN_HOST`。列表经本机预览服务代理，`XY_CAR_PREVIEW_RELAY=true` 让回环地址上的网页直接连接车辆中继。不要把此构建部署到公网。
+
+打开 MOD 后自动读取一次，点击“读取配置”重新查询。P01 至 P06 显示最近一次配置快照。配置就绪与驱动器使能、实时在线状态相互独立。读取不触发扫描、绑定或运动。

@@ -294,6 +294,9 @@ V4-shape-mismatch     开关只能绑布尔参数，「velocity」是 number
 
 ## 12. 生产模块卡接入配置（2026-12-04）
 
+> 历史记录。驾驶舱演示已移除，旧角色清单和注册表已停用。当前实车卡片使用车辆上报的能力描述，详见 [模块配置](../docs/P1-module-configuration.md)。
+
+
 做法是**按角色灰度**，不是一次性替换：
 
 ```
@@ -304,9 +307,9 @@ ModuleCard.build
 
 | 文件 | 作用 |
 | --- | --- |
-| `assets/config/roles.json` | 角色 → 配置文件清单 |
-| `assets/config/chassis.capabilities.json` | `chassis_drive` 能做什么 |
-| `assets/config/chassis.layout.json` | 该角色的卡长什么样 |
+| `assets/config/roles.v2.json` | 角色 → 配置文件清单 |
+| `assets/config/chassis.v2.capabilities.json` | `chassis_drive` 能做什么 |
+| `assets/config/chassis.v2.layout.json` | 该角色的卡长什么样 |
 
 `ModuleCardView` 新增 `frameless` 模式：只出控件、不出切角外壳，供生产卡内嵌，避免「卡中卡」。
 

@@ -66,6 +66,7 @@ class _ConfigLivePageState extends State<ConfigLivePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // Preview must not take ownership of the production emergency button.
                       ListenableBuilder(
                         listenable: _runtime!,
                         builder: (context, _) => ModuleCardView(

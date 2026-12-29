@@ -89,7 +89,17 @@ class _GenBarState extends State<GenBar> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-              child: Center(child: EStopButton(store: widget.store)),
+              child: Center(
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    final status = ref.watch(ccyEStopStateProvider);
+                    return EStopButton(
+                      key: ValueKey(status.owner),
+                      store: widget.store,
+                    );
+                  },
+                ),
+              ),
             ),
           ],
         ),
@@ -112,7 +122,7 @@ class _GenBarState extends State<GenBar> {
           for (var i = 0; i < S.tabs.length; i++)
             Padding(padding: const EdgeInsets.only(right: 2), child: _tab(i)),
           const Spacer(),
-          if (!widget.store.isDemo) widget.videoActions,
+          widget.videoActions,
           const SizedBox(width: 12),
         ],
       ),
@@ -228,7 +238,7 @@ class _GenNowTab extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '> ${s.selectedIdentity == null ? S.noModule : '${s.selectedIdentity} / ${s.selectedBindState}'}',
+          '> ${s.selectedIdentity == null ? S.noModule : '${s.selectedIdentity} / ${s.selectedStatus}'}',
           style: mono(10, T.text2, ls: 0.4),
         ),
         const SizedBox(height: 6),
@@ -238,7 +248,6 @@ class _GenNowTab extends ConsumerWidget {
             _kv('RX', s.rxCount.toString()),
             _kv('TX', s.txCount.toString()),
             _kv('SEQ GAPS', s.seqGaps.toString()),
-            _kv('PENDING', s.pendingCount.toString()),
             _kv('RTT', rttMs == null ? '—' : '$rttMs ms'),
           ],
         ),
@@ -264,34 +273,13 @@ class _GenLogsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(ccyGenLogsProvider);
-    final live = s.liveTx;
-    final total = s.logs.length + (live != null ? 1 : 0);
+    final total = s.logs.length;
     if (total == 0) return Text(S.noLogs, style: sans(10.5, T.text3));
     return ListView.builder(
       padding: EdgeInsets.zero,
       itemCount: total,
       itemBuilder: (c, i) {
-        if (live != null && i == 0) {
-          return SizedBox(
-            height: 16,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 34,
-                  child: Text('TX~', style: mono(9, T.text3, ls: 0.8)),
-                ),
-                Expanded(
-                  child: Text(
-                    live,
-                    overflow: TextOverflow.ellipsis,
-                    style: mono(9.5, T.text2, ls: 0.2),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        final l = s.logs[live != null ? i - 1 : i];
+        final l = s.logs[i];
         return SizedBox(
           height: 16,
           child: Row(

@@ -9,16 +9,23 @@ class LayoutDraft extends ChangeNotifier {
     required this.capabilities,
     required Map<String, Object?> schemaJson,
     required Map<String, Object?> layoutJson,
+    this.cardId = 'main',
+    this.readouts,
+    this.fixedCount = 0,
     this.runtimeVersion = '1.0.0',
   }) : _schemaJson = schemaJson {
     _title = layoutJson['title'] as String? ?? capabilities.title;
     final layout = parseLayout(layoutJson);
-    if (layout.cards.isNotEmpty) {
-      _controls.addAll(layout.cards.first.controls);
-    }
+    final card = cardId == 'main'
+        ? layout.cards.firstOrNull
+        : layout.cards.where((c) => c.id == cardId).firstOrNull;
+    if (card != null) _controls.addAll(card.controls);
     _revalidate();
   }
 
+  final String cardId;
+  final int fixedCount;
+  final Set<String>? readouts;
   final Capabilities capabilities;
   final Map<String, Object?> _schemaJson;
   final String runtimeVersion;
@@ -39,6 +46,7 @@ class LayoutDraft extends ChangeNotifier {
 
   /// 当前 kind 可绑定的参数（按形状过滤），用于检查器的下拉。
   List<String> bindingsFor(String kind) {
+    if (kind == 'readout' && readouts != null) return readouts!.toList();
     return [
       for (final cap in capabilities.properties.values)
         if (_accepts(kind, cap)) cap.id,
@@ -65,15 +73,17 @@ class LayoutDraft extends ChangeNotifier {
     return bindingsFor(kind).firstOrNull;
   }
 
-  void add(String kind) {
-    final binding = _firstFreeBinding(kind);
+  void add(String kind, {String? bindTo}) {
+    if (readouts != null &&
+        (kind != 'readout' || !readouts!.contains(bindTo))) {
+      return;
+    }
+    final binding = bindTo ?? _firstFreeBinding(kind);
     _controls.add(
       ModuleControl(
         kind: kind,
         binding: kind == 'action' ? null : binding,
-        action: kind == 'action'
-            ? capabilities.actions.keys.firstOrNull
-            : null,
+        action: kind == 'action' ? capabilities.actions.keys.firstOrNull : null,
         label: kind == 'action'
             ? capabilities.actions.values.firstOrNull?.title
             : (binding == null
@@ -87,7 +97,8 @@ class LayoutDraft extends ChangeNotifier {
   }
 
   void removeAt(int index) {
-    if (index < 0 || index >= _controls.length) return;
+    if (index < fixedCount || index >= _controls.length) return;
+    if (readouts != null && _controls[index].kind != 'readout') return;
     _controls.removeAt(index);
     if (_selectedIndex != null && _selectedIndex! >= index) {
       _selectedIndex = _controls.isEmpty
@@ -101,7 +112,11 @@ class LayoutDraft extends ChangeNotifier {
   void move(int index, int delta) {
     final target = index + delta;
     if (index < 0 || index >= _controls.length) return;
-    if (target < 0 || target >= _controls.length) return;
+    if (index < fixedCount ||
+        target < fixedCount ||
+        target >= _controls.length) {
+      return;
+    }
     final item = _controls.removeAt(index);
     _controls.insert(target, item);
     _selectedIndex = target;
@@ -119,13 +134,16 @@ class LayoutDraft extends ChangeNotifier {
 
   void updateBinding(String? binding) {
     final index = _selectedIndex;
-    if (index == null) return;
+    if (index == null || index < fixedCount) return;
+    if (readouts != null && _controls[index].kind != 'readout') return;
     final control = _controls[index];
     _controls[index] = ModuleControl(
       kind: control.kind,
       binding: binding,
       action: control.action,
-      label: binding == null ? control.label : capabilities.properties[binding]?.title,
+      label: binding == null
+          ? control.label
+          : capabilities.properties[binding]?.title,
     );
     _revalidate();
     notifyListeners();
@@ -133,13 +151,16 @@ class LayoutDraft extends ChangeNotifier {
 
   void updateAction(String? actionId) {
     final index = _selectedIndex;
-    if (index == null) return;
+    if (index == null || index < fixedCount) return;
+    if (readouts != null && _controls[index].kind != 'readout') return;
     final control = _controls[index];
     _controls[index] = ModuleControl(
       kind: control.kind,
       binding: control.binding,
       action: actionId,
-      label: actionId == null ? control.label : capabilities.actions[actionId]?.title,
+      label: actionId == null
+          ? control.label
+          : capabilities.actions[actionId]?.title,
     );
     _revalidate();
     notifyListeners();
@@ -147,7 +168,8 @@ class LayoutDraft extends ChangeNotifier {
 
   void updateLabel(String? label) {
     final index = _selectedIndex;
-    if (index == null) return;
+    if (index == null || index < fixedCount) return;
+    if (readouts != null && _controls[index].kind != 'readout') return;
     final control = _controls[index];
     _controls[index] = ModuleControl(
       kind: control.kind,
@@ -171,7 +193,7 @@ class LayoutDraft extends ChangeNotifier {
     'title': _title,
     'cards': [
       {
-        'id': 'main',
+        'id': cardId,
         'controls': [
           for (final c in _controls)
             {

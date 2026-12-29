@@ -3,15 +3,13 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'transport.dart';
 
 final class WebSocketTransport implements Transport {
-  static const _connectTimeout = Duration(seconds: 5);
-
   WebSocketChannel? _channel;
 
   @override
   Future<void> open(Uri uri) async {
     final channel = WebSocketChannel.connect(uri);
     _channel = channel;
-    await channel.ready.timeout(_connectTimeout);
+    await channel.ready; // Store owns the route-specific handshake timeout.
   }
 
   @override

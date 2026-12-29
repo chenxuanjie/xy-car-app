@@ -5,8 +5,8 @@ import 'card_runtime.dart';
 /// 把真实 Store 的遥测映射成卡片能消费的运行时。
 /// id 约定与 assets/config/live.*.json 对应。
 class StoreCardRuntime extends CardRuntime {
-  StoreCardRuntime(this.store) {
-    store.addListener(_onStore);
+  StoreCardRuntime(this.store, {bool listen = true}) {
+    if (listen) store.addListener(_onStore);
   }
 
   final Store store;
@@ -67,32 +67,28 @@ class StoreCardRuntime extends CardRuntime {
   @override
   Map<String, double> pair(String id) => const {'low': 0, 'high': 1};
 
+  // 实车遥测预览只提供急停操作。驾驶控件由 DriveCardRuntime 实现。
   @override
-  void setNumber(String id, double value) {
-    store.send('set_param', {'key': id, 'value': value});
-  }
+  bool available(String id) =>
+      store.driveEmergency != null &&
+      const {'estop', 'clear_estop'}.contains(id);
+
+  @override
+  void setNumber(String id, double value) {}
 
   @override
   void setFlag(String id, bool value) {
-    if (id == 'estop') {
-      value ? store.eStop() : store.clearEStop();
-      return;
-    }
-    store.send('set_param', {'key': id, 'value': value});
+    if (id == 'estop') value ? store.eStop() : store.clearEStop();
   }
 
   @override
   void setText(String id, String value) {}
 
   @override
-  void setVector(String id, double x, double y) {
-    store.send('set_vector', {'key': id, 'x': x, 'y': y});
-  }
+  void setVector(String id, double x, double y) {}
 
   @override
-  void setPair(String id, double low, double high) {
-    store.send('set_range', {'key': id, 'low': low, 'high': high});
-  }
+  void setPair(String id, double low, double high) {}
 
   @override
   void run(String actionId) {
@@ -101,8 +97,6 @@ class StoreCardRuntime extends CardRuntime {
         store.eStop();
       case 'clear_estop':
         store.clearEStop();
-      default:
-        store.send('cmd', {'action': actionId});
     }
   }
 }

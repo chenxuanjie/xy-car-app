@@ -368,13 +368,17 @@ void main() {
         assistant.reset();
         await tester.pumpAndSettle();
         expect(workspace().history, isEmpty);
+        // Bob has no matching session. His catalog must not expose Alice's model.
+        expect(assistant.settingsSummary(routeContext), '默认AI服务');
         currentUser = null;
         assistant.reset();
         await tester.pumpAndSettle();
         expect(workspace().history, isEmpty);
+        expect(assistant.settingsSummary(routeContext), '默认AI服务');
         currentUser = 'alice';
         assistant.reset();
         await tester.pumpAndSettle();
+        expect(assistant.settingsSummary(routeContext), '默认AI服务 · gpt-6-sol');
         expect(workspace().current.state.threadId, thread);
         expect(
           workspace().current.state.messages.last.timestamp,
@@ -395,6 +399,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pumpAndSettle();
         expect(lastRun!['threadId'], thread);
+        expect(sentModel, 'gpt-6-sol');
+
         expect(
           (lastRun!['messages'] as List).map((message) => message['content']),
           ['检查连接', '连接诊断结果', '继续诊断'],
