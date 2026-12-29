@@ -15,3 +15,4 @@ COPY --link --from=web-layers /layers/media/ /
 COPY --link --from=web-layers /layers/app/ /
 COPY --link --from=web-layers /layers/etag/ /
 EXPOSE 8080
+CMD ["nginx", "-g", "daemon off; worker_shutdown_timeout 45s;"]
