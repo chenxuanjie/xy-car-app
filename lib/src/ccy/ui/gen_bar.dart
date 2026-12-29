@@ -89,7 +89,17 @@ class _GenBarState extends State<GenBar> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-              child: Center(child: EStopButton(store: widget.store)),
+              child: Center(
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    final status = ref.watch(ccyEStopStateProvider);
+                    return EStopButton(
+                      key: ValueKey(status.owner),
+                      store: widget.store,
+                    );
+                  },
+                ),
+              ),
             ),
           ],
         ),
@@ -228,7 +238,7 @@ class _GenNowTab extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '> ${s.selectedIdentity == null ? S.noModule : '${s.selectedIdentity} / ${s.selectedBindState}'}',
+          '> ${s.selectedIdentity == null ? S.noModule : '${s.selectedIdentity} / ${s.selectedStatus}'}',
           style: mono(10, T.text2, ls: 0.4),
         ),
         const SizedBox(height: 6),

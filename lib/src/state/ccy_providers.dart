@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../ccy/data/models.dart';
 import '../ccy/data/state.dart';
 import '../ccy/data/store.dart';
+import '../station/vehicle_discovery.dart' show VehicleRoute;
 import 'foundation_providers.dart' show noProviderRetry;
 import 'station_providers.dart';
 
@@ -106,7 +107,31 @@ class CcyMotionNotifier extends _CcyStoreSliceNotifier<CcyMotionSnapshot> {
       (motion: store.motion, stale: store.dataStale || store.motionAgeMs > 100);
 }
 
-typedef CcyEStopSnapshot = ({bool enabled, bool latched, bool pending});
+typedef CcyInventoryStatus = ({bool live, bool remotePreview, bool loaded});
+
+final ccyInventoryStatusProvider =
+    NotifierProvider<CcyInventoryStatusNotifier, CcyInventoryStatus>(
+      CcyInventoryStatusNotifier.new,
+      dependencies: [ccyStoreProvider],
+    );
+
+class CcyInventoryStatusNotifier
+    extends _CcyStoreSliceNotifier<CcyInventoryStatus> {
+  @override
+  CcyInventoryStatus readSlice(Store store) => (
+    live: !store.isDemo && store.connectedVehicleId != null,
+    remotePreview:
+        store.activeRoute == VehicleRoute.remote && !store.remoteDrive,
+    loaded: store.lastModulesAt != null,
+  );
+}
+
+typedef CcyEStopSnapshot = ({
+  void Function(bool)? owner,
+  bool enabled,
+  bool latched,
+  bool pending,
+});
 
 final ccyEStopStateProvider =
     NotifierProvider<CcyEStopStateNotifier, CcyEStopSnapshot>(
@@ -117,8 +142,9 @@ final ccyEStopStateProvider =
 class CcyEStopStateNotifier extends _CcyStoreSliceNotifier<CcyEStopSnapshot> {
   @override
   CcyEStopSnapshot readSlice(Store store) => (
-    enabled: store.canSendVehicleCommands,
-    latched: store.motion.estop,
+    owner: store.driveEmergency,
+    enabled: store.canSendVehicleCommands || store.driveEmergency != null,
+    latched: store.isDemo ? store.motion.estop : store.driveLatched,
     pending: store.isPending('estop') || store.isPending('clear_estop'),
   );
 }
@@ -176,7 +202,7 @@ class CcyAlertsNotifier extends _CcyStoreSliceNotifier<CcyAlertsSnapshot> {
 
 typedef CcyGenNowSnapshot = ({
   String? selectedIdentity,
-  String? selectedBindState,
+  String? selectedStatus,
   int rxCount,
   int txCount,
   int seqGaps,
@@ -196,7 +222,12 @@ class CcyGenNowNotifier extends _CcyStoreSliceNotifier<CcyGenNowSnapshot> {
     final selected = store.selected;
     return (
       selectedIdentity: selected?.identity,
-      selectedBindState: selected?.runtime.bindState,
+      selectedStatus:
+          !store.isDemo &&
+              store.connectedVehicleId != null &&
+              selected?.role == 'chassis_drive'
+          ? selected!.runtime.transport
+          : selected?.runtime.bindState,
       rxCount: store.rxCount,
       txCount: store.txCount,
       seqGaps: store.seqGaps,

@@ -104,7 +104,7 @@ void main() {
       await pumpEventQueue();
       expect(motionUpdates, 5);
 
-      // E-stop change notifies ccyEStopStateProvider once.
+      // A real vehicle uses the drive latch, not the generic telemetry bit.
       transport.emitFrame({
         'v': 1,
         'type': 'telemetry',
@@ -119,6 +119,8 @@ void main() {
         },
       });
       await pumpEventQueue();
+      expect(estopUpdates, 0);
+      store.updateDriveLatch(true);
       expect(estopUpdates, 1);
       expect(container.read(ccyEStopStateProvider).latched, isTrue);
 
@@ -193,25 +195,33 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final transport = _FakeCcyTransport();
+      late _FakeCcyTransport transport;
       final liveStore = Store(newTransport: () => transport);
 
-      await liveStore.connectVehicle(
-        VehicleSelection(
-          vehicleId: 'car-1',
-          routes: [
-            (route: VehicleRoute.lan, endpoint: Uri.parse('ws://10.0.0.2/ws')),
-          ],
-        ),
-      );
-      transport.replyPong(vehicleId: 'car-1');
-      transport.emitFrame({
-        'v': 1,
-        'type': 'device.status',
-        'vehicle_id': 'car-1',
-        'payload': {'temperature_c': 41.0},
-      });
-      await tester.pump();
+      Future<void> connectLive() async {
+        transport = _FakeCcyTransport();
+        await liveStore.connectVehicle(
+          VehicleSelection(
+            vehicleId: 'car-1',
+            routes: [
+              (
+                route: VehicleRoute.lan,
+                endpoint: Uri.parse('ws://10.0.0.2/ws'),
+              ),
+            ],
+          ),
+        );
+        transport.replyPong(vehicleId: 'car-1');
+        transport.emitFrame({
+          'v': 1,
+          'type': 'device.status',
+          'vehicle_id': 'car-1',
+          'payload': {'temperature_c': 41.0},
+        });
+        await tester.pump();
+      }
+
+      await connectLive();
 
       await tester.pumpWidget(
         ProviderScope(
@@ -233,8 +243,13 @@ void main() {
       await tester.pump();
 
       expect(find.text('Device temperature 41.0 °C'), findsOneWidget);
-      expect(find.text('暂无模块数据'), findsOneWidget);
+      expect(find.text('正在读取车体模块'), findsOneWidget);
       expect(find.byType(ModuleCard), findsNothing);
+
+      expect(find.text('查看演示模块'), findsNothing);
+      liveStore.disconnect();
+      await tester.pump();
+      expect(find.text('暂无模块数据'), findsOneWidget);
 
       // Enter demo mode: nested CcyStoreScope swaps to demo Store cleanly.
       await tester.tap(find.text('查看演示模块'));
@@ -244,12 +259,16 @@ void main() {
       expect(find.text('退出演示'), findsOneWidget);
       expect(find.byType(ModuleCard), findsNWidgets(7));
 
+      // The live source may reconnect while the demo is still visible.
+      await connectLive();
+      expect(find.byType(ModuleCard), findsNWidgets(7));
+
       // Exit demo mode: old demo Store disposes after scope unmount with no errors.
       await tester.tap(find.text('退出演示'));
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('暂无模块数据'), findsOneWidget);
+      expect(find.text('正在读取车体模块'), findsOneWidget);
       expect(find.byType(ModuleCard), findsNothing);
       expect(find.text('Device temperature 41.0 °C'), findsOneWidget);
 
@@ -334,6 +353,27 @@ void main() {
       await tester.tap(find.text('日志'));
       await tester.pump();
       expect(find.textContaining('OVERHEAT Motor hot'), findsOneWidget);
+
+      expect(find.text('急停未接入'), findsOneWidget);
+      final actions = <bool>[];
+      store.driveEmergency = actions.add;
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('急停'));
+      expect(actions, [true]);
+      store.updateDriveLatch(true);
+      await tester.pump();
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('解除急停·按住')),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      store.driveEmergency = null;
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await hold.up();
+      expect(find.text('急停未接入'), findsOneWidget);
+      expect(actions, [true]);
 
       await tester.pumpWidget(const SizedBox.shrink());
       store.dispose();

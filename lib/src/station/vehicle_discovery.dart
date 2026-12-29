@@ -75,18 +75,20 @@ final class DiscoveredVehicle {
 }
 
 final class VehicleDirectory {
-  VehicleDirectory(this.origin, {http.Client? client})
-    : _client = client ?? http.Client();
+  VehicleDirectory(this.origin, {http.Client? client, Uri? relayOrigin})
+    : _relayOrigin = relayOrigin ?? origin,
+      _client = client ?? http.Client();
 
   static const _requestTimeout = Duration(seconds: 4);
   final Uri origin;
+  final Uri _relayOrigin;
   final http.Client _client;
   Future<List<DiscoveredVehicle>>? _pendingLoad;
 
   Uri get listEndpoint => origin.resolve('/api/v1/vehicles');
 
-  Uri remoteSocket(String vehicleId) => origin.replace(
-    scheme: origin.scheme == 'https' ? 'wss' : 'ws',
+  Uri remoteSocket(String vehicleId) => _relayOrigin.replace(
+    scheme: _relayOrigin.scheme == 'https' ? 'wss' : 'ws',
     path: '/api/v1/client/ws',
     queryParameters: {'vehicle_id': vehicleId},
   );

@@ -22,7 +22,7 @@ class ModuleConfigRegistry {
 
   static final ModuleConfigRegistry instance = ModuleConfigRegistry._();
 
-  static const String manifestPath = 'assets/config/roles.json';
+  static const String manifestPath = 'assets/config/roles.v2.json';
 
   final Map<String, ModuleCardConfig> _byRole = {};
   bool _loaded = false;

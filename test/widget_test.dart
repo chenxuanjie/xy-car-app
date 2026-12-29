@@ -2743,6 +2743,17 @@ class _ProbeTransport implements Transport {
       );
       return;
     }
+    if (probe['type'] == 'drive.request' || probe['type'] == 'chassis.get') {
+      expectSync(probe['vehicle_id'], isNotEmpty);
+      _frames.add(jsonEncode({
+        'v': 1,
+        'type': probe['type'] == 'drive.request' ? 'drive.result' : 'chassis.result',
+        'id': probe['id'],
+        'ok': false,
+        'error': 'mcu_unavailable',
+      }));
+      return;
+    }
     if (probe['type'] == 'wifi.request') {
       final command = probe['cmd'] as String;
       _wifiRequestIds[command] = probe['id'] as String;

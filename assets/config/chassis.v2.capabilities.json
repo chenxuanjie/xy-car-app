@@ -1,0 +1,45 @@
+{
+  "id": "urn:xycar:role:chassis_drive",
+  "title": "麦轮驱动",
+  "version": 1,
+  "properties": {
+    "track": {"type":"vector2","title":"平移 / TRACK"},
+    "uptime_s": {"type":"integer","title":"下位机运行时间","unit":"s","readOnly":true},
+    "errors": {"type":"integer","title":"CAN 错误次数","readOnly":true},
+    "disable_failures": {"type":"integer","title":"失能发送失败次数","readOnly":true},
+    "revision": {"type":"integer","title":"绑定版本","readOnly":true},
+    "rtt_ms": {"type":"integer","title":"链路往返延迟","unit":"ms","readOnly":true},
+    "direction": {
+      "type": "string",
+      "title": "方向 · 车体坐标",
+      "enum": ["forward", "back", "left", "right", "ccw", "cw"],
+      "enumNames": ["前", "后", "左", "右", "左旋", "右旋"]
+    },
+    "v": {
+      "type": "number",
+      "title": "线速度 / V",
+      "unit": "m/s",
+      "readOnly": true
+    },
+    "w": {
+      "type": "number",
+      "title": "角速度 / W",
+      "unit": "rad/s",
+      "readOnly": true
+    },
+    "rpm": {
+      "type": "array",
+      "title": "轮速 / RPM"
+    }
+  },
+  "actions": {
+    "drive_hold": {"title": "按住运行 · 10 RPM", "danger": true, "hold": true},
+    "stop_now": {"title": "立即急停"},
+    "clear_latch": {"title": "解除急停", "hold": true},
+    "estop": {
+      "title": "急停 / E-STOP",
+      "danger": true,
+      "hold": true
+    }
+  }
+}

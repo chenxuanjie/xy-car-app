@@ -3,8 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../data/store.dart';
 
-/// 键盘：W/S 前后（匀速，不给加速度）、空格急停。
-/// A/D 与转向接口未定（ROS 侧待确认），暂不映射。
+/// W/S 仅用于演示。实车运动键由 M01 内的 DriveKeyboard 接收。
 class Hotkeys extends StatefulWidget {
   const Hotkeys({super.key, required this.store, required this.child});
   final Store store;
@@ -34,11 +33,11 @@ class _HotkeysState extends State<Hotkeys> {
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         final k = event.logicalKey;
-        if (k == LogicalKeyboardKey.keyW) {
+        if (widget.store.isDemo && k == LogicalKeyboardKey.keyW) {
           _speed(kStep);
           return KeyEventResult.handled;
         }
-        if (k == LogicalKeyboardKey.keyS) {
+        if (widget.store.isDemo && k == LogicalKeyboardKey.keyS) {
           _speed(-kStep);
           return KeyEventResult.handled;
         }

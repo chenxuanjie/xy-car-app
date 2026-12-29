@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'chassis_motion.dart';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../station/vehicle_discovery.dart';
@@ -60,6 +63,8 @@ class Store extends ChangeNotifier {
   static const _probeTimeout = Duration(seconds: 3);
   static const _lanSelectionTimeout = Duration(milliseconds: 1500);
   static const _connectionTimeout = Duration(seconds: 5);
+  // A cold WSS handshake through a proxy can outlast a local connection.
+  static const _relayHandshakeTimeout = Duration(seconds: 12);
   static const _retryDelay = Duration(milliseconds: 1500);
   static const _retryRouteTimeout = Duration(seconds: 3);
   static const _deviceTemperatureTimeout = Duration(seconds: 15);
@@ -80,6 +85,14 @@ class Store extends ChangeNotifier {
   CameraCaptureMode? get captureMode => _captureMode;
   int get vehicleSelectionRevision => _vehicleSelectionRevision;
   String? linkError;
+  Future<String?> Function(String vehicle)? requestDriverKey;
+  void Function(String message)? onDriverDenied;
+  bool _authorizing = false;
+  Hmac? _driveMac;
+  int _driveSeq = 0;
+  bool _signedDrive = false;
+  bool get remoteDrive => _signedDrive && activeRoute == VehicleRoute.remote;
+
   bool dataStale = true;
 
   List<ModuleVm> _modules = const [];
@@ -94,6 +107,7 @@ class Store extends ChangeNotifier {
   List<LogVm> get logs => _logSnapshot ??= List.unmodifiable(_logs);
   final List<PendingCmd> pending = [];
 
+  Timer? _inventoryRetry;
   String? selectedId;
   int seqGaps = 0;
   int rxCount = 0;
@@ -226,9 +240,11 @@ class Store extends ChangeNotifier {
     _t = t;
     link = Link.connecting;
     linkError = null;
-    final timeout = _routes.length > 1 && candidate.route == VehicleRoute.lan
-        ? _lanSelectionTimeout
-        : _connectionTimeout;
+    final timeout = switch (candidate.route) {
+      VehicleRoute.remote => _relayHandshakeTimeout,
+      VehicleRoute.lan when _routes.length > 1 => _lanSelectionTimeout,
+      _ => _connectionTimeout,
+    };
     _connectionDeadline = Timer(timeout, () {
       if (!identical(_t, t)) return;
       linkError = '连接或首个延迟探测超时';
@@ -269,6 +285,11 @@ class Store extends ChangeNotifier {
     link = Link.connected;
     log('SYS', 'connected ${_routes[_routeIndex].endpoint}');
     _startTicker();
+    if (!isDemo && (activeRoute == VehicleRoute.lan || remoteDrive)) {
+      unawaited(_lockOnConnect(transport));
+    } else if (!isDemo && activeRoute == VehicleRoute.remote) {
+      unawaited(_discover(transport));
+    }
     if (!isDemo) {
       _probeTimer = Timer.periodic(
         _probeInterval,
@@ -312,6 +333,10 @@ class Store extends ChangeNotifier {
   }
 
   void _closeTransport() {
+    _inventoryRetry?.cancel();
+    _driveEmergency = null;
+    driveLatched = false;
+    _driveKey = _challenge = null;
     final transport = _t;
     _t = null;
     _sub?.cancel().ignore();
@@ -322,6 +347,10 @@ class Store extends ChangeNotifier {
     _connectionDeadline?.cancel();
     _deviceTemperatureDeadline?.cancel();
     _activeProbe = null;
+    _authorizing = false;
+    _signedDrive = false;
+    _driveMac = null;
+    _driveSeq = 0;
     _rttMs = null;
     _deviceTemperature = null;
     _captureMode = null;
@@ -330,6 +359,7 @@ class Store extends ChangeNotifier {
     dataStale = true;
     motion = MotionState.empty;
     linkState = LinkState.empty;
+    _chassisSnapshot = null;
     _modules = const [];
     _alerts = const [];
     selectedId = null;
@@ -510,6 +540,146 @@ class Store extends ChangeNotifier {
     },
   );
 
+  void Function(bool latch)? _driveEmergency;
+  void Function(bool latch)? get driveEmergency => _driveEmergency;
+  set driveEmergency(void Function(bool latch)? handler) {
+    if (_driveEmergency == handler) return;
+    _driveEmergency = handler;
+    // Cards can mount or unmount during a widget build.
+    scheduleMicrotask(() {
+      if (!_disposed && _driveEmergency == handler) notifyListeners();
+    });
+  }
+
+  String? _driveKey, _challenge;
+  bool driveLatched = false;
+
+  Future<void> _lockOnConnect(Transport transport) async {
+    try {
+      final reply = await driveRequest('estop', 0, 0, 'idle');
+      if (identical(_t, transport) && reply['estop'] == true) {
+        updateDriveLatch(true);
+      }
+    } catch (_) {
+      if (identical(_t, transport)) log('ERR', '连接急停未确认', bad: true);
+    }
+    await _discover(transport);
+  }
+
+  Future<void> _discover(Transport transport) async {
+    if (_disposed || !identical(_t, transport)) return;
+    try {
+      await readChassis();
+    } catch (_) {
+      if (_disposed || !identical(_t, transport)) return;
+      if (activeRoute == VehicleRoute.remote) {
+        log('SYS', '远程连接未返回模块清单');
+        return;
+      }
+      _inventoryRetry = Timer(const Duration(seconds: 2), () => _discover(transport));
+    }
+  }
+
+  void updateDriveLatch(bool value) {
+    if (driveLatched == value) return;
+    driveLatched = value;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> driveRequest(String op, int revision, int tick, String direction, {ChassisMotion? motion, int? rpm}) async {
+    final id = connectedVehicleId;
+    if (id == null || isDemo || (activeRoute == VehicleRoute.remote && !remoteDrive)) {
+      throw const GatewayRequestException('local_vehicle_required');
+    }
+    final transport = _t;
+    if (op == 'estop') _driveKey = _challenge = null;
+    final fields = <String, Object?>{
+      if (motion != null) ...motion.toJson(),
+      'rpm': ?rpm,
+      if (_driveKey != null) 'key': _driveKey,
+      if (op == 'clear') 'challenge': _challenge,
+      'vehicle_id': id, 'op': op, 'revision':revision, 'tick':tick, 'direction':direction,
+    };
+    final Map<String, dynamic> response;
+    if (remoteDrive) {
+      final mac = _driveMac!;
+      final seq = ++_driveSeq;
+      final body = jsonEncode({...fields, 'type':'drive.request', 'seq':seq});
+      final frame = await _request('drive.signed', {
+        'body': body, 'proof': mac.convert(utf8.encode('request|$body')).toString(),
+      });
+      final encoded = frame['body'];
+      if (encoded is! String ||
+          mac.convert(utf8.encode('reply|$encoded')).toString() != frame['proof']) {
+        throw const GatewayRequestException('invalid_signature');
+      }
+      response = jsonDecode(encoded) as Map<String, dynamic>;
+      if (response['seq'] != seq || _driveSeq != seq) {
+        throw const GatewayRequestException('stale_reply');
+      }
+    } else {
+      response = await _request('drive.request', fields);
+    }
+    if (!identical(transport, _t) || id != connectedVehicleId || response['vehicle_id'] != id) {
+      throw const GatewayRequestException('vehicle_mismatch');
+    }
+    if (response['estop'] == true) _driveKey = null;
+    _challenge = response['challenge'] as String?;
+    if (op == 'clear') _driveKey = response['key'] as String?;
+    return response;
+  }
+
+  Future<Map<String, dynamic>> wheelSetup(
+    String op, int revision, {String? token, String? port, List<dynamic>? confirm}
+  ) async {
+    final id = connectedVehicleId;
+    final selection = vehicleSelectionRevision;
+    if (id == null || isDemo || activeRoute != VehicleRoute.lan) {
+      throw const GatewayRequestException('local_vehicle_required');
+    }
+    final result = await _request('wheel.request', {
+      'vehicle_id': id, 'op': op, 'revision': revision,
+      'token': ?token,
+      'port': ?port,
+      'confirm': ?confirm,
+    });
+    if (result['vehicle_id'] != id || id != connectedVehicleId ||
+        selection != vehicleSelectionRevision) {
+      throw const GatewayRequestException('vehicle_mismatch');
+    }
+    return result;
+  }
+
+  Map<String, dynamic>? _chassisSnapshot;
+  Map<String, dynamic>? get chassisSnapshot => _chassisSnapshot;
+
+  Future<Map<String, dynamic>> readChassis() async {
+    final id = connectedVehicleId;
+    if (id == null || isDemo) throw const GatewayRequestException('not_connected');
+    final transport = _t;
+    final result = await _request('chassis.get', {'vehicle_id': id});
+    if (!identical(_t, transport) || result['vehicle_id'] != id || connectedVehicleId != id) {
+      throw const GatewayRequestException('vehicle_mismatch');
+    }
+    final inventory = result['modules'];
+    if (inventory is! List) throw const FormatException('缺少模块清单');
+    final ids = <String>{};
+    var drives = 0;
+    for (final row in inventory) {
+      final name = row['module_identity'];
+      if (name is! String || name.isEmpty || !ids.add(name)) {
+        throw const FormatException('模块标识异常');
+      }
+      if (row['module_role'] == 'chassis_drive') drives++;
+    }
+    if (drives > 1) throw const FormatException('底盘角色冲突');
+    _applyModules(result);
+    _chassisSnapshot = result;
+    lastModulesAt = DateTime.now();
+    notifyListeners();
+    return result;
+  }
+
   Future<Map<String, dynamic>> _request(
     String type,
     Map<String, Object?> fields,
@@ -586,6 +756,7 @@ class Store extends ChangeNotifier {
     _activeProbe = null;
     _rttMs = (probe.elapsedMicroseconds / 1000).round();
     if (link == Link.connecting) {
+      _signedDrive = envelope.remoteDrive && _driveMac != null;
       _markConnected(_t!);
     } else {
       notifyListeners();
@@ -705,8 +876,58 @@ class Store extends ChangeNotifier {
     return id;
   }
 
-  void eStop() => send('estop', const {});
-  void clearEStop() => send('clear_estop', const {});
+  void eStop() {
+    if (isDemo) { send('estop', const {}); } else { driveEmergency?.call(true); }
+  }
+  void clearEStop() {
+    if (isDemo) { send('clear_estop', const {}); } else { driveEmergency?.call(false); }
+  }
+
+  void _denyDriver(String message) {
+    disconnect();
+    linkError = message;
+    onDriverDenied?.call(message);
+  }
+
+  Future<void> _authenticateDriver(Envelope e, Transport transport) async {
+    final vehicle = connectedVehicleId ?? _vehicleId;
+    final nonce = e.payload['nonce'];
+    if (_authorizing || vehicle == null || e.vehicleId != vehicle ||
+        nonce is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(nonce)) {
+      _denyDriver('车辆凭证请求无效');
+      return;
+    }
+    _authorizing = true;
+    _connectionDeadline?.cancel();
+    _probeDeadline?.cancel();
+    String? key;
+    try {
+      key = (await requestDriverKey?.call(vehicle))?.trim();
+    } catch (_) {
+      if (!_disposed && identical(_t, transport)) _denyDriver('无法打开驾驶凭证窗口');
+      return;
+    }
+    if (_disposed || !identical(_t, transport)) return;
+    if (key == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(key)) {
+      _denyDriver(key == null ? '已取消连接' : '驾驶凭证格式错误');
+      return;
+    }
+    final session = Hmac(sha256, utf8.encode(key))
+        .convert(utf8.encode('xy-drive-v1|$vehicle|$nonce')).toString();
+    _driveMac = Hmac(sha256, utf8.encode(session));
+    final proof = Hmac(sha256, utf8.encode(key))
+        .convert(utf8.encode('xy-driver-v1|$vehicle|$nonce')).toString();
+    _activeProbe = Stopwatch()..start();
+    _probeDeadline = Timer(_probeTimeout, () => _probeTimedOut(transport));
+    try {
+      transport.send(jsonEncode({
+        'v': _protocolVersion, 'type': 'ping', 'id': _probeId, 'proof': proof,
+      }));
+      txCount++;
+    } on StateError {
+      _onClosed(transport);
+    }
+  }
 
   void _onRaw(String raw) {
     rxCount++;
@@ -714,6 +935,18 @@ class Store extends ChangeNotifier {
     final e = Envelope.parse(raw);
     if (e == null) {
       log('ERR', 'bad frame', bad: true);
+      return;
+    }
+    if (!isDemo && e.version == _protocolVersion && e.type == 'driver.denied') {
+      _denyDriver(e.error == 'vehicle_busy'
+          ? '车辆已被占用，请等当前用户断开后再连接'
+          : '驾驶凭证无效或已过期，请重新连接');
+      return;
+    }
+    if (!isDemo && e.version == _protocolVersion && e.type == 'driver.challenge' &&
+        link == Link.connecting && _routes[_routeIndex].route == VehicleRoute.remote &&
+        e.id == _probeId && _t != null) {
+      unawaited(_authenticateDriver(e, _t!));
       return;
     }
     if (e.type == 'pong') {
@@ -754,7 +987,10 @@ class Store extends ChangeNotifier {
       }
       return;
     }
-    if ((e.type == 'wifi.result' ||
+    if ((e.type == 'drive.result' ||
+            e.type == 'chassis.result' ||
+            e.type == 'wheel.result' ||
+            e.type == 'wifi.result' ||
             e.type == 'video.status' ||
             e.type == 'camera.mode.result' ||
             e.type == 'clock.result') &&

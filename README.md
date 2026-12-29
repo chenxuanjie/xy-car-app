@@ -93,3 +93,25 @@ XY-CAR Web 的 GHCR 发布固定使用 `ghcr.io/chenxuanjie/xy-car-app:nas`，Fa
 ### Web 容器停止
 
 `xy-car-web` 使用 SIGQUIT，Nginx worker 最多等待 45 秒，Compose 给容器 60 秒。首次替换旧容器也应指定 60 秒停止超时。更新会断开长连接，更新后检查页面和车辆 WebSocket 重连。仅更新 Web 时保留同项目的视频中继和私有配置。
+
+
+## 局域网底盘配置联调
+
+在现有 Web 布局下，浏览器窗口至少需要 1280 逻辑像素宽。通过车辆连接面板填写 X5 的 IPv4 地址，或在本地联调构建时指定目标。以下命令使用 PowerShell，先将环境变量 XY_HOST 设为车端 IP。
+
+```powershell
+flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dart-define=XY_CAR_CCY_DEFAULT=true --dart-define=XY_CAR_LAN_HOST=$env:XY_HOST --dart-define=XY_CAR_LIVE_ACCOUNT=false
+flutter test --dart-define=XY_HOST=$env:XY_HOST test/chassis_lan_test.dart test/chassis_card_test.dart
+```
+
+用本机 HTTP 静态服务打开 build/web。CCY_DEFAULT 只决定未保存主题偏好时的初始值。若曾选经典主题，在系统设置的宽屏主题中选择 CCY。提供 XY_CAR_LAN_HOST 后网页将直连该车并展开 MOD，车端同源部署仍使用自身的 /ws。账号使用本地开发服务，底盘配置来自实车。此构建只用于本地联调，发布时省略以上联调参数。
+
+### Windows 多车联调
+
+首次或更新后从仓库根目录运行 `.\scripts\start_vehicle_web.ps1 -Rebuild`，复用此次构建时可省略 `-Rebuild`。需先安装 Flutter、获取项目依赖并准备 Python 3。打开 [本机地面站](http://127.0.0.1:8089/)，首次使用新版请按 Ctrl+F5。保持启动窗口运行。
+
+网页启动时读取一次车辆列表。打开顶部 LINK 后每 5 秒刷新一次。点击车辆名称优先尝试局域网，右侧云朵直接使用 WSS 中继。远程连接可查看模块。启用远程驾驶的车辆需要独立凭证。核对顶栏 WAN 后，在 M01 长按解除急停。方向按钮、WASD/QE、TRACK 和 1–30 RPM 调速与局域网共用同一套控制逻辑。松开会请求停车，超时或断线后须重新确认急停状态。标定和卡片编辑仍需局域网直连。车辆端需向同一服务报到，并使用不同 ID。
+
+本机构建省略 `XY_CAR_LAN_HOST`。列表经本机预览服务代理，`XY_CAR_PREVIEW_RELAY=true` 让回环地址上的网页直接连接车辆中继。不要把此构建部署到公网。
+
+打开 MOD 后自动读取一次，点击“读取配置”重新查询。P01 至 P06 显示最近一次配置快照。配置就绪与驱动器使能、实时在线状态相互独立。读取不触发扫描、绑定或运动。

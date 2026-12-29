@@ -248,7 +248,7 @@ class _StationSettingsPage extends ConsumerWidget {
           Icons.design_services_outlined,
           '布局设计器',
           'Layout designer',
-          (_) => const ConfigDesignerPage(),
+          (_) => ConfigDesignerPage(store: store),
           summary: (context) => localized(
             context,
             '增删排序 + 实时校验 + 导出 JSON',

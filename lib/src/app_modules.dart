@@ -178,7 +178,9 @@ final class StationModules {
           id: wideWebThemePreference,
           segmented: true,
           title: (context) => localized(context, '宽屏主题', 'Wide-screen theme'),
-          defaultValue: 'classic',
+          defaultValue: const bool.fromEnvironment('XY_CAR_CCY_DEFAULT')
+              ? 'ccy'
+              : 'classic',
           choices: {
             'classic': (context) => localized(context, '经典', 'Classic'),
             'ccy': (_) => 'CCY',
@@ -295,6 +297,12 @@ final class StationModules {
         source,
         VehicleDirectory(
           kIsWeb ? Uri.parse(Uri.base.origin) : Uri.parse(xyCarVehicleOrigin),
+          // The loopback preview proxies HTTP only. Use the NAS for WSS.
+          relayOrigin: kIsWeb &&
+                  const bool.fromEnvironment('XY_CAR_PREVIEW_RELAY') &&
+                  const {'localhost', '127.0.0.1', '::1'}.contains(Uri.base.host)
+              ? Uri.parse(xyCarVehicleOrigin)
+              : null,
           client: vehicleDiscoveryClient,
         ),
         assistant,

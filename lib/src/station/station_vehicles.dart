@@ -118,7 +118,10 @@ final class StationVehicles extends ChangeNotifier {
       (_waitingForStartupConnection &&
           saved.vehicles.values.any((vehicle) => vehicle.autoConnect));
 
-  void start() => _updatePolling(refreshNow: true);
+  void start() {
+    _updatePolling();
+    unawaited(refresh());
+  }
 
   void monitorOnline(bool enabled) {
     if (enabled == _monitorOnline || onlineMonitor == null) return;

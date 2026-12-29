@@ -244,6 +244,7 @@ class _StationState extends ConsumerState<_Station> {
   static const _desktopMinimumWidth = 960.0;
 
   StationModules get _modules => ref.read(stationModulesProvider);
+  late final Store _driverStore;
   Store get _vehicleLink => ref.read(vehicleStoreProvider);
   StationVehicles get _vehicles => ref.read(stationVehiclesProvider);
   final _videoKey = GlobalKey<VehicleVideoState>();
@@ -277,10 +278,28 @@ class _StationState extends ConsumerState<_Station> {
     // before startup callbacks trigger identity/vehicle changes.
     ref.read(stationMissionProvider);
     ref.read(videoZoomProvider);
+    _driverStore = _vehicleLink;
+    _driverStore.requestDriverKey = _requestDriverKey;
+    _driverStore.onDriverDenied = (message) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(_navigatorContext)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(ref.read(identityControllerProvider).initialize());
-      if (isBoardWeb) {
+      const lanHost = String.fromEnvironment('XY_CAR_LAN_HOST');
+      if (kIsWeb && !isBoardWeb && lanHost.isNotEmpty) {
+        _vehicles.connect(
+          VehicleSelection(
+            vehicleId: null,
+            routes: [
+              (route: VehicleRoute.lan, endpoint: vehicleSocket(lanHost)),
+            ],
+          ),
+        );
+      } else if (isBoardWeb) {
         _vehicles.connect(_boardVehicle);
       } else {
         _vehicles.start();
@@ -306,6 +325,44 @@ class _StationState extends ConsumerState<_Station> {
     );
   }
 
+  Future<String?> _requestDriverKey(String vehicle) async {
+    if (!mounted) return null;
+    var key = '';
+    return showDialog<String>(
+      context: _navigatorContext,
+      builder: (dialog) => AlertDialog(
+        title: const Text('远程驾驶授权'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$vehicle · 单车独占 · 连接后请手动解除急停'),
+            const SizedBox(height: 12),
+            TextField(
+              autofocus: true,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: '驾驶凭证（60 秒内输入）'),
+              onChanged: (value) => key = value,
+              onSubmitted: (value) => Navigator.pop(dialog, value),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, key),
+            child: const Text('验证并连接'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void didUpdateWidget(_Station oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -326,6 +383,8 @@ class _StationState extends ConsumerState<_Station> {
 
   @override
   void dispose() {
+    _driverStore.requestDriverKey = null;
+    _driverStore.onDriverDenied = null;
     _notificationLifecycle?.dispose();
     _fullscreenFocus.dispose();
     if (_cameraFullscreen) unawaited(_browserFullscreen.exit());
