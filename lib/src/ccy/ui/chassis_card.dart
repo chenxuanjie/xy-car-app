@@ -272,7 +272,7 @@ class _SnapshotState extends State<_Snapshot> with WidgetsBindingObserver {
         }
         setState(() => busy = false);
         _refreshAfterLoad = false;
-        if (!preview && drive == null && !widget.store.isDemo) {
+        if (!preview && drive == null) {
           _retry = Timer(const Duration(seconds: 2), _refresh);
         }
       }

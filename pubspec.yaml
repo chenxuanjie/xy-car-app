@@ -57,7 +57,6 @@ flutter:
     - assets/config/
     - assets/video/
     - assets/icons/station/
-    - assets/ccy/img/
     - assets/ccy/svg/
     - assets/fonts/LICENSE-Roboto.txt
     - path: assets/fonts/NotoSansSC-Regular.woff2

@@ -20,7 +20,6 @@ class TopBar extends StatelessWidget {
     required this.store,
     required this.onThemeSettings,
     required this.onVehicleSettings,
-    required this.onExitDemo,
     required this.openInfo,
     required this.openMods,
     required this.openGen,
@@ -34,7 +33,6 @@ class TopBar extends StatelessWidget {
   final Store store;
   final VoidCallback onThemeSettings;
   final VoidCallback onVehicleSettings;
-  final VoidCallback onExitDemo;
   final bool openInfo;
   final bool openMods;
   final bool openGen;
@@ -132,26 +130,13 @@ class TopBar extends StatelessWidget {
                 ],
                 _ModeSwitch(mode: mode, onChanged: onMode),
                 const SizedBox(width: 14),
-                if (store.isDemo)
-                  Tooltip(
-                    message: S.backToVehicle,
-                    child: Pressable(
-                      onPressed: onExitDemo,
-                      builder: (context, state) => _chip(
-                        tint: T.warn,
-                        hovered: state.hovered,
-                        child: Text(S.exitDemo, style: mono(9.5, T.warn)),
-                      ),
-                    ),
-                  )
-                else
-                  Tooltip(
-                    message: '车辆连接',
-                    child: Pressable(
-                      onPressed: onVehicleSettings,
-                      builder: (_, _) => const _TopBarLinkChip(),
-                    ),
+                Tooltip(
+                  message: '车辆连接',
+                  child: Pressable(
+                    onPressed: onVehicleSettings,
+                    builder: (_, _) => const _TopBarLinkChip(),
                   ),
+                ),
                 const SizedBox(width: 8),
                 const _TopBarTemperatureChip(),
                 const SizedBox(width: 8),

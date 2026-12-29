@@ -20,12 +20,10 @@ class ModsWindow extends StatefulWidget {
   const ModsWindow({
     super.key,
     required this.store,
-    required this.onOpenDemo,
     this.width = L.modsW,
     this.height = L.modsH,
   });
   final Store store;
-  final VoidCallback onOpenDemo;
   final double width;
   final double height;
 
@@ -115,23 +113,13 @@ class _ModsWindowState extends State<ModsWindow> {
               title: S.modules,
               dimmed: stale,
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      inventory.remotePreview
-                          ? '远程只读 · 暂无模块数据'
-                          : live && !inventory.loaded
-                          ? '正在读取车体模块'
-                          : S.noModuleData,
-                      style: sans(12, T.text2),
-                    ),
-                    if (!store.isDemo && !live)
-                      TextButton(
-                        onPressed: widget.onOpenDemo,
-                        child: const Text(S.openDemoModules),
-                      ),
-                  ],
+                child: Text(
+                  inventory.remotePreview
+                      ? '远程只读 · 暂无模块数据'
+                      : live && !inventory.loaded
+                      ? '正在读取车体模块'
+                      : S.noModuleData,
+                  style: sans(12, T.text2),
                 ),
               ),
             );

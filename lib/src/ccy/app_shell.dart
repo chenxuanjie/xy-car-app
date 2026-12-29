@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../state/ccy_providers.dart';
@@ -23,9 +21,8 @@ class AppShell extends StatefulWidget {
     required this.onThemeSettings,
     required this.onVehicleSettings,
     this.onAssistant,
-    required this.onToggleDemo,
-    this.demoMods = false,
-    this.demoMode = 'play',
+    this.initiallyShowModules = false,
+    this.mode = 'play',
     this.onModeChanged,
   });
   final Store store;
@@ -35,9 +32,8 @@ class AppShell extends StatefulWidget {
   final VoidCallback onThemeSettings;
   final VoidCallback onVehicleSettings;
   final VoidCallback? onAssistant;
-  final VoidCallback onToggleDemo;
-  final bool demoMods;
-  final String demoMode;
+  final bool initiallyShowModules;
+  final String mode;
   final ValueChanged<String>? onModeChanged;
 
   @override
@@ -46,18 +42,18 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   bool _showInfo = true;
-  late bool _showMods = widget.demoMods;
+  late bool _showMods = widget.initiallyShowModules;
   bool _showGen = true;
 
   Size _genSize = const Size(L.genDefaultW, L.genDefaultH);
   bool _genTouched = false;
 
-  late String _mode = widget.demoMode;
+  late String _mode = widget.mode;
 
   @override
   void didUpdateWidget(AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.demoMode != widget.demoMode) _mode = widget.demoMode;
+    if (oldWidget.mode != widget.mode) _mode = widget.mode;
   }
 
   List<String> _z = <String>['info', 'gen', 'mods'];
@@ -190,7 +186,7 @@ class _AppShellState extends State<AppShell> {
                 // Keep the video element mounted while moving it between modes.
                 Positioned.fromRect(
                   rect: videoBounds,
-                  child: ClipRect(child: _videoForMode(monitoring)),
+                  child: ClipRect(child: widget.video),
                 ),
                 // 画布永远钉在窗口左上角：顶栏才会紧贴顶部。
                 // 不做居中——居中会让整块 HUD 在宽/高窗口里往下、往右漂。
@@ -220,7 +216,6 @@ class _AppShellState extends State<AppShell> {
                                   onThemeSettings: widget.onThemeSettings,
                                   onVehicleSettings: widget.onVehicleSettings,
                                   onAssistant: widget.onAssistant,
-                                  onExitDemo: widget.onToggleDemo,
                                   openInfo: _showInfo,
                                   openMods: _showMods,
                                   openGen: _showGen,
@@ -252,76 +247,6 @@ class _AppShellState extends State<AppShell> {
       },
     );
   }
-
-  Widget _videoForMode(bool monitoring) {
-    if (!widget.store.isDemo) return widget.video;
-    return monitoring ? _demoMonitorVideo() : _demoBackdrop();
-  }
-
-  Widget _demoBackdrop() => Stack(
-    fit: StackFit.expand,
-    children: [
-      Image.asset(
-        'assets/ccy/img/feed.jpg',
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.medium,
-      ),
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.04),
-            radius: 1.24,
-            colors: [Color(0x0005080B), Color(0x3D05080B)],
-            stops: [0.46, 1.0],
-          ),
-        ),
-      ),
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0x4D05080B),
-              Color(0x0005080B),
-              Color(0x0005080B),
-              Color(0x4205080B),
-            ],
-            stops: [0.0, 0.15, 0.80, 1.0],
-          ),
-        ),
-      ),
-    ],
-  );
-
-  Widget _demoMonitorVideo() => Stack(
-    fit: StackFit.expand,
-    children: [
-      ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Image.asset(
-          'assets/ccy/img/feed.jpg',
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.low,
-        ),
-      ),
-      Image.asset(
-        'assets/ccy/img/feed.jpg',
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-      ),
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.04),
-            radius: 1.24,
-            colors: [Color(0x0005080B), Color(0x3D05080B)],
-            stops: [0.46, 1.0],
-          ),
-        ),
-      ),
-    ],
-  );
 
   Widget _floating(
     String name,
@@ -366,7 +291,7 @@ class _AppShellState extends State<AppShell> {
         }),
       );
     } else if (name == 'mods' && _showMods) {
-      content = ModsWindow(store: store, onOpenDemo: widget.onToggleDemo);
+      content = ModsWindow(store: store);
       grabH = 40;
       w = L.modsW;
       h = L.modsH;
@@ -448,12 +373,7 @@ class _AppShellState extends State<AppShell> {
         key: const ValueKey('mon-mods'),
         left: L.monPad,
         top: L.monMainTop,
-        child: ModsWindow(
-          store: store,
-          onOpenDemo: widget.onToggleDemo,
-          width: L.monModsW,
-          height: mainH,
-        ),
+        child: ModsWindow(store: store, width: L.monModsW, height: mainH),
       ),
     ];
   }

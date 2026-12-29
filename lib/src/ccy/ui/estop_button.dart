@@ -71,18 +71,16 @@ class _EStopButtonState extends State<EStopButton> {
   @override
   Widget build(BuildContext context) {
     final s = widget.store;
-    final enabled = s.canSendVehicleCommands || s.driveEmergency != null;
-    final latched = s.isDemo ? s.motion.estop : s.driveLatched;
-    final pending = s.isPending('estop') || s.isPending('clear_estop');
-    final base = latched ? T.warn : T.danger;
-    final bg = pending ? base.withValues(alpha: 0.45) : base;
+    final enabled = s.driveEmergency != null;
+    final latched = s.driveLatched;
+    final bg = latched ? T.warn : T.danger;
 
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (e) {
-          if (!enabled || pending) return;
+          if (!enabled) return;
           if (!latched) {
             s.eStop();
             setState(() {});
@@ -105,7 +103,7 @@ class _EStopButtonState extends State<EStopButton> {
           if (_hold) _cancelHold();
         },
         child: Opacity(
-          opacity: !enabled || pending ? 0.55 : 1,
+          opacity: !enabled ? 0.55 : 1,
           child: SizedBox(
             width: 186,
             height: 48,

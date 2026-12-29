@@ -1,15 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/ccy_providers.dart';
-import '../config/config_registry.dart';
-import '../config/module_card_view.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme/tokens.dart';
 import '../theme/type.dart';
-import 'card_state.dart';
-import 'controls.dart';
 import 'rows/scalar.dart';
 import 'px.dart';
 
@@ -57,18 +51,8 @@ class ModuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 配置卡优先：命中角色就渲染配置，未命中回退到手写卡
-    final registry = ModuleConfigRegistry.instance;
-    if (!registry.loaded) registry.ensureLoaded();
-    final cfg = registry.forRole(m.role);
-    final spec = deriveCard(m);
     final stale = liveBody == null && store.dataStale;
     final died = m.runtime.bindState == 'OFFLINE';
-    final canWrite = spec.access == kAccessFullWrite && !stale && !died;
-    final canSome =
-        (spec.access == kAccessFullWrite || spec.access == kAccessPartial) &&
-        !stale &&
-        !died;
     // 蓝条：只有"选中且展开"的卡才有，覆盖整张卡（含窗头）
     final hl = open && selected;
 
@@ -122,27 +106,7 @@ class ModuleCard extends StatelessWidget {
                 ),
               ),
             ),
-            if (liveBody != null)
-              liveBody!
-            else if (open && !store.isDemo)
-              _reportedValues()
-            else if (open && cfg != null)
-              Builder(
-                builder: (_) {
-                  final runtime = registry.runtimeFor(store);
-                  return ListenableBuilder(
-                    listenable: runtime,
-                    builder: (_, _) => ModuleCardBody(
-                      layout: cfg.layout,
-                      card: cfg.layout.cards.first,
-                      capabilities: cfg.capabilities,
-                      runtime: runtime,
-                    ),
-                  );
-                },
-              )
-            else if (open)
-              _controls(canWrite, canSome),
+            if (liveBody != null) liveBody! else if (open) _reportedValues(),
           ],
         ),
       ),
@@ -185,7 +149,12 @@ class ModuleCard extends StatelessWidget {
 
   Widget _indexChip(ModuleVm m, int index, bool faded) {
     final health = m.runtime.health;
-    final c = Color(chipColor(health));
+    final c = switch (health) {
+      'ok' => const Color(0xFF4FB6FF),
+      'warn' || 'degraded' => const Color(0xFFFFB020),
+      'fault' => const Color(0xFFFF4D5F),
+      _ => const Color(0xFF5C6671),
+    };
     final weak = health == 'degraded';
     final alphaBorder = faded ? 0.22 : (weak ? 0.45 : 0.8);
     final alphaFill = faded ? 0.03 : (weak ? 0.06 : 0.12);
@@ -200,78 +169,6 @@ class ModuleCard extends StatelessWidget {
       child: Text(
         m.runtime.manualChannel ? 'CH' : 'M${index.toString().padLeft(2, '0')}',
         style: mono(TS.micro, faded ? T.text3 : c, ls: 0.9),
-      ),
-    );
-  }
-
-  Widget _controls(bool canWrite, bool canSome) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF15191E),
-        border: Border(
-          top: BorderSide(color: T.hairSoft, width: hairline()),
-        ),
-      ),
-      child: CcyStoreScope(
-        store: store,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final v = ref.watch(
-                  ccyMotionProvider.select((s) => s.motion.v),
-                );
-                return ScalarControl(
-                  label: '目标速度',
-                  unit: 'm/s',
-                  value: v,
-                  min: -1.2,
-                  max: 1.2,
-                  enabled: canWrite,
-                  liveHz: 20,
-                  onLive: (val) => store.send(
-                    'set_speed',
-                    {
-                      'module_identity': m.identity,
-                      'value': double.parse(val.toStringAsFixed(2)),
-                    },
-                    track: false,
-                    logTx: false,
-                  ),
-                  onCommit: (val) => store.send('set_speed', {
-                    'module_identity': m.identity,
-                    'value': double.parse(val.toStringAsFixed(2)),
-                  }),
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-            ToggleControl(
-              store: store,
-              identity: m.identity,
-              label: '使能 / ENABLE',
-              value: m.runtime.bindState == 'ACTIVE',
-              enabled: canSome,
-            ),
-            const SizedBox(height: 6),
-            Consumer(
-              builder: (context, ref, _) {
-                final snapshot = ref.watch(ccyMotionProvider);
-                final rpm = snapshot.motion.rpm;
-                return TelemetryRow(
-                  label: '轮速 LF',
-                  value: rpm.isNotEmpty ? rpm[0].toString() : '—',
-                  unit: 'rpm',
-                  stale: snapshot.stale,
-                );
-              },
-            ),
-            TelemetryRow(label: '固件', value: m.fwVer, unit: 'p${m.protoVer}'),
-          ],
-        ),
       ),
     );
   }

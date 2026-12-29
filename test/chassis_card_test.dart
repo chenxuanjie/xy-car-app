@@ -166,9 +166,7 @@ void main() {
       addTearDown(store.dispose);
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: ModsWindow(store: store, onOpenDemo: () {}, height: 550),
-          ),
+          home: Scaffold(body: ModsWindow(store: store, height: 550)),
         ),
       );
       await tester.pumpAndSettle();
@@ -214,16 +212,14 @@ void main() {
     },
   );
 
-  testWidgets('live chassis uses module navigation without demo inventory', (
+  testWidgets('live chassis uses module navigation with reported inventory', (
     tester,
   ) async {
     final store = _Store();
     addTearDown(store.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ModsWindow(store: store, onOpenDemo: () {}, height: 550),
-        ),
+        home: Scaffold(body: ModsWindow(store: store, height: 550)),
       ),
     );
     await tester.pumpAndSettle();
@@ -289,9 +285,7 @@ void main() {
         );
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: ModsWindow(store: store, onOpenDemo: () {}, height: 550),
-          ),
+          home: Scaffold(body: ModsWindow(store: store, height: 550)),
         ),
       );
       await tester.pumpAndSettle();

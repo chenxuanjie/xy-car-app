@@ -42,23 +42,12 @@ class LogVm {
   final DateTime at = DateTime.now();
 }
 
-class PendingCmd {
-  PendingCmd(this.id, this.cmd, [this.payload = const {}]);
-  final String id;
-  final String cmd;
-  final Map<String, dynamic> payload;
-  final DateTime at = DateTime.now();
-  String? error;
-  bool get done => error != null;
-}
-
 /// 单一数据源：所有 UI 只读它，所有命令从它发出。
 /// 前端绝不推断状态，只渲染后端给的值。
 class Store extends ChangeNotifier {
-  Store({required Transport Function() newTransport, this.isDemo = false})
+  Store({required Transport Function() newTransport})
     : _newTransport = newTransport;
 
-  static const _demoEndpoint = 'ws://127.0.0.1:9090/ws';
   static const _probeInterval = Duration(seconds: 1);
   static const _probeTimeout = Duration(seconds: 3);
   static const _lanSelectionTimeout = Duration(milliseconds: 1500);
@@ -71,7 +60,6 @@ class Store extends ChangeNotifier {
   static const _protocolVersion = 1;
 
   final Transport Function() _newTransport;
-  final bool isDemo;
   final _detections = StreamController<VideoDetectionFrame?>.broadcast();
   final _poses = StreamController<VideoDetectionFrame?>.broadcast();
   Stream<VideoDetectionFrame?> get detectionFrames => _detections.stream;
@@ -79,7 +67,7 @@ class Store extends ChangeNotifier {
 
   Link link = Link.disconnected;
   VehicleRouteTarget? get activeTarget =>
-      link == Link.connected && !isDemo ? _routes[_routeIndex] : null;
+      link == Link.connected ? _routes[_routeIndex] : null;
   VehicleRoute? get activeRoute => activeTarget?.route;
   String? get connectedVehicleId => link == Link.connected ? _vehicleId : null;
   CameraCaptureMode? get captureMode => _captureMode;
@@ -108,16 +96,12 @@ class Store extends ChangeNotifier {
   final List<LogVm> _logs = [];
   List<LogVm>? _logSnapshot;
   List<LogVm> get logs => _logSnapshot ??= List.unmodifiable(_logs);
-  final List<PendingCmd> pending = [];
 
   Timer? _inventoryRetry;
   String? selectedId;
   int seqGaps = 0;
   int rxCount = 0;
   int txCount = 0;
-
-  String? liveTx;
-  DateTime? liveTxAt;
 
   DateTime? lastRxAt;
   DateTime? lastTelemetryAt;
@@ -132,9 +116,8 @@ class Store extends ChangeNotifier {
       ? 999999
       : DateTime.now().difference(lastModulesAt!).inMilliseconds;
 
-  int? get rttMs => isDemo ? linkState.rttMs : _rttMs;
+  int? get rttMs => _rttMs;
   double? get deviceTemperature => _deviceTemperature;
-  bool get canSendVehicleCommands => isDemo && link == Link.connected;
   double get loss => linkState.loss;
 
   ModuleVm? get selected {
@@ -152,9 +135,7 @@ class Store extends ChangeNotifier {
   Timer? _probeDeadline;
   Timer? _connectionDeadline;
   Timer? _deviceTemperatureDeadline;
-  late List<VehicleRouteTarget> _routes = [
-    if (isDemo) (route: VehicleRoute.lan, endpoint: Uri.parse(_demoEndpoint)),
-  ];
+  List<VehicleRouteTarget> _routes = const [];
   int _routeIndex = 0;
   bool _retryOnLoss = true;
   String? _vehicleId;
@@ -170,7 +151,6 @@ class Store extends ChangeNotifier {
   int? _rttMs;
   CameraCaptureMode? _captureMode;
   double? _deviceTemperature;
-  int _cmdSeq = 0;
   bool _disposed = false;
   final Map<String, int> _lastSeq = {};
 
@@ -188,32 +168,6 @@ class Store extends ChangeNotifier {
     _logSnapshot = null;
     _logs.insert(0, LogVm(dir, text, bad: bad, vehicleId: _vehicleId));
     if (_logs.length > 200) _logs.removeLast();
-  }
-
-  bool isPending(String cmd, {String? identity, String? key}) {
-    for (final p in pending) {
-      if (p.done || p.cmd != cmd) continue;
-      if (identity != null && p.payload['module_identity'] != identity) {
-        continue;
-      }
-      if (key != null && p.payload['key'] != key) continue;
-      return true;
-    }
-    return false;
-  }
-
-  PendingCmd? pendingById(String? id) {
-    if (id == null) return null;
-    for (final p in pending) {
-      if (p.id == id) return p;
-    }
-    return null;
-  }
-
-  Future<void> connect() async {
-    if (!_disposed && _routes.isNotEmpty && link != Link.connecting) {
-      await _startConnection();
-    }
   }
 
   Future<void> connectVehicle(
@@ -268,11 +222,7 @@ class Store extends ChangeNotifier {
           _onClosed(t);
         },
       );
-      if (isDemo) {
-        _markConnected(t);
-      } else {
-        _sendProbe(t);
-      }
+      _sendProbe(t);
     } catch (e) {
       if (!identical(_t, t)) return;
       linkError = e.toString();
@@ -288,17 +238,12 @@ class Store extends ChangeNotifier {
     link = Link.connected;
     log('SYS', 'connected ${_routes[_routeIndex].endpoint}');
     _startTicker();
-    if (!isDemo && (activeRoute == VehicleRoute.lan || remoteDrive)) {
+    if (activeRoute == VehicleRoute.lan || remoteDrive) {
       unawaited(_lockOnConnect(transport));
-    } else if (!isDemo && activeRoute == VehicleRoute.remote) {
+    } else if (activeRoute == VehicleRoute.remote) {
       unawaited(_discover(transport));
     }
-    if (!isDemo) {
-      _probeTimer = Timer.periodic(
-        _probeInterval,
-        (_) => _sendProbe(transport),
-      );
-    }
+    _probeTimer = Timer.periodic(_probeInterval, (_) => _sendProbe(transport));
     notifyListeners();
   }
 
@@ -370,14 +315,11 @@ class Store extends ChangeNotifier {
     _modules = const [];
     _alerts = const [];
     selectedId = null;
-    liveTx = null;
-    liveTxAt = null;
     lastRxAt = null;
     lastTelemetryAt = null;
     lastMotionAt = null;
     lastModulesAt = null;
     _lastSeq.clear();
-    _finishPendingCommands();
     for (final request in _requests.values) {
       request.completeError(const GatewayRequestException('not_connected'));
     }
@@ -385,17 +327,9 @@ class Store extends ChangeNotifier {
   }
 
   void _clearVehicleDiagnostics() {
-    _finishPendingCommands();
-    pending.clear();
     rxCount = 0;
     txCount = 0;
     seqGaps = 0;
-  }
-
-  void _finishPendingCommands() {
-    for (final command in pending) {
-      command.error ??= 'LINK_LOST';
-    }
   }
 
   Future<Map<String, dynamic>> requestWifi(
@@ -607,9 +541,7 @@ class Store extends ChangeNotifier {
     int? rpm,
   }) async {
     final id = connectedVehicleId;
-    if (id == null ||
-        isDemo ||
-        (activeRoute == VehicleRoute.remote && !remoteDrive)) {
+    if (id == null || (activeRoute == VehicleRoute.remote && !remoteDrive)) {
       throw const GatewayRequestException('local_vehicle_required');
     }
     final transport = _t;
@@ -669,7 +601,7 @@ class Store extends ChangeNotifier {
   }) async {
     final id = connectedVehicleId;
     final connection = connectionRevision;
-    if (id == null || isDemo || activeRoute != VehicleRoute.lan) {
+    if (id == null || activeRoute != VehicleRoute.lan) {
       throw const GatewayRequestException('local_vehicle_required');
     }
     final result = await _request('wheel.request', {
@@ -706,7 +638,7 @@ class Store extends ChangeNotifier {
 
   Future<Map<String, dynamic>> _readChassis() async {
     final id = connectedVehicleId;
-    if (id == null || isDemo) {
+    if (id == null) {
       throw const GatewayRequestException('not_connected');
     }
     final transport = _t;
@@ -743,7 +675,7 @@ class Store extends ChangeNotifier {
     Map<String, Object?> fields,
   ) async {
     final transport = _t;
-    if (transport == null || link != Link.connected || isDemo) {
+    if (transport == null || link != Link.connected) {
       throw const GatewayRequestException('not_connected');
     }
     final id = '$type-${++_requestSequence}';
@@ -872,14 +804,6 @@ class Store extends ChangeNotifier {
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (_disposed) return;
-      final lt = liveTxAt;
-      if (liveTx != null &&
-          lt != null &&
-          DateTime.now().difference(lt).inMilliseconds > 600) {
-        liveTx = null;
-        liveTxAt = null;
-        notifyListeners();
-      }
       final last = lastTelemetryAt;
       final stale =
           last == null ||
@@ -891,64 +815,9 @@ class Store extends ChangeNotifier {
     });
   }
 
-  /// [track] 连续量（拖动中的速度）不建 pending；
-  /// [logTx] 连续量也不逐条写日志，只在顶部显示一条随动流。
-  String? send(
-    String cmd,
-    Map<String, dynamic> payload, {
-    bool track = true,
-    bool logTx = true,
-  }) {
-    final t = _t;
-    if (t == null || !canSendVehicleCommands) return null;
-    _cmdSeq++;
-    final id = 'c-$_cmdSeq';
-    if (track) {
-      final p = PendingCmd(id, cmd, payload);
-      pending.add(p);
-      Timer(const Duration(milliseconds: 500), () {
-        if (_disposed || p.done) return;
-        p.error = 'TIMEOUT';
-        log('ERR', '$cmd #$id TIMEOUT', bad: true);
-        notifyListeners();
-      });
-    }
-    t.send(
-      jsonEncode({
-        'v': 1,
-        'type': 'command',
-        'cmd': cmd,
-        'id': id,
-        'ts': DateTime.now().millisecondsSinceEpoch,
-        'payload': payload,
-      }),
-    );
-    txCount++;
-    if (logTx) {
-      log('TX', '$cmd ${jsonEncode(payload)}');
-    } else {
-      liveTx = '$cmd ${jsonEncode(payload)}';
-      liveTxAt = DateTime.now();
-    }
-    notifyListeners();
-    return id;
-  }
+  void eStop() => driveEmergency?.call(true);
 
-  void eStop() {
-    if (isDemo) {
-      send('estop', const {});
-    } else {
-      driveEmergency?.call(true);
-    }
-  }
-
-  void clearEStop() {
-    if (isDemo) {
-      send('clear_estop', const {});
-    } else {
-      driveEmergency?.call(false);
-    }
-  }
+  void clearEStop() => driveEmergency?.call(false);
 
   void _denyDriver(String message) {
     linkError = message;
@@ -1021,7 +890,7 @@ class Store extends ChangeNotifier {
       log('ERR', 'bad frame', bad: true);
       return;
     }
-    if (!isDemo && e.version == _protocolVersion && e.type == 'driver.denied') {
+    if (e.version == _protocolVersion && e.type == 'driver.denied') {
       if (_routes[_routeIndex].route != VehicleRoute.remote ||
           (e.vehicleId != null && e.vehicleId != _vehicleId) ||
           (link == Link.connecting && e.id != null && e.id != _probeId)) {
@@ -1032,8 +901,7 @@ class Store extends ChangeNotifier {
       );
       return;
     }
-    if (!isDemo &&
-        e.version == _protocolVersion &&
+    if (e.version == _protocolVersion &&
         e.type == 'driver.challenge' &&
         link == Link.connecting &&
         _routes[_routeIndex].route == VehicleRoute.remote &&
@@ -1046,8 +914,8 @@ class Store extends ChangeNotifier {
       _acceptPong(e);
       return;
     }
-    if (!isDemo && link != Link.connected) return;
-    if (!isDemo && e.vehicleId != null && e.vehicleId != connectedVehicleId) {
+    if (link != Link.connected) return;
+    if (e.vehicleId != null && e.vehicleId != connectedVehicleId) {
       log('ERR', 'frame vehicle mismatch', bad: true);
       return;
     }
@@ -1157,27 +1025,6 @@ class Store extends ChangeNotifier {
         break;
       case 'config':
         log('CFG', 'rev ${e.payload['rev']?.toString() ?? '?'}');
-        break;
-      case 'command_result':
-        final id = e.id;
-        if (id == null) break;
-        PendingCmd? hit;
-        for (final q in pending) {
-          if (q.id == id && !q.done) {
-            hit = q;
-            break;
-          }
-        }
-        if (hit != null) {
-          final ms = DateTime.now().difference(hit.at).inMilliseconds;
-          if (e.ok == true) {
-            pending.remove(hit);
-            log('ACK', '#$id ${hit.cmd} ${ms}ms');
-          } else {
-            hit.error = e.error ?? 'FAILED';
-            log('ERR', '#$id ${hit.cmd} ${hit.error!}', bad: true);
-          }
-        }
         break;
     }
   }

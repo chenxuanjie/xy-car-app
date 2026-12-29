@@ -190,7 +190,7 @@ void main() {
   );
 
   testWidgets(
-    'CcyStoreScope switches cleanly between live and demo stores inside an outer ProviderScope',
+    'CcyStoreScope tracks disconnect and reconnect inside an outer ProviderScope',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -251,23 +251,9 @@ void main() {
       await tester.pump();
       expect(find.text('暂无模块数据'), findsOneWidget);
 
-      // Enter demo mode: nested CcyStoreScope swaps to demo Store cleanly.
-      await tester.tap(find.text('查看演示模块'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 60));
-
-      expect(find.text('退出演示'), findsOneWidget);
-      expect(find.byType(ModuleCard), findsNWidgets(7));
-
-      // The live source may reconnect while the demo is still visible.
+      expect(find.text('查看演示模块'), findsNothing);
       await connectLive();
-      expect(find.byType(ModuleCard), findsNWidgets(7));
-
-      // Exit demo mode: old demo Store disposes after scope unmount with no errors.
-      await tester.tap(find.text('退出演示'));
       await tester.pump();
-      await tester.pump();
-
       expect(find.text('正在读取车体模块'), findsOneWidget);
       expect(find.byType(ModuleCard), findsNothing);
       expect(find.text('Device temperature 41.0 °C'), findsOneWidget);

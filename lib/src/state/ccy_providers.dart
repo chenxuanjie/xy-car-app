@@ -9,7 +9,7 @@ import '../station/vehicle_discovery.dart' show VehicleRoute;
 import 'foundation_providers.dart' show noProviderRetry;
 import 'station_providers.dart';
 
-/// Scoped [Store] for the CCY HUD subtree (live vehicle store or demo store).
+/// Scoped [Store] for the CCY HUD subtree.
 ///
 /// Must be overridden by [CcyStoreScope] or a test `ProviderScope`.
 final ccyStoreProvider = Provider<Store>(
@@ -125,7 +125,7 @@ class CcyInventoryStatusNotifier
     extends _CcyStoreSliceNotifier<CcyInventoryStatus> {
   @override
   CcyInventoryStatus readSlice(Store store) => (
-    vehicle: store.isDemo ? null : store.connectedVehicleId,
+    vehicle: store.connectedVehicleId,
     connection: store.connectionRevision,
     route: store.activeRoute,
     remotePreview:
@@ -134,12 +134,7 @@ class CcyInventoryStatusNotifier
   );
 }
 
-typedef CcyEStopSnapshot = ({
-  void Function(bool)? owner,
-  bool enabled,
-  bool latched,
-  bool pending,
-});
+typedef CcyEStopSnapshot = ({void Function(bool)? owner, bool latched});
 
 final ccyEStopStateProvider =
     NotifierProvider<CcyEStopStateNotifier, CcyEStopSnapshot>(
@@ -149,12 +144,8 @@ final ccyEStopStateProvider =
 
 class CcyEStopStateNotifier extends _CcyStoreSliceNotifier<CcyEStopSnapshot> {
   @override
-  CcyEStopSnapshot readSlice(Store store) => (
-    owner: store.driveEmergency,
-    enabled: store.canSendVehicleCommands || store.driveEmergency != null,
-    latched: store.isDemo ? store.motion.estop : store.driveLatched,
-    pending: store.isPending('estop') || store.isPending('clear_estop'),
-  );
+  CcyEStopSnapshot readSlice(Store store) =>
+      (owner: store.driveEmergency, latched: store.driveLatched);
 }
 
 final class CcyAlertsSnapshot {
@@ -214,7 +205,6 @@ typedef CcyGenNowSnapshot = ({
   int rxCount,
   int txCount,
   int seqGaps,
-  int pendingCount,
   int? connectedRttMs,
 });
 
@@ -231,37 +221,31 @@ class CcyGenNowNotifier extends _CcyStoreSliceNotifier<CcyGenNowSnapshot> {
     return (
       selectedIdentity: selected?.identity,
       selectedStatus:
-          !store.isDemo &&
-              store.connectedVehicleId != null &&
-              selected?.role == 'chassis_drive'
+          store.connectedVehicleId != null && selected?.role == 'chassis_drive'
           ? selected!.runtime.transport
           : selected?.runtime.bindState,
       rxCount: store.rxCount,
       txCount: store.txCount,
       seqGaps: store.seqGaps,
-      pendingCount: store.pending.length,
       connectedRttMs: store.link == Link.connected ? store.rttMs : null,
     );
   }
 }
 
 final class CcyGenLogsSnapshot {
-  const CcyGenLogsSnapshot._({required this.liveTx, required this.logs});
+  const CcyGenLogsSnapshot._({required this.logs});
 
   factory CcyGenLogsSnapshot.from(Store store) =>
-      CcyGenLogsSnapshot._(liveTx: store.liveTx, logs: store.logs);
+      CcyGenLogsSnapshot._(logs: store.logs);
 
-  final String? liveTx;
   final List<LogVm> logs;
 
   @override
   bool operator ==(Object other) =>
-      other is CcyGenLogsSnapshot &&
-      other.liveTx == liveTx &&
-      listEquals(other.logs, logs);
+      other is CcyGenLogsSnapshot && listEquals(other.logs, logs);
 
   @override
-  int get hashCode => Object.hash(liveTx, Object.hashAll(logs));
+  int get hashCode => Object.hashAll(logs);
 }
 
 final ccyGenLogsProvider =
@@ -273,7 +257,7 @@ final ccyGenLogsProvider =
 class CcyGenLogsNotifier extends _CcyStoreSliceNotifier<CcyGenLogsSnapshot> {
   @override
   bool shouldUpdate(Store store, CcyGenLogsSnapshot current) =>
-      current.liveTx != store.liveTx || !identical(current.logs, store.logs);
+      !identical(current.logs, store.logs);
 
   @override
   CcyGenLogsSnapshot readSlice(Store store) => CcyGenLogsSnapshot.from(store);
